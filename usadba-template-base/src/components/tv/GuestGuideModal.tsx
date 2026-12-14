@@ -16,7 +16,7 @@ import {
 import { QRCodeSVG } from 'qrcode.react';
 import type { Property, TvPayload } from '../../../server/types';
 import { WifiQrCard } from './WifiQrCard';
-import { CornerOrnament, Flourish } from './Ornament';
+import { CornerOrnament } from './Ornament';
 
 declare global {
   interface Window {
@@ -306,7 +306,6 @@ export function GuestGuideModal({
           {property.defaultWelcomeImage && <img src={property.defaultWelcomeImage} alt="" className="absolute inset-0 -z-20 h-full w-full object-cover object-center opacity-30" />}
           <div aria-hidden="true" className="absolute inset-0 -z-10 bg-gradient-to-r from-[#142117]/95 via-[#142117]/85 to-[#142117]/65" />
           <div>
-            <Flourish className="mb-2 h-4 w-28 text-[#d5b77e]/85" />
             <p className="text-sm font-semibold uppercase tracking-[0.2em] text-[#d5b77e]">
               {property.name} · Гид по отелю
             </p>
@@ -471,7 +470,6 @@ export function GuestGuideModal({
                           : 'border-[#d5b77e]/25 bg-gradient-to-br from-[#263a29] to-[#192a1d]'
                       }`}
                     >
-                      <CornerOrnament className="absolute right-2 top-2 h-12 w-12 -scale-x-100 text-[#d5b77e]/35" />
                       <div className="relative pr-8">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-semibold uppercase tracking-[.18em] text-[#d5b77e]">
@@ -500,7 +498,6 @@ export function GuestGuideModal({
 
               {/* Scannable Tokenized Mobile Concierge QR Card */}
               {conciergeUrl && <div className="relative flex flex-col items-center justify-center rounded-sm border border-[#d5b77e]/30 bg-[#1c2d20] p-6 text-center lg:col-span-3">
-                <Flourish className="mb-4 h-4 w-28 text-[#d5b77e]/80" />
                 <div className="flex items-center gap-2 text-lg font-semibold text-[#e9d2a3]">
                   <Smartphone className="h-4 w-4" />
                   <span>Услуги отеля</span>

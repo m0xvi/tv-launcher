@@ -28,7 +28,7 @@ export function WifiQrCard({ ssid, password, security, hidden = false }: WifiQrC
         </div>
         <Wifi className="h-6 w-6 shrink-0 text-[#d5b77e]" strokeWidth={1.5} />
       </div>
-      <Flourish className="mt-2 h-4 w-28 text-[#d5b77e]/70" />
+      <Flourish className="mx-auto mt-2 h-4 w-28 text-[#d5b77e]/70" />
       <div className="mt-3 flex items-center gap-5">
         <div className="shrink-0 bg-[#f9f6ee] p-2.5">
           <QRCodeSVG value={qrValue} size={144} level="M" bgColor="#f9f6ee" fgColor="#172019" className="h-[112px] w-[112px] lg:h-[144px] lg:w-[144px]" />

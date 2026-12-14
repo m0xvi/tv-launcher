@@ -452,15 +452,15 @@ export function TvDisplay() {
             </div>
           </div>
           <div className="text-right text-stone-100/90">
-            <div className="font-serif text-2xl tracking-wide">{timeFormatted.timeStr}</div>
-            <div className="mt-1 text-xs uppercase tracking-[.2em]">{timeFormatted.dateStr}</div>
+            <div className="font-serif text-4xl leading-none tracking-wide lg:text-5xl">{timeFormatted.timeStr}</div>
+            <div className="mt-2 text-base font-medium uppercase tracking-[.16em] lg:text-lg">{timeFormatted.dateStr}</div>
           </div>
         </header>
 
         <section className="grid flex-1 grid-cols-12 items-center gap-[4vw] py-5">
           <div className={`${property.showWifi !== false || property.showWeather !== false ? 'col-span-7' : 'col-span-12'} max-w-5xl self-center`}>
             <div className="text-[#d5b77e]">
-              <Flourish className="mb-3 h-5 w-32" />
+              <Flourish className="mx-auto mb-3 h-5 w-32" />
               <p className="text-xs uppercase tracking-[.29em]">Загородный отель · {property.locationLabel}</p>
             </div>
             {resolvedMode === 'checkout' && stay ? (
@@ -499,7 +499,6 @@ export function TvDisplay() {
                 {property.showAmenities !== false && <div className="mt-8 flex flex-wrap gap-x-7 gap-y-3">
                   {property.amenities.slice(0, 5).map((item) => (
                     <div key={item.id} className="max-w-40">
-                      <Flourish className="mb-1 h-3 w-16 text-[#d5b77e]/80" />
                       <span className="block text-sm font-medium text-[#f4ecdf]">{item.title}</span>
                       <span className="mt-1 block text-xs text-stone-200/70">{item.subtitle}</span>
                     </div>
@@ -531,9 +530,8 @@ export function TvDisplay() {
                     onMouseEnter={() => setHomeNavIndex(index)}
                     onFocus={() => setHomeNavIndex(index)}
                     onClick={() => openGuideAt(item.tab)}
-                    className={`group relative flex min-h-[92px] flex-col items-center justify-center gap-1 border px-2 pb-2 pt-4 text-center transition ${focused ? 'border-[#d5b77e] bg-[#d5b77e]/15 text-[#f1d8a6]' : 'border-[#d5b77e]/20 bg-[#172019]/55 text-stone-100/80 hover:border-[#d5b77e]/50 hover:bg-[#d5b77e]/10'}`}
+                    className={`group flex min-h-[92px] flex-col items-center justify-center gap-2 border px-2 py-2 text-center transition ${focused ? 'border-[#d5b77e] bg-[#d5b77e]/15 text-[#f1d8a6]' : 'border-[#d5b77e]/20 bg-[#172019]/55 text-stone-100/80 hover:border-[#d5b77e]/50 hover:bg-[#d5b77e]/10'}`}
                   >
-                    <Flourish className={`absolute top-1 h-3 w-16 ${focused ? 'text-[#e5c68b]' : 'text-[#d5b77e]/45'}`} />
                     <Icon className={`h-7 w-7 ${focused ? 'text-[#e5c68b]' : 'text-stone-100/75'}`} strokeWidth={1.5} />
                     <span className="text-base font-medium tracking-wide">{item.label}</span>
                   </button>
