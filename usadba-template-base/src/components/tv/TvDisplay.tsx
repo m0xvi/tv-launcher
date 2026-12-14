@@ -459,10 +459,10 @@ export function TvDisplay() {
 
         <section className="grid flex-1 grid-cols-12 items-center gap-[4vw] py-5">
           <div className={`${property.showWifi !== false || property.showWeather !== false ? 'col-span-7' : 'col-span-12'} max-w-5xl self-center`}>
-            <p className="flex items-center gap-4 text-xs uppercase tracking-[.29em] text-[#d5b77e]">
-              <Flourish className="h-4 w-20 shrink-0" />
-              Загородный отель · {property.locationLabel}
-            </p>
+            <div className="text-[#d5b77e]">
+              <Flourish className="mb-3 h-5 w-32" />
+              <p className="text-xs uppercase tracking-[.29em]">Загородный отель · {property.locationLabel}</p>
+            </div>
             {resolvedMode === 'checkout' && stay ? (
               <div key="checkout" className="animate-tv-fade">
                 <h1 className="mt-7 max-w-4xl font-serif text-5xl font-normal leading-[1.04] tracking-tight text-[#f4ecdf] lg:text-7xl">
@@ -498,7 +498,8 @@ export function TvDisplay() {
                 )}
                 {property.showAmenities !== false && <div className="mt-8 flex flex-wrap gap-x-7 gap-y-3">
                   {property.amenities.slice(0, 5).map((item) => (
-                    <div key={item.id} className="max-w-40 border-l border-[#d5b77e]/65 pl-3">
+                    <div key={item.id} className="max-w-40">
+                      <Flourish className="mb-1 h-3 w-16 text-[#d5b77e]/80" />
                       <span className="block text-sm font-medium text-[#f4ecdf]">{item.title}</span>
                       <span className="mt-1 block text-xs text-stone-200/70">{item.subtitle}</span>
                     </div>
@@ -530,8 +531,9 @@ export function TvDisplay() {
                     onMouseEnter={() => setHomeNavIndex(index)}
                     onFocus={() => setHomeNavIndex(index)}
                     onClick={() => openGuideAt(item.tab)}
-                    className={`group flex min-h-[92px] flex-col items-center justify-center gap-2 border px-2 py-2 text-center transition ${focused ? 'border-[#d5b77e] bg-[#d5b77e]/15 text-[#f1d8a6]' : 'border-[#d5b77e]/20 bg-[#172019]/55 text-stone-100/80 hover:border-[#d5b77e]/50 hover:bg-[#d5b77e]/10'}`}
+                    className={`group relative flex min-h-[92px] flex-col items-center justify-center gap-1 border px-2 pb-2 pt-4 text-center transition ${focused ? 'border-[#d5b77e] bg-[#d5b77e]/15 text-[#f1d8a6]' : 'border-[#d5b77e]/20 bg-[#172019]/55 text-stone-100/80 hover:border-[#d5b77e]/50 hover:bg-[#d5b77e]/10'}`}
                   >
+                    <Flourish className={`absolute top-1 h-3 w-16 ${focused ? 'text-[#e5c68b]' : 'text-[#d5b77e]/45'}`} />
                     <Icon className={`h-7 w-7 ${focused ? 'text-[#e5c68b]' : 'text-stone-100/75'}`} strokeWidth={1.5} />
                     <span className="text-base font-medium tracking-wide">{item.label}</span>
                   </button>
@@ -539,7 +541,7 @@ export function TvDisplay() {
               })}
             </nav>
           )}
-          <footer className="mt-2 flex items-center justify-between gap-5 border-t border-white/15 pt-2 text-xs text-stone-100/75">
+          <footer className="mt-2 flex items-center justify-between gap-5 pt-2 text-xs text-stone-100/75">
             <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
               {property.showHouseRules !== false && property.houseRules.map((rule) => <span key={rule.id} className="flex items-center gap-1.5"><RuleIcon icon={rule.icon} /><span>{rule.label}</span></span>)}
               {property.showHouseRules !== false && <span className="text-[#e2d3b9]">Тихие часы · {property.quietHours}</span>}

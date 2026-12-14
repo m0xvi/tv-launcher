@@ -16,6 +16,7 @@ import {
 import { QRCodeSVG } from 'qrcode.react';
 import type { Property, TvPayload } from '../../../server/types';
 import { WifiQrCard } from './WifiQrCard';
+import { CornerOrnament, Flourish } from './Ornament';
 
 declare global {
   interface Window {
@@ -296,21 +297,26 @@ export function GuestGuideModal({
       onClick={onClose}
     >
       <div
-        className={`flex max-h-full w-full max-w-[1600px] flex-col overflow-hidden border border-[#d5b77e]/45 bg-[#121d16]/[0.98] p-6 shadow-2xl md:p-8 ${open ? 'tv-panel-enter' : 'tv-panel-exit'}`}
+        className={`relative flex max-h-full w-full max-w-[1600px] flex-col overflow-hidden border border-[#d5b77e]/45 bg-[#101b14] p-6 shadow-2xl md:p-8 ${open ? 'tv-panel-enter' : 'tv-panel-exit'}`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between gap-4 border-b border-[#d5b77e]/25 pb-5">
+        <CornerOrnament className="absolute right-2 top-2 h-16 w-16 -scale-x-100 text-[#d5b77e]/45" />
+        <CornerOrnament className="absolute bottom-2 left-2 h-16 w-16 -scale-y-100 text-[#d5b77e]/45" />
+        <div className="relative isolate flex min-h-[112px] shrink-0 items-center justify-between gap-4 overflow-hidden bg-[#19291c] px-6 py-5 md:px-8">
+          {property.defaultWelcomeImage && <img src={property.defaultWelcomeImage} alt="" className="absolute inset-0 -z-20 h-full w-full object-cover object-center opacity-30" />}
+          <div aria-hidden="true" className="absolute inset-0 -z-10 bg-gradient-to-r from-[#142117]/95 via-[#142117]/85 to-[#142117]/65" />
           <div>
+            <Flourish className="mb-2 h-4 w-28 text-[#d5b77e]/85" />
             <p className="text-sm font-semibold uppercase tracking-[0.2em] text-[#d5b77e]">
               {property.name} · Гид по отелю
             </p>
-            <h2 className="mt-1 font-serif text-3xl font-semibold text-[#f4ecdf] md:text-4xl">
+            <h2 className="mt-1 font-serif text-3xl font-normal text-[#f4ecdf] md:text-4xl">
               Всё для комфортного отдыха
             </h2>
           </div>
           <button
             onClick={onClose}
-            className="flex items-center gap-2 rounded-sm border border-[#d5b77e]/35 bg-[#d5b77e]/10 px-5 py-3 text-base font-medium text-[#f4ecdf] transition hover:bg-[#d5b77e]/20"
+            className="flex shrink-0 items-center gap-2 border border-[#d5b77e]/45 bg-[#142117]/80 px-5 py-3 text-base font-medium text-[#f4ecdf] transition hover:bg-[#d5b77e]/20"
           >
             <span>▲ или Back — вернуться</span>
             <X className="h-5 w-5" />
@@ -318,7 +324,7 @@ export function GuestGuideModal({
         </div>
 
         {/* D-Pad Tab Bar with Visible Focus Rings */}
-        <div className="mt-5 flex flex-wrap items-center gap-3">
+        <div className="mt-4 flex shrink-0 flex-wrap items-center gap-2">
           {TABS.map((tab, idx) => {
             const Icon = tab.icon;
             const isSelected = idx === activeTabIdx;
@@ -343,7 +349,7 @@ export function GuestGuideModal({
               </button>
             );
           })}
-          <span className="w-full text-right text-sm text-[#e5d6ba]/70">
+          <span className="ml-auto w-full text-right text-sm text-[#e5d6ba]/70">
             {detailItem ? '◀ ▶ Назад / далее · OK или Back — возврат' : '◀ ▶ ▲ ▼ Перемещение · OK — открыть · Back — закрыть'}
           </span>
         </div>
@@ -443,7 +449,7 @@ export function GuestGuideModal({
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:col-span-9">
+              <div className={`grid grid-cols-1 gap-4 md:grid-cols-2 ${conciergeUrl ? 'lg:col-span-9' : 'lg:col-span-12'}`}>
                 {filteredItems.map((item, idx) => {
                   const isFocused = focusZone === 'items' && focusedItemIdx === idx;
                   return (
@@ -459,15 +465,16 @@ export function GuestGuideModal({
                         setFocusedItemIdx(idx);
                         setDetailIdx(idx);
                       }}
-                      className={`flex flex-col justify-between min-h-[160px] rounded-sm border p-6 transition ${
+                      className={`relative flex min-h-[160px] flex-col justify-between overflow-hidden rounded-sm border p-6 transition ${
                         isFocused
-                          ? 'border-[#e0c997] bg-[#40533c] ring-2 ring-[#ead6a9] ring-offset-2 ring-offset-[#121d16]'
-                          : 'border-[#d5b77e]/20 bg-[#243528]'
+                          ? 'border-[#e0c997] bg-[#354a36] ring-2 ring-[#ead6a9] ring-offset-2 ring-offset-[#121d16]'
+                          : 'border-[#d5b77e]/25 bg-gradient-to-br from-[#263a29] to-[#192a1d]'
                       }`}
                     >
-                      <div>
+                      <CornerOrnament className="absolute right-2 top-2 h-12 w-12 -scale-x-100 text-[#d5b77e]/35" />
+                      <div className="relative pr-8">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="rounded-sm bg-[#d5b77e]/15 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-[#e9d2a3]">
+                          <span className="text-xs font-semibold uppercase tracking-[.18em] text-[#d5b77e]">
                             {CATEGORY_RU[item.category] || item.category}
                           </span>
                           {item.highlight && (
@@ -476,7 +483,7 @@ export function GuestGuideModal({
                             </span>
                           )}
                         </div>
-                        <h3 className="mt-3 font-serif text-2xl font-semibold text-[#f4ecdf]">{item.title}</h3>
+                        <h3 className="mt-3 font-serif text-2xl font-normal text-[#f4ecdf]">{item.title}</h3>
                         <p className="mt-2 line-clamp-3 text-base leading-relaxed text-[#f4ecdf]/80">
                           {item.description}
                         </p>
@@ -492,7 +499,8 @@ export function GuestGuideModal({
               </div>
 
               {/* Scannable Tokenized Mobile Concierge QR Card */}
-              <div className="flex flex-col items-center justify-center rounded-sm border border-[#d5b77e]/30 bg-[#263527] p-6 text-center lg:col-span-3">
+              {conciergeUrl && <div className="relative flex flex-col items-center justify-center rounded-sm border border-[#d5b77e]/30 bg-[#1c2d20] p-6 text-center lg:col-span-3">
+                <Flourish className="mb-4 h-4 w-28 text-[#d5b77e]/80" />
                 <div className="flex items-center gap-2 text-lg font-semibold text-[#e9d2a3]">
                   <Smartphone className="h-4 w-4" />
                   <span>Услуги отеля</span>
@@ -501,16 +509,10 @@ export function GuestGuideModal({
                   Отсканируйте QR-код, чтобы заказать услуги
                 </p>
                 <div className="my-4 rounded-sm bg-white p-3 shadow-lg">
-                  {conciergeUrl ? (
-                    <QRCodeSVG value={conciergeUrl} size={136} level="M" />
-                  ) : (
-                    <div className="flex h-[136px] w-[136px] items-center justify-center text-center text-xs text-neutral-600">
-                      Появится после заселения гостя
-                    </div>
-                  )}
+                  <QRCodeSVG value={conciergeUrl} size={136} level="M" />
                 </div>
                 <p className="text-sm text-[#f4ecdf]/60">Персональный QR-код гостя</p>
-              </div>
+              </div>}
             </div>
           )}
         </div>
