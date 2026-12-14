@@ -332,7 +332,7 @@ export function AdminDashboard() {
       type: newPropType,
       wifiSsid: `${newPropName.trim().replace(/\s+/g, '_')}_Guest`,
       wifiPassword: 'welcome2026',
-      whatsappContact: '+234 800 000 0000',
+      whatsappContact: '',
     });
     setNewPropName('');
     setAddingProp(false);

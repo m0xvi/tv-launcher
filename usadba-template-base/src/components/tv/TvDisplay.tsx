@@ -520,10 +520,10 @@ export function TvDisplay() {
                     onMouseEnter={() => setHomeNavIndex(index)}
                     onFocus={() => setHomeNavIndex(index)}
                     onClick={() => openGuideAt(item.tab)}
-                    className={`group flex min-h-[82px] flex-col items-center justify-center gap-2 border px-2 py-2 text-center transition ${focused ? 'border-[#d5b77e] bg-[#f5ead7]/10 text-[#f1d8a6]' : 'border-transparent text-stone-100/80 hover:border-[#d5b77e]/50 hover:bg-black/20'}`}
+                    className={`group flex min-h-[92px] flex-col items-center justify-center gap-2 border px-2 py-2 text-center transition ${focused ? 'border-[#d5b77e] bg-[#f5ead7]/10 text-[#f1d8a6]' : 'border-transparent text-stone-100/80 hover:border-[#d5b77e]/50 hover:bg-black/20'}`}
                   >
-                    <Icon className={`h-6 w-6 ${focused ? 'text-[#e5c68b]' : 'text-stone-100/75'}`} strokeWidth={1.5} />
-                    <span className="text-sm tracking-wide">{item.label}</span>
+                    <Icon className={`h-7 w-7 ${focused ? 'text-[#e5c68b]' : 'text-stone-100/75'}`} strokeWidth={1.5} />
+                    <span className="text-base font-medium tracking-wide">{item.label}</span>
                   </button>
                 );
               })}
@@ -543,7 +543,7 @@ export function TvDisplay() {
         </div>
       </main>
 
-      <GuestGuideModal open={guideOpen} onClose={closeGuide} property={property} roomId={room.id} conciergePath={conciergePath} initialTab={guideInitialTab} inactivityTimeoutMs={(property.guideInactivitySeconds || 120) * 1000} />
+      <GuestGuideModal open={guideOpen} onClose={closeGuide} property={property} effectiveWifi={effectiveWifi} roomId={room.id} conciergePath={conciergePath} initialTab={guideInitialTab} inactivityTimeoutMs={(property.guideInactivitySeconds || 120) * 1000} />
     </div>
   );
 }

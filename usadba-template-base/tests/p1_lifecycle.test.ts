@@ -117,6 +117,12 @@ describe('P1 lifecycle correctness', () => {
       token: superToken,
       body: { name: 'P1 Other Hotel', type: 'hotel' },
     })).body;
+    // These lifecycle cases explicitly exercise Africa/Lagos wall time, regardless
+    // of the default timezone used for newly created properties.
+    const timezoneUpdate = await api('PUT', `/api/admin/properties/${prop.id}`, {
+      token: superToken, body: { timezone: 'Africa/Lagos' },
+    });
+    assert.equal(timezoneUpdate.status, 200);
     for (const [email, role, p] of [
       ['mgr@p1.test', 'manager', prop],
       ['desk@p1.test', 'receptionist', prop],

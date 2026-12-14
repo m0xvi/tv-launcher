@@ -42,8 +42,8 @@ const USADBA_TEMPLATE: DisplayTemplate['config'] = {
   showWeather: false,
   showAmenities: true,
   showHouseRules: true,
-  showContact: true,
-  whatsappContact: '+7 (4012) 38-48-50',
+  // Keep the existing contact, but hide it until the hotel confirms it.
+  showContact: false,
   amenities: [
     { id: 'us-wifi', icon: 'wifi', title: 'Wi-Fi', subtitle: 'Подключение по QR-коду' },
     { id: 'us-restaurant', icon: 'kitchen', title: 'Ресторан', subtitle: 'Домашняя русская кухня' },
@@ -56,8 +56,8 @@ const USADBA_TEMPLATE: DisplayTemplate['config'] = {
   guestGuide: [
     { id: 'us-guide-hotel', category: 'local', title: 'Об отеле', description: 'Четырёхзвёздочный загородный парк-отель с историей, садом и прогулочными аллеями.' },
     { id: 'us-guide-dining', category: 'dining', title: 'Ресторан', description: 'Ресторан домашней русской кухни. Уточните часы работы у ресепшена.' },
-    { id: 'us-guide-wifi', category: 'room', title: 'Подключение к Wi-Fi', description: 'Отсканируйте QR-код на главном экране телевизора, чтобы подключить телефон к гостевой сети.' },
-    { id: 'us-guide-contact', category: 'services', title: 'Ресепшен', description: 'Ресепшен работает круглосуточно. Телефон: +7 (4012) 38-48-50.' },
+    { id: 'us-guide-wifi', category: 'room', title: 'Подключение к Wi-Fi', description: 'Откройте раздел «Wi-Fi» в нижнем меню и отсканируйте QR-код для подключения к гостевой сети.' },
+    { id: 'us-guide-contact', category: 'services', title: 'Ресепшен', description: 'Обратитесь на ресепшен за помощью и информацией об отеле.' },
   ],
 };
 
