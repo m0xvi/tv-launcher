@@ -316,9 +316,9 @@ export function TvDisplay() {
         <p className="text-xl font-semibold text-white">{error}</p>
         <Link
           to="/admin"
-          className="mt-4 rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-neutral-950"
+          className="mt-4 rounded-sm border border-[#d5b77e]/50 bg-[#d5b77e] px-5 py-2.5 text-sm font-semibold text-[#172019]"
         >
-          Open Front-Desk Admin
+          Открыть панель управления
         </Link>
       </div>
     );
@@ -362,14 +362,14 @@ export function TvDisplay() {
   if (resolvedMode === 'maintenance') {
     return (
       <div className="flex h-screen w-screen flex-col items-center justify-center bg-neutral-950 p-10 text-center text-white">
-        <div className="max-w-xl rounded-3xl border border-amber-400/25 bg-white/[0.04] p-12 backdrop-blur-xl">
-          <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl border border-white/20 bg-white/10 text-xl font-bold">
+        <div className="max-w-xl rounded-sm border border-[#d5b77e]/40 bg-[#1c2a20] p-12 backdrop-blur-xl">
+          <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-sm border border-[#d5b77e]/40 bg-white/10 text-xl font-bold">
             {property.logoText}
           </div>
           <p className="text-xs font-semibold uppercase tracking-[0.25em] text-amber-300">
-            {property.name} · Room {room.roomNumber}
+            {property.name} · Номер {room.roomNumber}
           </p>
-          <h1 className="mt-3 text-3xl font-bold">Экран временно недоступен</h1>
+          <h1 className="mt-3 font-serif text-3xl font-semibold">Экран временно недоступен</h1>
           <p className="mt-2 text-sm text-white/70">
             Мы готовим экран номера. По вопросам обратитесь на ресепшен.
           </p>
@@ -430,7 +430,7 @@ export function TvDisplay() {
         </div>
       )}
 
-      <main className="relative z-10 flex h-full flex-col justify-between px-[5.2vw] py-[4.2vh]">
+      <main className={`relative z-10 flex h-full flex-col justify-between px-[5.2vw] py-[4.2vh] transition-opacity duration-300 ${guideOpen ? 'opacity-70' : 'opacity-100'}`}>
         <header className="flex items-start justify-between">
           <div className="flex items-center gap-5">
             <div className="grid h-[68px] w-[132px] place-items-center bg-[#f4efe5] px-3 py-2 shadow-xl">
@@ -520,7 +520,7 @@ export function TvDisplay() {
                     onMouseEnter={() => setHomeNavIndex(index)}
                     onFocus={() => setHomeNavIndex(index)}
                     onClick={() => openGuideAt(item.tab)}
-                    className={`group flex min-h-[92px] flex-col items-center justify-center gap-2 border px-2 py-2 text-center transition ${focused ? 'border-[#d5b77e] bg-[#f5ead7]/10 text-[#f1d8a6]' : 'border-transparent text-stone-100/80 hover:border-[#d5b77e]/50 hover:bg-black/20'}`}
+                    className={`group flex min-h-[92px] flex-col items-center justify-center gap-2 border px-2 py-2 text-center transition ${focused ? 'border-[#d5b77e] bg-[#d5b77e]/15 text-[#f1d8a6]' : 'border-[#d5b77e]/20 bg-[#172019]/55 text-stone-100/80 hover:border-[#d5b77e]/50 hover:bg-[#d5b77e]/10'}`}
                   >
                     <Icon className={`h-7 w-7 ${focused ? 'text-[#e5c68b]' : 'text-stone-100/75'}`} strokeWidth={1.5} />
                     <span className="text-base font-medium tracking-wide">{item.label}</span>

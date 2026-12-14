@@ -75,3 +75,17 @@
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+/* Guest-screen transitions: subtle motion also when returning home. */
+@keyframes tvOverlayIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes tvOverlayOut { from { opacity: 1; } to { opacity: 0; } }
+@keyframes tvPanelIn { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes tvPanelOut { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(12px); } }
+.tv-overlay-enter { animation: tvOverlayIn 320ms ease both; }
+.tv-overlay-exit { animation: tvOverlayOut 340ms ease both; }
+.tv-panel-enter { animation: tvPanelIn 360ms cubic-bezier(.22, 1, .36, 1) both; }
+.tv-panel-exit { animation: tvPanelOut 300ms ease both; }
+@media (prefers-reduced-motion: reduce) {
+  .tv-overlay-enter, .tv-overlay-exit, .tv-panel-enter, .tv-panel-exit, .animate-tv-fade { animation-duration: 1ms; }
+  .usadba-tv * { transition-duration: 1ms !important; }
+}

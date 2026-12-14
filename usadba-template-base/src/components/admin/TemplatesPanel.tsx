@@ -38,7 +38,7 @@ const USADBA_TEMPLATE: DisplayTemplate['config'] = {
   logoUrl: '/logos/usadba-logo.jpg',
   defaultWelcomeImage: '/backgrounds/usadba-manor.jpg',
   fontTheme: 'heritage',
-  showWifi: false,
+  showWifi: true,
   showWeather: false,
   showAmenities: true,
   showHouseRules: true,
@@ -56,7 +56,7 @@ const USADBA_TEMPLATE: DisplayTemplate['config'] = {
   guestGuide: [
     { id: 'us-guide-hotel', category: 'local', title: 'Об отеле', description: 'Четырёхзвёздочный загородный парк-отель с историей, садом и прогулочными аллеями.' },
     { id: 'us-guide-dining', category: 'dining', title: 'Ресторан', description: 'Ресторан домашней русской кухни. Уточните часы работы у ресепшена.' },
-    { id: 'us-guide-wifi', category: 'room', title: 'Подключение к Wi-Fi', description: 'Откройте раздел «Wi-Fi» в нижнем меню и отсканируйте QR-код для подключения к гостевой сети.' },
+    { id: 'us-guide-wifi', category: 'room', title: 'Подключение к Wi-Fi', description: 'Отсканируйте QR-код на главном экране или откройте раздел «Wi-Fi» в нижнем меню.' },
     { id: 'us-guide-contact', category: 'services', title: 'Ресепшен', description: 'Обратитесь на ресепшен за помощью и информацией об отеле.' },
   ],
 };

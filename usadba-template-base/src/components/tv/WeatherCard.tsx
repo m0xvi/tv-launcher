@@ -45,7 +45,7 @@ export function WeatherCard({ weather }: { weather: WeatherForecast }) {
       <div
         data-testid="weather-card"
         data-weather-status="unavailable"
-        className="w-full rounded-2xl border border-white/15 bg-[#172019]/72 p-5 shadow-xl backdrop-blur-md border-[#d5b77e]/25"
+        className="w-full rounded-sm border border-white/15 bg-[#172019]/72 p-5 shadow-xl backdrop-blur-md border-[#d5b77e]/25"
       >
         <div className="flex items-center gap-3">
           <Cloud className="h-8 w-8 text-slate-300/70" />
@@ -63,7 +63,7 @@ export function WeatherCard({ weather }: { weather: WeatherForecast }) {
     <div
       data-testid="weather-card"
       data-weather-status={weather.status}
-      className="w-full rounded-2xl border border-white/15 bg-[#172019]/72 p-5 shadow-xl backdrop-blur-md border-[#d5b77e]/25"
+      className="w-full rounded-sm border border-white/15 bg-[#172019]/72 p-5 shadow-xl backdrop-blur-md border-[#d5b77e]/25"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
