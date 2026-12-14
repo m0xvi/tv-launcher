@@ -36,6 +36,15 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt")
             )
         }
+        // Isolated, manually launched CI test app; not a production release.
+        create("pilot") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".pilot"
+            isDebuggable = false
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
+        }
     }
 
     compileOptions {
@@ -53,7 +62,7 @@ dependencies {
 
 // Release APKs must point at an HTTPS server (AUD-041).
 tasks.configureEach {
-    if (name == "preReleaseBuild") {
+    if (name == "preReleaseBuild" || name == "prePilotBuild") {
         doFirst {
             val url = (project.findProperty("kioskServerUrl") as String?)
                 ?: throw GradleException("Release builds need -PkioskServerUrl=https://<your server>")

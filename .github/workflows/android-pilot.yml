@@ -1,0 +1,76 @@
+name: Android pilot APK
+
+on:
+  push:
+    branches: ['arena/a8134875-tv-launcher']
+    paths:
+      - 'usadba-template-base/android-tv-app/**'
+      - '.github/workflows/android-pilot.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Test and build non-launcher pilot
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      KIOSK_SERVER_URL: ${{ vars.KIOSK_SERVER_URL || 'https://example.invalid' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Validate configured HTTPS server
+        run: |
+          python3 - <<'PY'
+          import os
+          from urllib.parse import urlsplit
+          url = os.environ['KIOSK_SERVER_URL']
+          p = urlsplit(url)
+          if p.scheme != 'https' or not p.hostname or p.username or p.password or p.query or p.fragment or p.path not in ('', '/'):
+              raise SystemExit('KIOSK_SERVER_URL must be an HTTPS origin without credentials, path, query or fragment')
+          if url == 'https://example.invalid':
+              print('NO SERVER CONFIGURED: this artifact is a build smoke test and cannot connect to the hotel.')
+          PY
+      - name: Android unit tests and pilot APK
+        working-directory: usadba-template-base/android-tv-app
+        run: gradle --no-daemon :app:testDebugUnitTest :app:assemblePilot "-PkioskServerUrl=$KIOSK_SERVER_URL"
+      - name: Verify merged pilot manifest
+        working-directory: usadba-template-base/android-tv-app
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          paths = list(Path('app/build/intermediates/merged_manifests/pilot').glob('*/AndroidManifest.xml'))
+          if len(paths) != 1:
+              raise SystemExit(f'Unexpected merged manifest location: {paths}')
+          root = ET.parse(paths[0]).getroot()
+          android = '{http://schemas.android.com/apk/res/android}'
+          names = [e.get(android + 'name', '') for e in root.iter()]
+          for forbidden in ('android.intent.category.HOME', 'android.intent.action.BOOT_COMPLETED', 'android.intent.action.QUICKBOOT_POWERON', 'com.smarthoteltv.kiosk.BootReceiver'):
+              if forbidden in names:
+                  raise SystemExit(f'Unsafe pilot manifest entry: {forbidden}')
+          print('Pilot manifest: no HOME handler or boot receiver.')
+          PY
+      - name: Mark build configuration
+        run: |
+          mkdir -p pilot-artifact
+          cp usadba-template-base/android-tv-app/app/build/outputs/apk/pilot/*.apk pilot-artifact/
+          if [ "$KIOSK_SERVER_URL" = 'https://example.invalid' ]; then
+            echo 'SMOKE TEST ONLY: no server URL was configured. Do not install.' > pilot-artifact/READ-ME.txt
+          else
+            printf '%s\n' 'PILOT ONLY: manually launched app, not a launcher and not production-signed.' 'Do not install until the HTTPS address, rollback plan, and TV compatibility have been reviewed.' > pilot-artifact/READ-ME.txt
+          fi
+          sha256sum pilot-artifact/*.apk > pilot-artifact/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-pilot-apk
+          path: pilot-artifact/
+          if-no-files-found: error
