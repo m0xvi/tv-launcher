@@ -14,10 +14,11 @@ permissions:
 jobs:
   build:
     name: Test and build non-launcher pilot
+    if: ${{ vars.KIOSK_SERVER_URL != '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      KIOSK_SERVER_URL: ${{ vars.KIOSK_SERVER_URL || 'https://example.invalid' }}
+      KIOSK_SERVER_URL: ${{ vars.KIOSK_SERVER_URL }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -36,8 +37,8 @@ jobs:
           p = urlsplit(url)
           if p.scheme != 'https' or not p.hostname or p.username or p.password or p.query or p.fragment or p.path not in ('', '/'):
               raise SystemExit('KIOSK_SERVER_URL must be an HTTPS origin without credentials, path, query or fragment')
-          if url == 'https://example.invalid':
-              print('NO SERVER CONFIGURED: this artifact is a build smoke test and cannot connect to the hotel.')
+          if p.hostname.lower() == 'example.invalid':
+              raise SystemExit('The placeholder server is not a usable hotel URL.')
           PY
       - name: Android unit tests and pilot APK
         working-directory: usadba-template-base/android-tv-app
@@ -63,11 +64,7 @@ jobs:
         run: |
           mkdir -p pilot-artifact
           cp usadba-template-base/android-tv-app/app/build/outputs/apk/pilot/*.apk pilot-artifact/
-          if [ "$KIOSK_SERVER_URL" = 'https://example.invalid' ]; then
-            echo 'SMOKE TEST ONLY: no server URL was configured. Do not install.' > pilot-artifact/READ-ME.txt
-          else
-            printf '%s\n' 'PILOT ONLY: manually launched app, not a launcher and not production-signed.' 'Do not install until the HTTPS address, rollback plan, and TV compatibility have been reviewed.' > pilot-artifact/READ-ME.txt
-          fi
+          printf '%s\n' 'PILOT ONLY: manually launched app, not a launcher and not production-signed.' 'Do not install until the HTTPS address, rollback plan, and TV compatibility have been reviewed.' > pilot-artifact/READ-ME.txt
           sha256sum pilot-artifact/*.apk > pilot-artifact/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:

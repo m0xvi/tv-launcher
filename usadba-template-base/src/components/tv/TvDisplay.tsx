@@ -489,14 +489,14 @@ export function TvDisplay() {
                 aria-pressed={focused} data-testid={`side-nav-${item.id}`}
                 onMouseEnter={() => setSideIndex(index)} onFocus={() => setSideIndex(index)}
                 onClick={() => { setSideIndex(index); activateSide(index); }}
-                className={`flex h-14 w-[4vw] min-w-[42px] items-center justify-center border transition ${focused ? 'border-[#d5b77e] bg-[#d5b77e]/25 text-[#f1d8a6]' : 'border-[#d5b77e]/35 bg-[#172019]/80 text-[#f4ecdf] hover:bg-[#d5b77e]/15'}`}>
+                className={`flex h-14 w-[4vw] min-w-[42px] items-center justify-center rounded-md border transition ${focused ? 'border-[#d5b77e] bg-[#d5b77e]/25 text-[#f1d8a6]' : 'border-[#d5b77e]/35 bg-[#172019]/80 text-[#f4ecdf] hover:bg-[#d5b77e]/15'}`}>
                 <Icon className="h-6 w-6" strokeWidth={1.5} />
               </button>
             );
           })}
         </nav>
       )}
-      {sideMessage && <div role="status" className="absolute left-[6vw] top-1/2 z-30 max-w-lg -translate-y-1/2 border border-[#d5b77e]/50 bg-[#172019]/95 px-6 py-4 text-lg text-[#f4ecdf] shadow-xl">{sideMessage}</div>}
+      {sideMessage && <div role="status" className="absolute left-[6vw] top-1/2 z-30 max-w-lg -translate-y-1/2 rounded-md border border-[#d5b77e]/50 bg-[#172019]/95 px-6 py-4 text-lg text-[#f4ecdf] shadow-xl">{sideMessage}</div>}
 
       <main className={`relative z-10 flex h-full flex-col justify-between pl-[8vw] pr-[5.2vw] py-[4.2vh] transition-opacity duration-300 ${guideOpen ? 'opacity-70' : 'opacity-100'}`}>
         <header className="flex items-start justify-between">
@@ -590,7 +590,7 @@ export function TvDisplay() {
                     onMouseEnter={() => { setSideIndex(null); setHomeNavIndex(index); }}
                     onFocus={() => { setSideIndex(null); setHomeNavIndex(index); }}
                     onClick={() => openGuideAt(item.tab)}
-                    className={`group flex min-h-[116px] flex-col items-center justify-center gap-2 border px-2 py-2 text-center transition ${focused ? 'border-[#d5b77e] bg-[#d5b77e]/15 text-[#f1d8a6]' : 'border-[#d5b77e]/20 bg-[#172019]/55 text-stone-100/80 hover:border-[#d5b77e]/50 hover:bg-[#d5b77e]/10'}`}
+                    className={`group flex min-h-[116px] flex-col items-center justify-center gap-2 rounded-md border px-2 py-2 text-center transition ${focused ? 'border-[#d5b77e] bg-[#d5b77e]/15 text-[#f1d8a6]' : 'border-[#d5b77e]/20 bg-[#172019]/55 text-stone-100/80 hover:border-[#d5b77e]/50 hover:bg-[#d5b77e]/10'}`}
                   >
                     <Icon className={`h-7 w-7 ${focused ? 'text-[#e5c68b]' : 'text-stone-100/75'}`} strokeWidth={1.5} />
                     <span className="text-base font-medium tracking-wide">{item.label}</span>

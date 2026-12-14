@@ -54,8 +54,8 @@ export function PairingScreen() {
 
   return (
     <div className="flex h-screen w-screen flex-col items-center justify-center bg-[#172019] p-8 text-center text-white">
-      <div className="max-w-xl rounded-sm border border-[#d5b77e]/40 bg-[#1c2a20] p-10 shadow-2xl backdrop-blur-xl">
-        <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-sm bg-amber-500/15 text-amber-300">
+      <div className="max-w-xl rounded-md border border-[#d5b77e]/40 bg-[#1c2a20] p-10 shadow-2xl backdrop-blur-xl">
+        <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-md bg-amber-500/15 text-amber-300">
           <MonitorSmartphone className="h-7 w-7" />
         </div>
         <p className="text-xs font-semibold uppercase tracking-[0.25em] text-amber-300">
@@ -67,7 +67,7 @@ export function PairingScreen() {
           <strong className="text-white">Pair a Smart TV or Mini PC</strong>, and assign a room:
         </p>
 
-        <div className="my-8 rounded-sm border border-amber-400/30 bg-black/50 px-8 py-6 font-mono text-5xl font-bold tracking-[0.25em] text-amber-300 shadow-inner">
+        <div className="my-8 rounded-md border border-amber-400/30 bg-black/50 px-8 py-6 font-mono text-5xl font-bold tracking-[0.25em] text-amber-300 shadow-inner">
           {code || '--- ---'}
         </div>
 

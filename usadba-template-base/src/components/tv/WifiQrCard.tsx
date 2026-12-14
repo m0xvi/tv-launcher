@@ -20,7 +20,7 @@ export function WifiQrCard({ ssid, password, security, hidden = false }: WifiQrC
   const sec: WifiSecurity = security || (password ? 'WPA' : 'nopass');
 
   return (
-    <div className="w-full border border-[#d5b77e]/50 bg-[#172019]/90 p-5 text-[#f4ecdf] shadow-xl backdrop-blur-md lg:p-6">
+    <div className="w-full rounded-lg border border-[#d5b77e]/50 bg-[#172019]/90 p-5 text-[#f4ecdf] shadow-xl backdrop-blur-md lg:p-6">
       <div className="flex items-center justify-between gap-4 pb-1">
         <div>
           <p className="text-xs uppercase tracking-[.2em] text-[#d5b77e]">Для гостей · Wi-Fi</p>

@@ -300,7 +300,7 @@ export function GuestGuideModal({
       onClick={onClose}
     >
       <div
-        className={`relative flex max-h-full w-full max-w-[1600px] flex-col overflow-hidden border border-[#d5b77e]/45 bg-[#101b14] px-8 py-6 shadow-2xl md:px-14 md:py-10 ${open ? 'tv-panel-enter' : 'tv-panel-exit'}`}
+        className={`relative flex max-h-full w-full max-w-[1600px] flex-col overflow-hidden rounded-lg border border-[#d5b77e]/45 bg-[#101b14] px-8 py-6 shadow-2xl md:px-14 md:py-10 ${open ? 'tv-panel-enter' : 'tv-panel-exit'}`}
         onClick={(e) => e.stopPropagation()}
       >
         <CornerOrnament className="absolute right-2 top-2 h-16 w-16 -scale-x-100 text-[#d5b77e]/45" />
@@ -318,7 +318,7 @@ export function GuestGuideModal({
           </div>
           <button
             onClick={onClose}
-            className="flex shrink-0 items-center gap-2 border border-[#d5b77e]/45 bg-[#142117]/80 px-5 py-3 text-base font-medium text-[#f4ecdf] transition hover:bg-[#d5b77e]/20"
+            className="flex shrink-0 items-center gap-2 rounded-md border border-[#d5b77e]/45 bg-[#142117]/80 px-5 py-3 text-base font-medium text-[#f4ecdf] transition hover:bg-[#d5b77e]/20"
           >
             <span>▲ или Back — вернуться</span>
             <X className="h-5 w-5" />
@@ -340,7 +340,7 @@ export function GuestGuideModal({
                   setFocusZone('tabs');
                   setFocusedItemIdx(0);
                 }}
-                className={`flex items-center gap-2 min-h-[52px] rounded-sm px-5 py-3 text-base font-semibold transition outline-none ${
+                className={`flex items-center gap-2 min-h-[52px] rounded-md px-5 py-3 text-base font-semibold transition outline-none ${
                   isSelected
                     ? 'bg-[#dfc897] text-[#172019] shadow-lg'
                     : 'border border-[#d5b77e]/25 bg-[#26382b] text-[#f4ecdf]/90 hover:bg-[#354b38]'
@@ -360,7 +360,7 @@ export function GuestGuideModal({
           <div
             data-testid="guide-launch-feedback"
             role="status"
-            className="mt-4 rounded-sm border border-amber-400/35 bg-amber-400/15 px-4 py-2 text-xs font-medium text-amber-200"
+            className="mt-4 rounded-md border border-amber-400/35 bg-amber-400/15 px-4 py-2 text-xs font-medium text-amber-200"
           >
             {launchFeedback}
           </div>
@@ -373,7 +373,7 @@ export function GuestGuideModal({
               data-testid="guide-detail"
               role="region"
               aria-label={detailItem.title}
-              className="overflow-hidden rounded-sm border border-[#d5b77e]/45 bg-[#1b2a1e]"
+              className="overflow-hidden rounded-md border border-[#d5b77e]/45 bg-[#1b2a1e]"
             >
               {detailItem.title.trim().toLocaleLowerCase('ru') === 'об отеле' && property.defaultWelcomeImage && (
                 <div className="relative h-[28vh] min-h-[180px] overflow-hidden md:h-[34vh]">
@@ -396,7 +396,7 @@ export function GuestGuideModal({
                   {detailItem.description}
                 </p>
                 <div className="mt-6 flex flex-wrap items-center justify-between gap-4">
-                  <button type="button" onClick={() => setDetailIdx(null)} className="min-h-[52px] rounded-sm border border-[#d5b77e]/50 bg-[#d5b77e]/10 px-6 py-3 text-base font-semibold text-[#f4ecdf] hover:bg-[#d5b77e]/20">
+                  <button type="button" onClick={() => setDetailIdx(null)} className="min-h-[52px] rounded-md border border-[#d5b77e]/50 bg-[#d5b77e]/10 px-6 py-3 text-base font-semibold text-[#f4ecdf] hover:bg-[#d5b77e]/20">
                     Вернуться к гиду
                   </button>
                   <span className="text-base text-[#e5d6ba]/70">{(detailIdx ?? 0) + 1} / {itemCount}</span>
@@ -425,7 +425,7 @@ export function GuestGuideModal({
                       setFocusedItemIdx(idx);
                       activateStreamingApp(app);
                     }}
-                    className={`group flex flex-col justify-between rounded-sm border bg-[#243528] text-left min-h-[180px] p-6 transition outline-none ${
+                    className={`group flex flex-col justify-between rounded-md border bg-[#243528] text-left min-h-[180px] p-6 transition outline-none ${
                       isFocused
                         ? 'scale-[1.03] border-amber-300 ring-2 ring-[#ead6a9] ring-offset-2 ring-offset-[#121d16]'
                         : 'border-white/15 hover:scale-[1.02] hover:border-white/40'
@@ -467,7 +467,7 @@ export function GuestGuideModal({
                         setFocusedItemIdx(idx);
                         setDetailIdx(idx);
                       }}
-                      className={`relative flex min-h-[160px] flex-col justify-between overflow-hidden rounded-sm border p-6 transition ${
+                      className={`relative flex min-h-[160px] flex-col justify-between overflow-hidden rounded-md border p-6 transition ${
                         isFocused
                           ? 'border-[#e0c997] bg-[#354a36] ring-2 ring-[#ead6a9] ring-offset-2 ring-offset-[#121d16]'
                           : 'border-[#d5b77e]/25 bg-gradient-to-br from-[#263a29] to-[#192a1d]'
@@ -500,7 +500,7 @@ export function GuestGuideModal({
               </div>
 
               {/* Scannable Tokenized Mobile Concierge QR Card */}
-              {conciergeUrl && <div className="relative flex flex-col items-center justify-center rounded-sm border border-[#d5b77e]/30 bg-[#1c2d20] p-6 text-center lg:col-span-3">
+              {conciergeUrl && <div className="relative flex flex-col items-center justify-center rounded-md border border-[#d5b77e]/30 bg-[#1c2d20] p-6 text-center lg:col-span-3">
                 <div className="flex items-center gap-2 text-lg font-semibold text-[#e9d2a3]">
                   <Smartphone className="h-4 w-4" />
                   <span>Услуги отеля</span>
@@ -508,7 +508,7 @@ export function GuestGuideModal({
                 <p className="mt-2 text-sm text-[#f4ecdf]/75">
                   Отсканируйте QR-код, чтобы заказать услуги
                 </p>
-                <div className="my-4 rounded-sm bg-white p-3 shadow-lg">
+                <div className="my-4 rounded-md bg-white p-3 shadow-lg">
                   <QRCodeSVG value={conciergeUrl} size={136} level="M" />
                 </div>
                 <p className="text-sm text-[#f4ecdf]/60">Персональный QR-код гостя</p>
