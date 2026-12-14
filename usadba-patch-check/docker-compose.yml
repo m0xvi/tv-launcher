@@ -1,0 +1,21 @@
+services:
+  smart-hotel-tv:
+    build: .
+    container_name: smart-hotel-tv
+    restart: unless-stopped
+    ports:
+      - "3001:3001"
+    environment:
+      NODE_ENV: production
+      PORT: 3001
+      # Required. Generate with: openssl rand -hex 32  (the server refuses weak/placeholder values)
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env (openssl rand -hex 32)}
+      DEFAULT_ADMIN_EMAIL: ${DEFAULT_ADMIN_EMAIL:-admin@smarthoteltv.com}
+      # Optional. If empty, a random one-time admin password is printed once in the logs.
+      DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:-}
+      AUTO_CHECKOUT_GRACE_MINUTES: ${AUTO_CHECKOUT_GRACE_MINUTES:-0}
+      # Set to 1 when nginx/Caddy/Cloudflare sits in front (docs/DEPLOYMENT_GUIDE.md §1).
+      TRUST_PROXY: ${TRUST_PROXY:-}
+      WEATHER_USER_AGENT: ${WEATHER_USER_AGENT:-}
+    volumes:
+      - ./data:/app/data

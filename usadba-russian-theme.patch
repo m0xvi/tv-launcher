@@ -1,0 +1,2003 @@
+diff --git a/db/migrations/007_tv_appearance.sql b/db/migrations/007_tv_appearance.sql
+new file mode 100644
+index 0000000..3f1999d
+--- /dev/null
++++ b/db/migrations/007_tv_appearance.sql
+@@ -0,0 +1,6 @@
++ALTER TABLE properties ADD COLUMN font_theme TEXT NOT NULL DEFAULT 'heritage';
++ALTER TABLE properties ADD COLUMN show_wifi INTEGER NOT NULL DEFAULT 1;
++ALTER TABLE properties ADD COLUMN show_weather INTEGER NOT NULL DEFAULT 1;
++ALTER TABLE properties ADD COLUMN show_amenities INTEGER NOT NULL DEFAULT 1;
++ALTER TABLE properties ADD COLUMN show_house_rules INTEGER NOT NULL DEFAULT 1;
++ALTER TABLE properties ADD COLUMN show_contact INTEGER NOT NULL DEFAULT 1;
+diff --git a/server/db.ts b/server/db.ts
+index ac3511e..0e6d7c3 100644
+--- a/server/db.ts
++++ b/server/db.ts
+@@ -589,7 +589,7 @@ function rowToProperty(r: Row): Property {
+     ...(r.archived_at ? { archivedAt: String(r.archived_at), archivedBy: String(r.archived_by ?? '') } : {}),
+     latitude: Number(r.latitude ?? 0),
+     longitude: Number(r.longitude ?? 0),
+-    timezone: String(r.timezone ?? 'Africa/Lagos'),
++    timezone: String(r.timezone ?? 'Europe/Kaliningrad'),
+     defaultCheckoutTime: String(r.default_checkout_time ?? '11:00 AM'),
+     wifiSsid: wifi ? String(wifi.ssid ?? '') : '',
+     wifiPassword: wifi ? String(wifi.password ?? '') : '',
+@@ -597,7 +597,13 @@ function rowToProperty(r: Row): Property {
+     wifiHidden: wifi ? Number(wifi.hidden) === 1 : false,
+     guideInactivitySeconds: Number(r.guide_inactivity_seconds ?? 120),
+     whatsappContact: String(r.whatsapp_contact ?? ''),
+-    accentColor: String(r.accent_color ?? '#9f1239'),
++    accentColor: String(r.accent_color ?? '#294638'),
++    fontTheme: (String(r.font_theme ?? 'heritage') as Property['fontTheme']),
++    showWifi: Number(r.show_wifi ?? 1) === 1,
++    showWeather: Number(r.show_weather ?? 1) === 1,
++    showAmenities: Number(r.show_amenities ?? 1) === 1,
++    showHouseRules: Number(r.show_house_rules ?? 1) === 1,
++    showContact: Number(r.show_contact ?? 1) === 1,
+     defaultWelcomeImage: String(r.default_welcome_image ?? ''),
+     defaultCheckoutImage: String(r.default_checkout_image ?? ''),
+     defaultWelcomeNote: String(r.default_welcome_note ?? ''),
+@@ -647,7 +653,13 @@ const PROPERTY_COLUMNS: Array<[column: string, value: (p: Property) => string |
+   ['timezone', (p) => p.timezone],
+   ['default_checkout_time', (p) => p.defaultCheckoutTime],
+   ['whatsapp_contact', (p) => p.whatsappContact ?? ''],
+-  ['accent_color', (p) => p.accentColor ?? '#9f1239'],
++  ['accent_color', (p) => p.accentColor ?? '#294638'],
++  ['font_theme', (p) => p.fontTheme || 'heritage'],
++  ['show_wifi', (p) => (p.showWifi === false ? 0 : 1)],
++  ['show_weather', (p) => (p.showWeather === false ? 0 : 1)],
++  ['show_amenities', (p) => (p.showAmenities === false ? 0 : 1)],
++  ['show_house_rules', (p) => (p.showHouseRules === false ? 0 : 1)],
++  ['show_contact', (p) => (p.showContact === false ? 0 : 1)],
+   ['default_welcome_image', (p) => p.defaultWelcomeImage ?? ''],
+   ['default_checkout_image', (p) => p.defaultCheckoutImage ?? ''],
+   ['default_welcome_note', (p) => p.defaultWelcomeNote ?? ''],
+@@ -727,6 +739,14 @@ export function insertPropertyRecord(property: Property): Property {
+ 
+ /** Validate the settings a property patch may change; throws ValidationError. */
+ export function validatePropertyPatch(patch: Partial<Property>): void {
++  if (patch.fontTheme !== undefined && !['heritage', 'editorial', 'modern'].includes(patch.fontTheme)) {
++    throw new ValidationError('Unknown TV font theme');
++  }
++  for (const key of ['showWifi', 'showWeather', 'showAmenities', 'showHouseRules', 'showContact'] as const) {
++    if (patch[key] !== undefined && typeof patch[key] !== 'boolean') {
++      throw new ValidationError(`${key} must be a boolean`);
++    }
++  }
+   if (patch.timezone !== undefined && !isValidTimeZone(patch.timezone)) {
+     throw new ValidationError(`Unknown timezone "${String(patch.timezone)}"`);
+   }
+@@ -895,7 +915,7 @@ export function addProperty(input: {
+     id,
+     name: input.name,
+     subtitle: input.subtitle || (input.type === 'hotel' ? 'LUXURY SUITE' : 'SERVICED APARTMENT'),
+-    locationLabel: input.locationLabel || 'Plateau State',
++    locationLabel: input.locationLabel || 'Калининградская область',
+     type: input.type,
+     logoText:
+       input.name
+@@ -903,9 +923,9 @@ export function addProperty(input: {
+         .slice(0, 2)
+         .map((w) => w[0]?.toUpperCase() || '')
+         .join('') || 'HT',
+-    latitude: 9.8965,
+-    longitude: 8.8583,
+-    timezone: 'Africa/Lagos',
++    latitude: 54.77,
++    longitude: 20.60,
++    timezone: 'Europe/Kaliningrad',
+     defaultCheckoutTime: '11:00 AM',
+     wifiSsid: input.wifiSsid || 'Guest_WiFi',
+     wifiPassword: input.wifiPassword || '',
+diff --git a/server/types.ts b/server/types.ts
+index f1a7f55..e74d37f 100644
+--- a/server/types.ts
++++ b/server/types.ts
+@@ -59,6 +59,13 @@ export interface Property {
+   guideInactivitySeconds?: number;
+   whatsappContact: string;
+   accentColor: string;
++  /** Typography preset used by the guest-facing TV screen. */
++  fontTheme?: 'heritage' | 'editorial' | 'modern';
++  showWifi?: boolean;
++  showWeather?: boolean;
++  showAmenities?: boolean;
++  showHouseRules?: boolean;
++  showContact?: boolean;
+   defaultWelcomeImage: string;
+   defaultCheckoutImage: string;
+   defaultWelcomeNote: string;
+diff --git a/server/weather.ts b/server/weather.ts
+index 8c7372e..818c243 100644
+--- a/server/weather.ts
++++ b/server/weather.ts
+@@ -137,10 +137,10 @@ export function parseMetForecast(
+     }
+   }
+ 
+-  const weekday = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short' });
++  const weekday = new Intl.DateTimeFormat('ru-RU', { timeZone: 'UTC', weekday: 'short' });
+   const days: WeatherDay[] = Array.from(byDate.entries()).map(([dateStr, bucket]) => ({
+     date: dateStr,
+-    label: dateStr === todayKey ? 'Today' : weekday.format(new Date(`${dateStr}T12:00:00Z`)),
++    label: dateStr === todayKey ? 'Сегодня' : weekday.format(new Date(`${dateStr}T12:00:00Z`)),
+     condition: mapMetSymbol(bucket.symbol),
+     high: Math.round(Math.max(...bucket.temps)),
+     low: Math.round(Math.min(...bucket.temps)),
+diff --git a/src/components/admin/AdminDashboard.tsx b/src/components/admin/AdminDashboard.tsx
+index 5261194..bae3d2b 100644
+--- a/src/components/admin/AdminDashboard.tsx
++++ b/src/components/admin/AdminDashboard.tsx
+@@ -405,9 +405,9 @@ export function AdminDashboard() {
+               <Tv className="h-5 w-5" />
+             </div>
+             <div>
+-              <h1 className="text-lg font-bold tracking-tight">Smart Hotel TV Cloud</h1>
++              <h1 className="text-lg font-bold tracking-tight">Система управления ТВ отеля</h1>
+               <p className="text-xs text-white/55">
+-                Hotels & Short-lets · Smart TVs & Mini PCs · Concierge + PMS/iCal
++                Отели · Smart TV и приставки · Гостевые услуги
+               </p>
+             </div>
+           </div>
+@@ -415,7 +415,7 @@ export function AdminDashboard() {
+           <div className="flex flex-wrap items-center gap-2.5">
+             <span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-white/80">
+               <span className="h-2 w-2 rounded-full bg-emerald-400" />
+-              {onlineTotal} / {state.rooms.length} TVs Live
++              {onlineTotal} / {state.rooms.length} ТВ в сети
+             </span>
+             <Link
+               to="/pair"
+@@ -423,7 +423,7 @@ export function AdminDashboard() {
+               className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.05] px-3 py-2 text-xs font-medium text-white hover:bg-white/10"
+             >
+               <Monitor className="h-3.5 w-3.5 text-amber-300" />
+-              TV Pairing Screen
++              Сопряжение ТВ
+             </Link>
+             <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs">
+               <ShieldCheck className="h-3.5 w-3.5 text-amber-300" />
+@@ -434,7 +434,7 @@ export function AdminDashboard() {
+             </div>
+             <button
+               onClick={handleLogout}
+-              title="Sign Out"
++              title="Выйти"
+               className="rounded-xl border border-white/15 p-2 text-white/70 hover:bg-white/10 hover:text-white"
+             >
+               <LogOut className="h-4 w-4" />
+@@ -454,28 +454,28 @@ export function AdminDashboard() {
+         {analytics && (
+           <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+             <div className="rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3">
+-              <p className="text-[11px] uppercase tracking-wider text-white/50">Active TVs</p>
++              <p className="text-[11px] uppercase tracking-wider text-white/50">ТВ онлайн</p>
+               <p className="mt-1 text-2xl font-bold text-white">
+                 {onlineTotal}{' '}
+                 <span className="text-sm font-normal text-white/45">/ {state.rooms.length}</span>
+               </p>
+             </div>
+             <div className="rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3">
+-              <p className="text-[11px] uppercase tracking-wider text-white/50">Pending Requests</p>
++              <p className="text-[11px] uppercase tracking-wider text-white/50">Новые запросы</p>
+               <p className="mt-1 text-2xl font-bold text-amber-300">{analytics.pendingRequests}</p>
+             </div>
+             <div className="rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3">
+-              <p className="text-[11px] uppercase tracking-wider text-white/50">Active Occasions</p>
++              <p className="text-[11px] uppercase tracking-wider text-white/50">Активные события</p>
+               <p className="mt-1 text-2xl font-bold text-rose-300">{analytics.activeOccasions}</p>
+             </div>
+             <div className="rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3">
+-              <p className="text-[11px] uppercase tracking-wider text-white/50">TV Wakes / Guides</p>
++              <p className="text-[11px] uppercase tracking-wider text-white/50">Пробуждения / гид</p>
+               <p className="mt-1 text-2xl font-bold text-sky-300">
+                 {analytics.totalWakes + analytics.guideOpens}
+               </p>
+             </div>
+             <div className="rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3">
+-              <p className="text-[11px] uppercase tracking-wider text-white/50">Mobile QR Scans</p>
++              <p className="text-[11px] uppercase tracking-wider text-white/50">Сканирования QR</p>
+               <p className="mt-1 text-2xl font-bold text-emerald-300">{analytics.conciergeScans}</p>
+             </div>
+           </div>
+@@ -492,7 +492,7 @@ export function AdminDashboard() {
+             }`}
+           >
+             <Tv className="h-4 w-4" />
+-            Rooms & Stays
++            Номера и заезды
+           </button>
+           <button
+             onClick={() => setActiveTab('reservations')}
+@@ -503,7 +503,7 @@ export function AdminDashboard() {
+             }`}
+           >
+             <CalendarCheck className="h-4 w-4" />
+-            Guests & Reservations
++            Гости и бронирования
+           </button>
+           <button
+             onClick={() => setActiveTab('templates')}
+@@ -514,7 +514,7 @@ export function AdminDashboard() {
+             }`}
+           >
+             <Layers className="h-4 w-4" />
+-            Templates & Overrides
++            Шаблоны и режимы
+           </button>
+           <button
+             onClick={() => setActiveTab('requests')}
+@@ -525,7 +525,7 @@ export function AdminDashboard() {
+             }`}
+           >
+             <BellRing className="h-4 w-4" />
+-            Guest Requests
++            Запросы гостей
+             {pendingReqs > 0 && (
+               <span className="rounded-full bg-amber-400 px-2 py-0.5 text-[11px] font-bold text-neutral-950">
+                 {pendingReqs}
+@@ -541,7 +541,7 @@ export function AdminDashboard() {
+             }`}
+           >
+             <Activity className="h-4 w-4" />
+-            Fleet & Activity Log
++            Устройства и журнал
+           </button>
+           {canManageProperty && (
+             <button
+@@ -553,7 +553,7 @@ export function AdminDashboard() {
+               }`}
+             >
+               <Users className="h-4 w-4" />
+-              Team & Staff
++              Сотрудники
+             </button>
+           )}
+         </div>
+@@ -616,7 +616,7 @@ export function AdminDashboard() {
+           <div className="space-y-6">
+             <div className="flex flex-wrap items-center justify-between gap-4">
+               <div>
+-                <h2 className="text-xl font-bold">Smart TV & Mini PC Fleet</h2>
++                <h2 className="text-xl font-bold">Телевизоры и приставки</h2>
+                 <p className="text-xs text-white/60">
+                   Real-time device heartbeats, remote reload, and scheduled guest PII purge
+                 </p>
+@@ -637,11 +637,11 @@ export function AdminDashboard() {
+               <table className="w-full text-left text-sm">
+                 <thead className="border-b border-white/10 bg-white/[0.03] text-xs uppercase text-white/55">
+                   <tr>
+-                    <th className="px-4 py-3">Room</th>
+-                    <th className="px-4 py-3">Status</th>
+-                    <th className="px-4 py-3">Platform</th>
+-                    <th className="px-4 py-3">Last Seen</th>
+-                    <th className="px-4 py-3 text-right">Remote Actions</th>
++                    <th className="px-4 py-3">Номер</th>
++                    <th className="px-4 py-3">Состояние</th>
++                    <th className="px-4 py-3">Платформа</th>
++                    <th className="px-4 py-3">Последний сигнал</th>
++                    <th className="px-4 py-3 text-right">Удалённые действия</th>
+                   </tr>
+                 </thead>
+                 <tbody className="divide-y divide-white/8">
+@@ -698,16 +698,16 @@ export function AdminDashboard() {
+ 
+             {/* Paired Devices & Session Revocation */}
+             <div>
+-              <h3 className="mb-3 text-base font-bold">Paired Device Sessions</h3>
++              <h3 className="mb-3 text-base font-bold">Подключённые устройства</h3>
+               <div className="overflow-hidden rounded-2xl border border-white/12 bg-white/[0.03]">
+                 <table className="w-full text-left text-xs">
+                   <thead className="border-b border-white/10 bg-white/[0.03] uppercase text-white/50">
+                     <tr>
+-                      <th className="px-4 py-2.5">Device</th>
+-                      <th className="px-4 py-2.5">Platform</th>
+-                      <th className="px-4 py-2.5">Status</th>
+-                      <th className="px-4 py-2.5">Last Heartbeat</th>
+-                      <th className="px-4 py-2.5 text-right">Session Security</th>
++                      <th className="px-4 py-2.5">Устройство</th>
++                      <th className="px-4 py-2.5">Платформа</th>
++                      <th className="px-4 py-2.5">Состояние</th>
++                      <th className="px-4 py-2.5">Последняя связь</th>
++                      <th className="px-4 py-2.5 text-right">Защита сессии</th>
+                     </tr>
+                   </thead>
+                   <tbody className="divide-y divide-white/8">
+@@ -762,15 +762,15 @@ export function AdminDashboard() {
+             </div>
+ 
+             <div>
+-              <h3 className="mb-3 text-base font-bold">Recent Audit & Sync Log</h3>
++              <h3 className="mb-3 text-base font-bold">Последние события и синхронизация</h3>
+               <div className="overflow-hidden rounded-2xl border border-white/12 bg-white/[0.03]">
+                 <table className="w-full text-left text-xs">
+                   <thead className="border-b border-white/10 bg-white/[0.03] uppercase text-white/50">
+                     <tr>
+-                      <th className="px-4 py-2.5">Time</th>
+-                      <th className="px-4 py-2.5">Actor</th>
+-                      <th className="px-4 py-2.5">Action</th>
+-                      <th className="px-4 py-2.5">Details</th>
++                      <th className="px-4 py-2.5">Время</th>
++                      <th className="px-4 py-2.5">Пользователь</th>
++                      <th className="px-4 py-2.5">Действие</th>
++                      <th className="px-4 py-2.5">Подробности</th>
+                     </tr>
+                   </thead>
+                   <tbody className="divide-y divide-white/8">
+@@ -878,7 +878,7 @@ export function AdminDashboard() {
+                 className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-neutral-400/30 bg-neutral-500/10 p-4"
+               >
+                 <div className="text-sm text-white/80">
+-                  <p className="font-semibold text-white">This property is archived and read-only.</p>
++                  <p className="font-semibold text-white">Объект в архиве — просмотр без изменений.</p>
+                   <p className="mt-0.5 text-xs text-white/60">
+                     Archived {new Date(activeProperty.archivedAt).toLocaleString()}
+                     {activeProperty.archivedBy ? ` by ${activeProperty.archivedBy}` : ''}. Its displays were unpaired.
+@@ -942,7 +942,7 @@ export function AdminDashboard() {
+                 className="mt-4 flex flex-wrap items-end gap-3 rounded-2xl border border-white/15 bg-white/[0.04] p-4"
+               >
+                 <div>
+-                  <label className="block text-xs text-white/60">Property Name</label>
++                  <label className="block text-xs text-white/60">Название отеля</label>
+                   <input
+                     value={newPropName}
+                     onChange={(e) => setNewPropName(e.target.value)}
+@@ -951,18 +951,18 @@ export function AdminDashboard() {
+                   />
+                 </div>
+                 <div>
+-                  <label className="block text-xs text-white/60">Type</label>
++                  <label className="block text-xs text-white/60">Тип</label>
+                   <select
+                     value={newPropType}
+                     onChange={(e) => setNewPropType(e.target.value as 'hotel' | 'shortlet')}
+                     className="mt-1 rounded-xl border border-white/15 bg-black/50 px-3 py-2 text-sm"
+                   >
+-                    <option value="hotel">Hotel</option>
+-                    <option value="shortlet">Short-let Apartment</option>
++                    <option value="hotel">Отель</option>
++                    <option value="shortlet">Апартаменты</option>
+                   </select>
+                 </div>
+                 <div>
+-                  <label className="block text-xs text-white/60">Location</label>
++                  <label className="block text-xs text-white/60">Местоположение</label>
+                   <input
+                     value={newPropCity}
+                     onChange={(e) => setNewPropCity(e.target.value)}
+@@ -984,7 +984,7 @@ export function AdminDashboard() {
+                 className="mt-4 flex flex-wrap items-end gap-3 rounded-2xl border border-white/15 bg-white/[0.04] p-4"
+               >
+                 <div>
+-                  <label className="block text-xs text-white/60">Room / Unit Name</label>
++                  <label className="block text-xs text-white/60">Название номера</label>
+                   <input
+                     value={newRoomName}
+                     onChange={(e) => setNewRoomName(e.target.value)}
+@@ -993,7 +993,7 @@ export function AdminDashboard() {
+                   />
+                 </div>
+                 <div>
+-                  <label className="block text-xs text-white/60">Room Number</label>
++                  <label className="block text-xs text-white/60">Номер комнаты</label>
+                   <input
+                     value={newRoomNumber}
+                     onChange={(e) => setNewRoomNumber(e.target.value)}
+@@ -1193,7 +1193,7 @@ export function AdminDashboard() {
+                       Zero-Touch Provisioning
+                     </span>
+                   </div>
+-                  <h2 className="mt-1 text-lg font-bold">Pair a Smart TV or Mini PC</h2>
++                  <h2 className="mt-1 text-lg font-bold">Подключить ТВ или приставку</h2>
+                   <p className="mt-1 text-xs text-white/65">
+                     Point any Smart TV app or Mini PC kiosk to{' '}
+                     <code className="text-amber-200">/pair</code>, then enter the 6-character code
+diff --git a/src/components/admin/ConciergeRequestsPanel.tsx b/src/components/admin/ConciergeRequestsPanel.tsx
+index 317916c..f654633 100644
+--- a/src/components/admin/ConciergeRequestsPanel.tsx
++++ b/src/components/admin/ConciergeRequestsPanel.tsx
+@@ -23,7 +23,7 @@ export function ConciergeRequestsPanel({
+     <div className="space-y-6">
+       <div className="flex flex-wrap items-center justify-between gap-4">
+         <div>
+-          <h2 className="text-xl font-bold">In-Room Guest Requests</h2>
++          <h2 className="text-xl font-bold">Запросы гостей</h2>
+           <p className="text-xs text-white/60">
+             Live queue from guests scanning the Mobile Concierge QR code on their room TV
+           </p>
+@@ -47,7 +47,7 @@ export function ConciergeRequestsPanel({
+       {requests.length === 0 ? (
+         <div className="rounded-2xl border border-white/12 bg-white/[0.03] p-10 text-center">
+           <BellRing className="mx-auto h-8 w-8 text-white/30" />
+-          <p className="mt-3 text-sm font-semibold text-white/80">No guest requests yet</p>
++          <p className="mt-3 text-sm font-semibold text-white/80">Пока нет запросов гостей</p>
+           <p className="mt-1 text-xs text-white/50">
+             When a guest scans the Mobile Concierge QR inside their TV Guest Guide, requests appear
+             here instantly.
+diff --git a/src/components/admin/IntegrationsModal.tsx b/src/components/admin/IntegrationsModal.tsx
+index 4c31c24..ea70d3d 100644
+--- a/src/components/admin/IntegrationsModal.tsx
++++ b/src/components/admin/IntegrationsModal.tsx
+@@ -171,7 +171,7 @@ export function IntegrationsModal({
+               </h3>
+             </div>
+             <div>
+-              <label className="block text-xs text-white/65">Calendar .ics Feed URL</label>
++              <label className="block text-xs text-white/65">Ссылка на календарь .ics</label>
+               <input
+                 type="url"
+                 disabled={!canEdit}
+@@ -216,7 +216,7 @@ export function IntegrationsModal({
+               </h3>
+             </div>
+             <div>
+-              <label className="block text-xs text-white/65">External PMS Room ID</label>
++              <label className="block text-xs text-white/65">ID номера в PMS</label>
+               <input
+                 type="text"
+                 disabled={!canEdit}
+@@ -261,7 +261,7 @@ export function IntegrationsModal({
+             {canEdit && (
+               <div>
+                 <div className="flex items-center justify-between">
+-                  <span className="text-xs text-white/65">Sample PMS Check-In Webhook</span>
++                  <span className="text-xs text-white/65">Пример webhook заезда PMS</span>
+                   <button
+                     type="button"
+                     onClick={copyCurl}
+diff --git a/src/components/admin/LoginScreen.tsx b/src/components/admin/LoginScreen.tsx
+index 2d3fadd..9bc28d7 100644
+--- a/src/components/admin/LoginScreen.tsx
++++ b/src/components/admin/LoginScreen.tsx
+@@ -19,7 +19,7 @@ const DEMO_ACCOUNTS: Array<{ label: string; email: string; pass: string }> = imp
+ 
+ export function LoginScreen({ onSuccess }: LoginScreenProps) {
+   const [email, setEmail] = useState('');
+-  const [password, setPassword] = useState('');
++  const [password, setПароль] = useState('');
+   const [loading, setLoading] = useState(false);
+   const [error, setError] = useState<string | null>(null);
+ 
+@@ -45,8 +45,8 @@ export function LoginScreen({ onSuccess }: LoginScreenProps) {
+             <Tv className="h-6 w-6" />
+           </div>
+           <div>
+-            <h1 className="text-xl font-bold tracking-tight">Smart Hotel TV Cloud</h1>
+-            <p className="text-xs text-white/60">Staff & Property Control Center</p>
++            <h1 className="text-xl font-bold tracking-tight">Система управления ТВ отеля</h1>
++            <p className="text-xs text-white/60">Управление отелем и телевизорами</p>
+           </div>
+         </div>
+ 
+@@ -58,7 +58,7 @@ export function LoginScreen({ onSuccess }: LoginScreenProps) {
+           )}
+ 
+           <div>
+-            <label className="block text-xs font-medium text-white/70">Staff Email</label>
++            <label className="block text-xs font-medium text-white/70">Электронная почта</label>
+             <input
+               type="email"
+               required
+@@ -69,14 +69,14 @@ export function LoginScreen({ onSuccess }: LoginScreenProps) {
+           </div>
+ 
+           <div>
+-            <label className="block text-xs font-medium text-white/70">Password</label>
++            <label className="block text-xs font-medium text-white/70">Пароль</label>
+             <div className="relative mt-1.5">
+               <Lock className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-white/40" />
+               <input
+                 type="password"
+                 required
+                 value={password}
+-                onChange={(e) => setPassword(e.target.value)}
++                onChange={(e) => setПароль(e.target.value)}
+                 className="w-full rounded-xl border border-white/15 bg-black/50 py-2.5 pl-10 pr-3.5 text-sm text-white outline-none focus:border-amber-400"
+               />
+             </div>
+@@ -105,7 +105,7 @@ export function LoginScreen({ onSuccess }: LoginScreenProps) {
+                 type="button"
+                 onClick={() => {
+                   setEmail(acc.email);
+-                  setPassword(acc.pass);
++                  setПароль(acc.pass);
+                 }}
+                 className="flex items-center justify-between rounded-xl border border-white/10 bg-black/30 px-3 py-2 text-left text-xs transition hover:border-amber-400/40 hover:bg-white/[0.06]"
+               >
+diff --git a/src/components/admin/PropertySettingsModal.tsx b/src/components/admin/PropertySettingsModal.tsx
+index e519e10..bafc183 100644
+--- a/src/components/admin/PropertySettingsModal.tsx
++++ b/src/components/admin/PropertySettingsModal.tsx
+@@ -10,20 +10,20 @@ interface PropertySettingsModalProps {
+ }
+ 
+ const ACCENT_PRESETS = [
+-  { label: 'Crimson Lounge', hex: '#9f1239' },
+-  { label: 'Executive Navy', hex: '#1e3a5f' },
+-  { label: 'Emerald Suite', hex: '#065f46' },
+-  { label: 'Obsidian Gold', hex: '#78350f' },
+-  { label: 'Royal Plum', hex: '#581c87' },
++  { label: 'Старая бронза', hex: '#9a7449' },
++  { label: 'Усадебный зелёный', hex: '#294638' },
++  { label: 'Тёмный лес', hex: '#1c3027' },
++  { label: 'Бордовый бархат', hex: '#6f303a' },
++  { label: 'Тёплый камень', hex: '#8a765d' },
+ ];
+ 
+ const CITY_PRESETS = [
+-  { label: 'Jos, Plateau State', lat: 9.8965, lon: 8.8583 },
+-  { label: 'Abuja (FCT)', lat: 9.0765, lon: 7.3986 },
+-  { label: 'Lagos State', lat: 6.5244, lon: 3.3792 },
+-  { label: 'Port Harcourt', lat: 4.8156, lon: 7.0498 },
+-  { label: 'Kano State', lat: 12.0022, lon: 8.592 },
+-  { label: 'Enugu State', lat: 6.4584, lon: 7.5464 },
++  { label: 'Орловка', lat: 54.77, lon: 20.60, timezone: 'Europe/Kaliningrad' },
++  { label: 'Калининград', lat: 54.71, lon: 20.51, timezone: 'Europe/Kaliningrad' },
++  { label: 'Зеленоградск', lat: 54.96, lon: 20.48, timezone: 'Europe/Kaliningrad' },
++  { label: 'Светлогорск', lat: 54.94, lon: 20.15, timezone: 'Europe/Kaliningrad' },
++  { label: 'Храброво', lat: 54.89, lon: 20.59, timezone: 'Europe/Kaliningrad' },
++  { label: 'Балтийск', lat: 54.65, lon: 19.91, timezone: 'Europe/Kaliningrad' },
+ ];
+ 
+ export function PropertySettingsModal({
+@@ -38,6 +38,7 @@ export function PropertySettingsModal({
+   const [locationLabel, setLocationLabel] = useState(property.locationLabel);
+   const [latitude, setLatitude] = useState(String(property.latitude));
+   const [longitude, setLongitude] = useState(String(property.longitude));
++  const [timezone, setTimezone] = useState(property.timezone || 'Europe/Kaliningrad');
+   const [wifiSsid, setWifiSsid] = useState(property.wifiSsid);
+   const [wifiPassword, setWifiPassword] = useState(property.wifiPassword);
+   const [wifiSecurity, setWifiSecurity] = useState<WifiSecurity>(
+@@ -49,6 +50,12 @@ export function PropertySettingsModal({
+   );
+   const [whatsappContact, setWhatsappContact] = useState(property.whatsappContact);
+   const [accentColor, setAccentColor] = useState(property.accentColor);
++  const [fontTheme, setFontTheme] = useState<Property['fontTheme']>(property.fontTheme || 'heritage');
++  const [showWifi, setShowWifi] = useState(property.showWifi !== false);
++  const [showWeather, setShowWeather] = useState(property.showWeather !== false);
++  const [showAmenities, setShowAmenities] = useState(property.showAmenities !== false);
++  const [showHouseRules, setShowHouseRules] = useState(property.showHouseRules !== false);
++  const [showContact, setShowContact] = useState(property.showContact !== false);
+   const [defaultCheckoutTime, setDefaultCheckoutTime] = useState(property.defaultCheckoutTime);
+   const [defaultWelcomeNote, setDefaultWelcomeNote] = useState(property.defaultWelcomeNote);
+   const [quietHours, setQuietHours] = useState(property.quietHours);
+@@ -95,6 +102,7 @@ export function PropertySettingsModal({
+         locationLabel: locationLabel.trim(),
+         latitude: Number(latitude) || property.latitude,
+         longitude: Number(longitude) || property.longitude,
++        timezone,
+         logoUrl: logoUrl.trim() || undefined,
+         defaultWelcomeImage: defaultWelcomeImage.trim() || property.defaultWelcomeImage,
+         defaultCheckoutImage: defaultCheckoutImage.trim() || property.defaultCheckoutImage,
+@@ -105,6 +113,12 @@ export function PropertySettingsModal({
+         guideInactivitySeconds: Number(guideInactivitySeconds),
+         whatsappContact: whatsappContact.trim(),
+         accentColor,
++        fontTheme,
++        showWifi,
++        showWeather,
++        showAmenities,
++        showHouseRules,
++        showContact,
+         defaultCheckoutTime: defaultCheckoutTime.trim(),
+         defaultWelcomeNote: defaultWelcomeNote.trim(),
+         quietHours: quietHours.trim(),
+@@ -138,7 +152,7 @@ export function PropertySettingsModal({
+             <p className="text-xs font-semibold uppercase tracking-wider text-amber-300">
+               {property.type === 'hotel' ? 'Hotel Branding' : 'Short-let Branding'}
+             </p>
+-            <h2 className="text-xl font-bold">Property Settings & TV Content</h2>
++            <h2 className="text-xl font-bold">Настройки отеля и контент ТВ</h2>
+           </div>
+           <button
+             onClick={onClose}
+@@ -152,9 +166,9 @@ export function PropertySettingsModal({
+         <div className="mt-4 flex gap-2 border-b border-white/10 pb-3">
+           {(
+             [
+-              ['general', 'Branding & Wi-Fi'],
+-              ['amenities', 'Amenities & Rules'],
+-              ['guide', 'TV Guest Guide'],
++              ['general', 'Бренд и Wi-Fi'],
++              ['amenities', 'Удобства и правила'],
++              ['guide', 'Гид по отелю на ТВ'],
+             ] as const
+           ).map(([id, label]) => (
+             <button
+@@ -177,7 +191,7 @@ export function PropertySettingsModal({
+             <>
+               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                 <div>
+-                  <label className="block text-xs text-white/70">Property Name</label>
++                  <label className="block text-xs text-white/70">Название отеля</label>
+                   <input
+                     value={name}
+                     onChange={(e) => setName(e.target.value)}
+@@ -185,7 +199,7 @@ export function PropertySettingsModal({
+                   />
+                 </div>
+                 <div>
+-                  <label className="block text-xs text-white/70">Subtitle / Wing</label>
++                  <label className="block text-xs text-white/70">Подзаголовок / корпус</label>
+                   <input
+                     value={subtitle}
+                     onChange={(e) => setSubtitle(e.target.value)}
+@@ -196,7 +210,7 @@ export function PropertySettingsModal({
+ 
+               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                 <div>
+-                  <label className="block text-xs text-white/70">City / Location</label>
++                  <label className="block text-xs text-white/70">Город / местоположение</label>
+                   <input
+                     value={locationLabel}
+                     onChange={(e) => setLocationLabel(e.target.value)}
+@@ -204,7 +218,7 @@ export function PropertySettingsModal({
+                   />
+                 </div>
+                 <div>
+-                  <label className="block text-xs text-white/70">Weather Latitude</label>
++                  <label className="block text-xs text-white/70">Широта для погоды</label>
+                   <input
+                     type="number"
+                     step="0.0001"
+@@ -214,7 +228,7 @@ export function PropertySettingsModal({
+                   />
+                 </div>
+                 <div>
+-                  <label className="block text-xs text-white/70">Weather Longitude</label>
++                  <label className="block text-xs text-white/70">Долгота для погоды</label>
+                   <input
+                     type="number"
+                     step="0.0001"
+@@ -226,7 +240,17 @@ export function PropertySettingsModal({
+               </div>
+ 
+               <div>
+-                <label className="block text-xs text-white/70">Quick Location Preset (Updates Live Weather)</label>
++                <label className="block text-xs text-white/70">Часовой пояс объекта</label>
++                <input
++                  value={timezone}
++                  onChange={(e) => setTimezone(e.target.value)}
++                  placeholder="Europe/Kaliningrad"
++                  className="mt-1 w-full rounded-xl border border-white/15 bg-black/40 px-3 py-2 font-mono text-sm"
++                />
++              </div>
++
++              <div>
++                <label className="block text-xs text-white/70">Быстрый выбор локации для прогноза</label>
+                 <div className="mt-1.5 flex flex-wrap gap-1.5">
+                   {CITY_PRESETS.map((city) => (
+                     <button
+@@ -236,6 +260,7 @@ export function PropertySettingsModal({
+                         setLocationLabel(city.label);
+                         setLatitude(String(city.lat));
+                         setLongitude(String(city.lon));
++                        setTimezone(city.timezone);
+                       }}
+                       className="rounded-full border border-white/15 bg-white/5 px-3 py-1 text-[11px] text-white/80 hover:border-amber-400/50 hover:bg-amber-400/15 hover:text-amber-200"
+                     >
+@@ -247,7 +272,7 @@ export function PropertySettingsModal({
+ 
+               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                 <div>
+-                  <label className="block text-xs text-white/70">Default Checkout</label>
++                  <label className="block text-xs text-white/70">Время выезда по умолчанию</label>
+                   <input
+                     value={defaultCheckoutTime}
+                     onChange={(e) => setDefaultCheckoutTime(e.target.value)}
+@@ -255,7 +280,7 @@ export function PropertySettingsModal({
+                   />
+                 </div>
+                 <div>
+-                  <label className="block text-xs text-white/70">Quiet Hours</label>
++                  <label className="block text-xs text-white/70">Часы тишины</label>
+                   <input
+                     value={quietHours}
+                     onChange={(e) => setQuietHours(e.target.value)}
+@@ -266,7 +291,7 @@ export function PropertySettingsModal({
+ 
+               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                 <div>
+-                  <label className="block text-xs text-white/70">Wi-Fi SSID</label>
++                  <label className="block text-xs text-white/70">Имя сети Wi-Fi</label>
+                   <input
+                     value={wifiSsid}
+                     onChange={(e) => setWifiSsid(e.target.value)}
+@@ -274,7 +299,7 @@ export function PropertySettingsModal({
+                   />
+                 </div>
+                 <div>
+-                  <label className="block text-xs text-white/70">Wi-Fi Password</label>
++                  <label className="block text-xs text-white/70">Пароль Wi-Fi</label>
+                   <input
+                     value={wifiPassword}
+                     onChange={(e) => setWifiPassword(e.target.value)}
+@@ -282,7 +307,7 @@ export function PropertySettingsModal({
+                   />
+                 </div>
+                 <div>
+-                  <label className="block text-xs text-white/70" htmlFor="wifi-security">Wi-Fi Security</label>
++                  <label className="block text-xs text-white/70" htmlFor="wifi-security">Защита Wi-Fi</label>
+                   <select
+                     id="wifi-security"
+                     data-testid="wifi-security-select"
+@@ -291,9 +316,9 @@ export function PropertySettingsModal({
+                     className="mt-1 w-full rounded-xl border border-white/15 bg-black/40 px-3 py-2 text-sm"
+                   >
+                     <option value="WPA">WPA / WPA2 Personal</option>
+-                    <option value="WPA3">WPA3 Personal (SAE only)</option>
+-                    <option value="WEP">WEP (legacy)</option>
+-                    <option value="nopass">Open (no password)</option>
++                    <option value="WPA3">WPA3 Personal</option>
++                    <option value="WEP">WEP (устаревший)</option>
++                    <option value="nopass">Открытая сеть</option>
+                   </select>
+                   <label className="mt-2 flex items-center gap-2 text-xs text-white/70">
+                     <input
+@@ -302,12 +327,12 @@ export function PropertySettingsModal({
+                       checked={wifiHidden}
+                       onChange={(e) => setWifiHidden(e.target.checked)}
+                     />
+-                    Hidden network (SSID not broadcast)
++                    Скрытая сеть (SSID не передаётся)
+                   </label>
+                 </div>
+                 <div>
+                   <label className="block text-xs text-white/70" htmlFor="guide-inactivity">
+-                    Guest-guide auto-return (seconds)
++                    Автозакрытие гида (секунды)
+                   </label>
+                   <input
+                     id="guide-inactivity"
+@@ -321,7 +346,7 @@ export function PropertySettingsModal({
+                   />
+                 </div>
+                 <div>
+-                  <label className="block text-xs text-white/70">WhatsApp Concierge</label>
++                  <label className="block text-xs text-white/70">Контакт службы заботы</label>
+                   <input
+                     value={whatsappContact}
+                     onChange={(e) => setWhatsappContact(e.target.value)}
+@@ -331,7 +356,7 @@ export function PropertySettingsModal({
+               </div>
+ 
+               <div>
+-                <label className="block text-xs text-white/70">TV Theme Accent Color</label>
++                <label className="block text-xs text-white/70">Акцентный цвет темы ТВ</label>
+                 <div className="mt-2 flex flex-wrap items-center gap-2">
+                   {ACCENT_PRESETS.map((p) => (
+                     <button
+@@ -354,8 +379,29 @@ export function PropertySettingsModal({
+                 </div>
+               </div>
+ 
++              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
++                <div>
++                  <label className="block text-xs text-white/70">Типографика гостевого экрана</label>
++                  <select value={fontTheme} onChange={(e) => setFontTheme(e.target.value as Property['fontTheme'])} className="mt-1 w-full rounded-xl border border-white/15 bg-black/40 px-3 py-2 text-sm">
++                    <option value="heritage">Усадебная · антиква и Inter</option>
++                    <option value="editorial">Редакционная · классическая антиква</option>
++                    <option value="modern">Современная · Inter</option>
++                  </select>
++                </div>
++                <div>
++                  <label className="block text-xs text-white/70">Что показывать на главном экране</label>
++                  <div className="mt-2 grid grid-cols-2 gap-2 text-xs text-white/80">
++                    <label className="flex gap-2"><input type="checkbox" checked={showWifi} onChange={(e) => setShowWifi(e.target.checked)} /> Wi-Fi и QR</label>
++                    <label className="flex gap-2"><input type="checkbox" checked={showWeather} onChange={(e) => setShowWeather(e.target.checked)} /> Погода</label>
++                    <label className="flex gap-2"><input type="checkbox" checked={showAmenities} onChange={(e) => setShowAmenities(e.target.checked)} /> Удобства</label>
++                    <label className="flex gap-2"><input type="checkbox" checked={showHouseRules} onChange={(e) => setShowHouseRules(e.target.checked)} /> Правила</label>
++                    <label className="flex gap-2"><input type="checkbox" checked={showContact} onChange={(e) => setShowContact(e.target.checked)} /> Контакт ресепшена</label>
++                  </div>
++                </div>
++              </div>
++
+               <div>
+-                <label className="block text-xs text-white/70">Default Welcome Note</label>
++                <label className="block text-xs text-white/70">Текст приветствия</label>
+                 <textarea
+                   rows={2}
+                   value={defaultWelcomeNote}
+@@ -377,7 +423,7 @@ export function PropertySettingsModal({
+               </div>
+ 
+               <div>
+-                <label className="block text-xs text-white/70">Checkout Farewell Banner</label>
++                <label className="block text-xs text-white/70">Сообщение при выезде</label>
+                 <input
+                   value={farewellMessage}
+                   onChange={(e) => setFarewellMessage(e.target.value)}
+@@ -387,7 +433,7 @@ export function PropertySettingsModal({
+ 
+               <div className="grid grid-cols-1 gap-3 rounded-xl border border-white/10 bg-black/30 p-3.5 sm:grid-cols-3">
+                 <div>
+-                  <label className="block text-[11px] font-medium text-white/70">Property Logo</label>
++                  <label className="block text-[11px] font-medium text-white/70">Логотип отеля</label>
+                   <label className="mt-1.5 inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-white/10 px-3 py-2 text-xs hover:bg-white/20">
+                     <Upload className="h-3.5 w-3.5" />
+                     <span>{uploadingField === 'logo' ? 'Uploading...' : 'Upload Logo'}</span>
+@@ -400,7 +446,7 @@ export function PropertySettingsModal({
+                   </label>
+                 </div>
+                 <div>
+-                  <label className="block text-[11px] font-medium text-white/70">Welcome Backdrop</label>
++                  <label className="block text-[11px] font-medium text-white/70">Фон приветствия</label>
+                   <label className="mt-1.5 inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-white/10 px-3 py-2 text-xs hover:bg-white/20">
+                     <Upload className="h-3.5 w-3.5" />
+                     <span>{uploadingField === 'welcome' ? 'Uploading...' : 'Upload Welcome BG'}</span>
+@@ -413,7 +459,7 @@ export function PropertySettingsModal({
+                   </label>
+                 </div>
+                 <div>
+-                  <label className="block text-[11px] font-medium text-white/70">Checkout Backdrop</label>
++                  <label className="block text-[11px] font-medium text-white/70">Фон экрана выезда</label>
+                   <label className="mt-1.5 inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-white/10 px-3 py-2 text-xs hover:bg-white/20">
+                     <Upload className="h-3.5 w-3.5" />
+                     <span>{uploadingField === 'checkout' ? 'Uploading...' : 'Upload Checkout BG'}</span>
+@@ -433,7 +479,7 @@ export function PropertySettingsModal({
+             <div className="space-y-5">
+               <div>
+                 <div className="mb-2 flex items-center justify-between">
+-                  <h3 className="text-sm font-semibold">TV Amenities Row (up to 5 shown)</h3>
++                  <h3 className="text-sm font-semibold">Удобства на экране ТВ (до 5)</h3>
+                   <button
+                     type="button"
+                     onClick={() =>
+@@ -461,12 +507,12 @@ export function PropertySettingsModal({
+                       >
+                         <option value="wifi">Wi-Fi</option>
+                         <option value="tv">Smart TV</option>
+-                        <option value="gym">Gym</option>
+-                        <option value="pool">Pool</option>
+-                        <option value="kitchen">Kitchen</option>
+-                        <option value="spa">Spa</option>
+-                        <option value="parking">Parking</option>
+-                        <option value="concierge">Concierge</option>
++                        <option value="gym">Спортзал</option>
++                        <option value="pool">Бассейн</option>
++                        <option value="kitchen">Кухня</option>
++                        <option value="spa">Спа</option>
++                        <option value="parking">Парковка</option>
++                        <option value="concierge">Служба заботы</option>
+                       </select>
+                       <input
+                         value={am.title}
+@@ -502,7 +548,7 @@ export function PropertySettingsModal({
+ 
+               <div>
+                 <div className="mb-2 flex items-center justify-between">
+-                  <h3 className="text-sm font-semibold">House Rules Bar</h3>
++                  <h3 className="text-sm font-semibold">Правила проживания</h3>
+                   <button
+                     type="button"
+                     onClick={() =>
+@@ -528,12 +574,12 @@ export function PropertySettingsModal({
+                         }}
+                         className="col-span-4 rounded-xl border border-white/15 bg-black/50 px-2.5 py-2 text-xs"
+                       >
+-                        <option value="no-smoking">No Smoking</option>
+-                        <option value="no-visitors">No Loud Visitors</option>
+-                        <option value="no-pets">No Pets</option>
+-                        <option value="quiet">Quiet</option>
+-                        <option value="moon">Night</option>
+-                        <option value="info">Info</option>
++                        <option value="no-smoking">Не курить</option>
++                        <option value="no-visitors">Соблюдать тишину</option>
++                        <option value="no-pets">Без животных</option>
++                        <option value="quiet">Тихо</option>
++                        <option value="moon">Ночь</option>
++                        <option value="info">Информация</option>
+                       </select>
+                       <input
+                         value={hr.label}
+@@ -561,7 +607,7 @@ export function PropertySettingsModal({
+           {tab === 'guide' && (
+             <div className="space-y-3">
+               <div className="flex items-center justify-between">
+-                <h3 className="text-sm font-semibold">Interactive Guest Guide Cards (Press ▼)</h3>
++                <h3 className="text-sm font-semibold">Карточки гида (кнопка ▼)</h3>
+                 <button
+                   type="button"
+                   onClick={() =>
+@@ -599,10 +645,10 @@ export function PropertySettingsModal({
+                       }}
+                       className="col-span-3 rounded-lg border border-white/15 bg-black/60 px-2 py-1.5 text-xs"
+                     >
+-                      <option value="room">In-Room</option>
+-                      <option value="dining">Dining</option>
+-                      <option value="services">Concierge</option>
+-                      <option value="local">Local / Facilities</option>
++                      <option value="room">В номере</option>
++                      <option value="dining">Ресторан</option>
++                      <option value="services">Служба заботы</option>
++                      <option value="local">Места и услуги</option>
+                     </select>
+                     <input
+                       value={item.title}
+diff --git a/src/components/admin/ReservationsPanel.tsx b/src/components/admin/ReservationsPanel.tsx
+index 7b1fa0f..6fde198 100644
+--- a/src/components/admin/ReservationsPanel.tsx
++++ b/src/components/admin/ReservationsPanel.tsx
+@@ -295,7 +295,7 @@ export function ReservationsPanel({
+               className="rounded-xl border border-white/15 bg-black/50 px-3 py-2 text-sm text-white"
+             >
+               {bookableGuests.length === 0 ? (
+-                <option value="">Register a guest first</option>
++                <option value="">Сначала зарегистрируйте гостя</option>
+               ) : (
+                 bookableGuests.map((g) => (
+                   <option key={g.id} value={g.id}>
+@@ -350,11 +350,11 @@ export function ReservationsPanel({
+         <table className="w-full text-left text-sm">
+           <thead className="border-b border-white/10 bg-white/[0.03] text-xs uppercase text-white/55">
+             <tr>
+-              <th className="px-4 py-3">Guest</th>
+-              <th className="px-4 py-3">Room</th>
+-              <th className="px-4 py-3">Stay Dates</th>
+-              <th className="px-4 py-3">Status</th>
+-              <th className="px-4 py-3 text-right">Lifecycle Action</th>
++              <th className="px-4 py-3">Гость</th>
++              <th className="px-4 py-3">Номер</th>
++              <th className="px-4 py-3">Даты проживания</th>
++              <th className="px-4 py-3">Статус</th>
++              <th className="px-4 py-3 text-right">Действия по бронированию</th>
+             </tr>
+           </thead>
+           <tbody className="divide-y divide-white/8">
+@@ -490,10 +490,10 @@ export function ReservationsPanel({
+         <table className="w-full text-left text-sm">
+           <thead className="border-b border-white/10 bg-white/[0.03] text-xs uppercase text-white/55">
+             <tr>
+-              <th className="px-4 py-3">Photo</th>
+-              <th className="px-4 py-3">Name</th>
+-              <th className="px-4 py-3">Contact</th>
+-              <th className="px-4 py-3 text-right">Actions</th>
++              <th className="px-4 py-3">Фото</th>
++              <th className="px-4 py-3">Имя</th>
++              <th className="px-4 py-3">Контакты</th>
++              <th className="px-4 py-3 text-right">Действия</th>
+             </tr>
+           </thead>
+           <tbody className="divide-y divide-white/8">
+@@ -576,7 +576,7 @@ export function ReservationsPanel({
+                         className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-white/15 px-2.5 py-1.5 text-xs hover:bg-white/10"
+                         title="Private guest photo, shown on the occasion screen and purged at checkout"
+                       >
+-                        <Camera className="h-3 w-3" /> Photo
++                        <Camera className="h-3 w-3" /> Фото
+                         <input
+                           type="file"
+                           accept="image/jpeg,image/png,image/webp,image/gif"
+diff --git a/src/components/admin/RoomEditorModal.tsx b/src/components/admin/RoomEditorModal.tsx
+index 803e092..0394de5 100644
+--- a/src/components/admin/RoomEditorModal.tsx
++++ b/src/components/admin/RoomEditorModal.tsx
+@@ -197,7 +197,7 @@ export function RoomEditorModal({
+ 
+           {canManageRoom && (
+             <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3" data-testid="room-details">
+-              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-white/55">Room details</p>
++              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-white/55">Данные номера</p>
+               <div className="flex flex-wrap items-end gap-2">
+                 <label className="text-xs text-white/70">
+                   Name
+@@ -240,7 +240,7 @@ export function RoomEditorModal({
+           {/* Guest Details */}
+           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+             <div>
+-              <label className="block text-xs font-medium text-white/70">Guest Name</label>
++              <label className="block text-xs font-medium text-white/70">Имя гостя</label>
+               <input
+                 type="text"
+                 value={guestName}
+@@ -251,24 +251,24 @@ export function RoomEditorModal({
+             </div>
+ 
+             <div>
+-              <label className="block text-xs font-medium text-white/70">Display Mode</label>
++              <label className="block text-xs font-medium text-white/70">Режим экрана</label>
+               <select
+                 value={modeOverride}
+                 onChange={(e) => setModeOverride(e.target.value as ScreenMode)}
+                 className="mt-1.5 w-full rounded-xl border border-white/15 bg-black/40 px-3.5 py-2.5 text-sm text-white outline-none focus:border-amber-400"
+               >
+-                <option value="auto">Auto (Dates & Occasion)</option>
+-                <option value="welcome">Force Welcome Screen</option>
+-                <option value="occasion">Force Birthday / Occasion</option>
+-                <option value="checkout">Force Checkout Day Screen</option>
+-                <option value="vacant">Force Vacant Screen</option>
++                <option value="auto">Автоматически (даты и событие)</option>
++                <option value="welcome">Экран приветствия</option>
++                <option value="occasion">Праздничный экран</option>
++                <option value="checkout">Экран выезда</option>
++                <option value="vacant">Свободный номер</option>
+               </select>
+             </div>
+           </div>
+ 
+           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+             <div>
+-              <label className="block text-xs font-medium text-white/70">Check-In Date</label>
++              <label className="block text-xs font-medium text-white/70">Дата заезда</label>
+               <input
+                 type="date"
+                 value={checkIn}
+@@ -277,7 +277,7 @@ export function RoomEditorModal({
+               />
+             </div>
+             <div>
+-              <label className="block text-xs font-medium text-white/70">Check-Out Date</label>
++              <label className="block text-xs font-medium text-white/70">Дата выезда</label>
+               <input
+                 type="date"
+                 value={checkOut}
+@@ -286,7 +286,7 @@ export function RoomEditorModal({
+               />
+             </div>
+             <div>
+-              <label className="block text-xs font-medium text-white/70">Checkout Time</label>
++              <label className="block text-xs font-medium text-white/70">Время выезда</label>
+               <input
+                 type="text"
+                 value={checkoutTime}
+@@ -331,7 +331,7 @@ export function RoomEditorModal({
+                   }}
+                   className="h-4 w-4 rounded accent-amber-400"
+                 />
+-                <span>Enable</span>
++                <span>Включить</span>
+               </label>
+             </div>
+ 
+@@ -339,7 +339,7 @@ export function RoomEditorModal({
+               <div className="mt-4 space-y-3">
+                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                   <div>
+-                    <label className="block text-xs text-white/70">Occasion Type</label>
++                    <label className="block text-xs text-white/70">Повод</label>
+                     <select
+                       value={occasionType}
+                       onChange={(e) =>
+@@ -347,14 +347,14 @@ export function RoomEditorModal({
+                       }
+                       className="mt-1 w-full rounded-xl border border-white/15 bg-black/50 px-3 py-2 text-sm text-white"
+                     >
+-                      <option value="birthday">Birthday Surprise</option>
+-                      <option value="anniversary">Anniversary</option>
+-                      <option value="honeymoon">Honeymoon</option>
+-                      <option value="vip">VIP Welcome</option>
++                      <option value="birthday">День рождения</option>
++                      <option value="anniversary">Годовщина</option>
++                      <option value="honeymoon">Медовый месяц</option>
++                      <option value="vip">Приветствие VIP-гостя</option>
+                     </select>
+                   </div>
+                   <div>
+-                    <label className="block text-xs text-white/70">Headline</label>
++                    <label className="block text-xs text-white/70">Заголовок</label>
+                     <input
+                       type="text"
+                       value={occasionHeadline}
+@@ -366,7 +366,7 @@ export function RoomEditorModal({
+                 </div>
+ 
+                 <div>
+-                  <label className="block text-xs text-white/70">Personal Message</label>
++                  <label className="block text-xs text-white/70">Персональное сообщение</label>
+                   <textarea
+                     rows={2}
+                     value={occasionMessage}
+@@ -428,8 +428,8 @@ export function RoomEditorModal({
+                       className="h-16 w-16 rounded-lg object-cover object-top"
+                     />
+                     <div className="text-xs text-white/70">
+-                      <p className="font-medium text-white">Portrait Ready</p>
+-                      <p>Automatically purged from server on checkout for guest privacy.</p>
++                      <p className="font-medium text-white">Фото готово</p>
++                      <p>Удаляется с сервера при выезде гостя.</p>
+                     </div>
+                   </div>
+                 )}
+diff --git a/src/components/admin/SchedulesPanel.tsx b/src/components/admin/SchedulesPanel.tsx
+index 3fe2857..81e7712 100644
+--- a/src/components/admin/SchedulesPanel.tsx
++++ b/src/components/admin/SchedulesPanel.tsx
+@@ -99,7 +99,7 @@ export function SchedulesPanel({ property, rooms, canEdit, onUpdated }: Schedule
+     <div className="rounded-2xl border border-white/12 bg-white/[0.03] p-5" data-testid="schedules-panel">
+       <div className="mb-3 flex items-center gap-2">
+         <CalendarClock className="h-4 w-4 text-violet-300" />
+-        <h3 className="text-sm font-semibold">Display Schedules</h3>
++        <h3 className="text-sm font-semibold">Расписание экранов</h3>
+         <span className="text-xs text-white/50">times in {property.timezone}</span>
+       </div>
+       {error && (
+@@ -122,7 +122,7 @@ export function SchedulesPanel({ property, rooms, canEdit, onUpdated }: Schedule
+             onChange={(e) => setRoomId(e.target.value)}
+             className="rounded-xl border border-white/15 bg-black/50 px-3 py-2 text-xs"
+           >
+-            <option value="">All rooms</option>
++            <option value="">Все номера</option>
+             {rooms.map((r) => (
+               <option key={r.id} value={r.id}>
+                 {r.name} (#{r.roomNumber})
+diff --git a/src/components/admin/StaffManagementPanel.tsx b/src/components/admin/StaffManagementPanel.tsx
+index 00ac13a..525af33 100644
+--- a/src/components/admin/StaffManagementPanel.tsx
++++ b/src/components/admin/StaffManagementPanel.tsx
+@@ -61,7 +61,7 @@ export function StaffManagementPanel({
+   return (
+     <div className="space-y-6">
+       <div>
+-        <h2 className="text-xl font-bold">Team & Role-Based Access (RBAC)</h2>
++        <h2 className="text-xl font-bold">Сотрудники и права доступа</h2>
+         <p className="text-xs text-white/60">
+           Manage property managers and front-desk receptionists across your hotels and short-lets
+         </p>
+@@ -74,7 +74,7 @@ export function StaffManagementPanel({
+       >
+         <div className="flex items-center gap-2 text-amber-300">
+           <UserPlus className="h-4 w-4" />
+-          <h3 className="text-sm font-semibold text-white">Add Staff Member</h3>
++          <h3 className="text-sm font-semibold text-white">Добавить сотрудника</h3>
+         </div>
+ 
+         {error && (
+@@ -113,9 +113,9 @@ export function StaffManagementPanel({
+             onChange={(e) => setRole(e.target.value as UserRole)}
+             className="rounded-xl border border-white/15 bg-black/50 px-3 py-2 text-sm text-white"
+           >
+-            <option value="receptionist">Receptionist</option>
+-            <option value="manager">Property Manager</option>
+-            {currentUser.role === 'super_admin' && <option value="super_admin">Super Admin</option>}
++            <option value="receptionist">Администратор ресепшена</option>
++            <option value="manager">Управляющий объектом</option>
++            {currentUser.role === 'super_admin' && <option value="super_admin">Суперадминистратор</option>}
+           </select>
+           {role !== 'super_admin' && currentUser.role === 'super_admin' ? (
+             <select
+@@ -161,7 +161,7 @@ export function StaffManagementPanel({
+               <th className="px-4 py-3">Name</th>
+               <th className="px-4 py-3">Email</th>
+               <th className="px-4 py-3">Role</th>
+-              <th className="px-4 py-3">Property Scope</th>
++              <th className="px-4 py-3">Доступ к объектам</th>
+               <th className="px-4 py-3 text-right">Actions</th>
+             </tr>
+           </thead>
+@@ -190,7 +190,7 @@ export function StaffManagementPanel({
+                         <Trash2 className="h-3 w-3" /> Remove
+                       </button>
+                     ) : (
+-                      <span className="text-xs text-white/40">You</span>
++                      <span className="text-xs text-white/40">Вы</span>
+                     )}
+                   </td>
+                 </tr>
+diff --git a/src/components/admin/TemplatesPanel.tsx b/src/components/admin/TemplatesPanel.tsx
+index ff2c562..b75e433 100644
+--- a/src/components/admin/TemplatesPanel.tsx
++++ b/src/components/admin/TemplatesPanel.tsx
+@@ -109,7 +109,7 @@ export function TemplatesPanel({
+       {/* Display Templates Section */}
+       <div className="space-y-4">
+         <div>
+-          <h2 className="text-xl font-bold">Display Templates</h2>
++          <h2 className="text-xl font-bold">Шаблоны экрана</h2>
+           <p className="text-xs text-white/60">
+             Save reusable seasonal or brand themes (accent color, welcome note, farewell, quiet
+             hours) and apply across all room TVs in one click.
+@@ -123,7 +123,7 @@ export function TemplatesPanel({
+           >
+             <div className="flex items-center gap-2 text-amber-300">
+               <Layers className="h-4 w-4" />
+-              <h3 className="text-sm font-semibold text-white">Create Display Template</h3>
++              <h3 className="text-sm font-semibold text-white">Создать шаблон</h3>
+             </div>
+             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+               <input
+@@ -140,7 +140,7 @@ export function TemplatesPanel({
+                 className="rounded-xl border border-white/15 bg-black/50 px-3 py-2 text-sm text-white"
+               />
+               <div className="flex items-center gap-2 rounded-xl border border-white/15 bg-black/50 px-3 py-1.5">
+-                <span className="text-xs text-white/65">Accent:</span>
++                <span className="text-xs text-white/65">Акцентный цвет:</span>
+                 <input
+                   type="color"
+                   value={tplAccent}
+@@ -229,7 +229,7 @@ export function TemplatesPanel({
+       {/* Time-Limited Screen Overrides */}
+       <div className="space-y-4">
+         <div>
+-          <h2 className="text-xl font-bold">Time-Limited Screen Overrides</h2>
++          <h2 className="text-xl font-bold">Временные режимы экрана</h2>
+           <p className="text-xs text-white/60">
+             Force a specific room display state with automatic expiry (Priority 2 — overrides
+             regular stay schedules).
+@@ -242,7 +242,7 @@ export function TemplatesPanel({
+             className="flex flex-wrap items-end gap-3 rounded-2xl border border-white/12 bg-white/[0.03] p-4"
+           >
+             <div>
+-              <label className="block text-xs text-white/60">Room</label>
++              <label className="block text-xs text-white/60">Номер</label>
+               <select
+                 value={ovrRoomId || rooms[0]?.id || ''}
+                 onChange={(e) => setOvrRoomId(e.target.value)}
+@@ -256,21 +256,21 @@ export function TemplatesPanel({
+               </select>
+             </div>
+             <div>
+-              <label className="block text-xs text-white/60">Forced Mode</label>
++              <label className="block text-xs text-white/60">Режим</label>
+               <select
+                 value={ovrMode}
+                 onChange={(e) => setOvrMode(e.target.value as ResolvedScreenMode)}
+                 className="mt-1 rounded-xl border border-white/15 bg-black/50 px-3 py-2 text-sm text-white"
+               >
+-                <option value="maintenance">Maintenance</option>
+-                <option value="checkout">Checkout Reminder</option>
+-                <option value="occasion">Special Occasion</option>
+-                <option value="welcome">Welcome</option>
+-                <option value="vacant">Vacant</option>
++                <option value="maintenance">Обслуживание</option>
++                <option value="checkout">Напоминание о выезде</option>
++                <option value="occasion">Праздничный экран</option>
++                <option value="welcome">Приветствие</option>
++                <option value="vacant">Свободен</option>
+               </select>
+             </div>
+             <div>
+-              <label className="block text-xs text-white/60">Auto-Expire (hours)</label>
++              <label className="block text-xs text-white/60">Срок действия (часы)</label>
+               <input
+                 type="number"
+                 min="0"
+@@ -281,7 +281,7 @@ export function TemplatesPanel({
+               />
+             </div>
+             <div className="flex-1 min-w-[160px]">
+-              <label className="block text-xs text-white/60">Reason (optional)</label>
++              <label className="block text-xs text-white/60">Причина (необязательно)</label>
+               <input
+                 value={ovrReason}
+                 onChange={(e) => setOvrReason(e.target.value)}
+diff --git a/src/components/admin/TvPreviewModal.tsx b/src/components/admin/TvPreviewModal.tsx
+index de663e5..7c4b240 100644
+--- a/src/components/admin/TvPreviewModal.tsx
++++ b/src/components/admin/TvPreviewModal.tsx
+@@ -63,7 +63,7 @@ export function TvPreviewModal({ room, onClose }: TvPreviewModalProps) {
+               rel="noreferrer"
+               className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-semibold text-neutral-950 hover:bg-amber-300"
+             >
+-              <span>Open Fullscreen</span>
++              <span>Открыть на весь экран</span>
+               <ExternalLink className="h-3.5 w-3.5" />
+             </a>
+             <button
+diff --git a/src/components/tv/GuestGuideModal.tsx b/src/components/tv/GuestGuideModal.tsx
+index 553a55b..a05acc8 100644
+--- a/src/components/tv/GuestGuideModal.tsx
++++ b/src/components/tv/GuestGuideModal.tsx
+@@ -33,12 +33,20 @@ interface GuestGuideModalProps {
+   inactivityTimeoutMs?: number;
+ }
+ 
++const CATEGORY_RU: Record<string, string> = {
++  room: 'В номере',
++  dining: 'Ресторан',
++  services: 'Услуги',
++  local: 'Места рядом',
++  apps: 'Приложения',
++};
++
+ const TABS = [
+-  { id: 'all', label: 'All Guides', icon: Sparkles },
+-  { id: 'room', label: 'In-Room', icon: BedDouble },
+-  { id: 'dining', label: 'Dining', icon: Utensils },
+-  { id: 'services', label: 'Concierge', icon: Compass },
+-  { id: 'apps', label: 'Apps & Cast', icon: Tv },
++  { id: 'all', label: 'Всё об отеле', icon: Sparkles },
++  { id: 'room', label: 'В номере', icon: BedDouble },
++  { id: 'dining', label: 'Ресторан', icon: Utensils },
++  { id: 'services', label: 'Услуги', icon: Compass },
++  { id: 'apps', label: 'Приложения и трансляция', icon: Tv },
+ ] as const;
+ 
+ type TabId = (typeof TABS)[number]['id'];
+@@ -50,25 +58,25 @@ const APP_COLUMNS = 4;
+ const STREAMING_APPS = [
+   {
+     name: 'Netflix',
+-    subtitle: '4K HDR Streaming',
++    subtitle: 'Фильмы и сериалы',
+     color: 'from-red-600/80 to-red-900/80',
+     androidPackage: 'com.netflix.ninja',
+   },
+   {
+     name: 'YouTube',
+-    subtitle: 'Music, News & Videos',
++    subtitle: 'Музыка, новости и видео',
+     color: 'from-rose-600/80 to-neutral-900/80',
+     androidPackage: 'com.google.android.youtube.tv',
+   },
+   {
+     name: 'Prime Video',
+-    subtitle: 'Movies & Originals',
++    subtitle: 'Фильмы и премьеры',
+     color: 'from-sky-600/80 to-blue-950/80',
+     androidPackage: 'com.amazon.amazonvideo.livingroom',
+   },
+   {
+-    name: 'Screen Cast',
+-    subtitle: 'AirPlay & Chromecast Ready',
++    name: 'Трансляция',
++    subtitle: 'Трансляция с телефона',
+     color: 'from-emerald-600/80 to-teal-950/80',
+     androidPackage: '',
+   },
+@@ -259,7 +267,7 @@ export function GuestGuideModal({
+     <div
+       role="dialog"
+       aria-modal="true"
+-      aria-label="Guest Guide"
++      aria-label="Гид по отелю"
+       className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-6 backdrop-blur-md animate-tv-fade"
+       onClick={onClose}
+     >
+@@ -270,17 +278,17 @@ export function GuestGuideModal({
+         <div className="flex items-center justify-between gap-4 border-b border-white/10 pb-5">
+           <div>
+             <p className="text-xs font-semibold uppercase tracking-[0.2em] text-amber-300/90">
+-              {property.name} · Interactive Guest Guide
++              {property.name} · Гид по отелю
+             </p>
+             <h2 className="mt-1 text-2xl font-bold text-white">
+-              Everything you need for a comfortable stay
++              Всё для комфортного отдыха
+             </h2>
+           </div>
+           <button
+             onClick={onClose}
+             className="flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-4 py-2 text-xs font-medium text-white transition hover:bg-white/20"
+           >
+-            <span>Press ▲ or Back to return</span>
++            <span>▲ или Back — вернуться</span>
+             <X className="h-4 w-4" />
+           </button>
+         </div>
+@@ -311,7 +319,7 @@ export function GuestGuideModal({
+             );
+           })}
+           <span className="ml-auto text-xs text-white/50">
+-            {detailItem ? '◀ ▶ Previous / next · OK or Back Return' : '◀ ▶ ▲ ▼ Move · OK Open · Back Close'}
++            {detailItem ? '◀ ▶ Назад / далее · OK или Back — возврат' : '◀ ▶ ▲ ▼ Перемещение · OK — открыть · Back — закрыть'}
+           </span>
+         </div>
+ 
+@@ -336,7 +344,7 @@ export function GuestGuideModal({
+             >
+               <div className="flex items-center justify-between gap-3">
+                 <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-amber-200">
+-                  {detailItem.category}
++                  {CATEGORY_RU[detailItem.category] || detailItem.category}
+                 </span>
+                 <span className="text-xs text-white/50">
+                   {(detailIdx ?? 0) + 1} / {itemCount}
+@@ -354,7 +362,7 @@ export function GuestGuideModal({
+                 onClick={() => setDetailIdx(null)}
+                 className="mt-8 rounded-full border border-white/20 bg-white/10 px-5 py-2 text-sm font-medium text-white hover:bg-white/20"
+               >
+-                Back to guide
++                Вернуться к гиду
+               </button>
+             </div>
+           ) : activeTab === 'apps' ? (
+@@ -388,7 +396,7 @@ export function GuestGuideModal({
+                         <PlaySquare className="h-7 w-7 text-white" />
+                       )}
+                       <span className="rounded-full bg-black/30 px-2.5 py-0.5 text-[10px] font-medium text-white/80">
+-                        {isFocused ? 'Press OK' : 'Ready'}
++                        {isFocused ? 'Нажмите OK' : 'Готово'}
+                       </span>
+                     </div>
+                     <div className="mt-6">
+@@ -426,7 +434,7 @@ export function GuestGuideModal({
+                       <div>
+                         <div className="flex items-center justify-between gap-2">
+                           <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-amber-200">
+-                            {item.category}
++                            {CATEGORY_RU[item.category] || item.category}
+                           </span>
+                           {item.highlight && (
+                             <span className="text-xs font-medium text-white/60">
+@@ -441,7 +449,7 @@ export function GuestGuideModal({
+                       </div>
+                       {isFocused && (
+                         <p className="mt-3 text-[11px] font-semibold uppercase tracking-wider text-amber-300">
+-                          Press OK for details
++                          Нажмите OK для подробностей
+                         </p>
+                       )}
+                     </div>
+@@ -453,21 +461,21 @@ export function GuestGuideModal({
+               <div className="flex flex-col items-center justify-center rounded-2xl border border-amber-400/25 bg-amber-500/[0.06] p-5 text-center lg:col-span-3">
+                 <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-200">
+                   <Smartphone className="h-4 w-4" />
+-                  <span>Mobile Concierge</span>
++                  <span>Услуги отеля</span>
+                 </div>
+                 <p className="mt-1 text-[11px] text-white/70">
+-                  Scan to order room service, towels, or housekeeping
++                  Отсканируйте QR-код, чтобы заказать услуги
+                 </p>
+                 <div className="my-4 rounded-2xl bg-white p-3 shadow-lg">
+                   {conciergeUrl ? (
+                     <QRCodeSVG value={conciergeUrl} size={136} level="M" />
+                   ) : (
+                     <div className="flex h-[136px] w-[136px] items-center justify-center text-center text-xs text-neutral-600">
+-                      Available after guest check-in
++                      Появится после заселения гостя
+                     </div>
+                   )}
+                 </div>
+-                <p className="text-[10px] text-white/50">Private Stay Session QR</p>
++                <p className="text-[10px] text-white/50">Персональный QR-код гостя</p>
+               </div>
+             </div>
+           )}
+diff --git a/src/components/tv/TvDisplay.tsx b/src/components/tv/TvDisplay.tsx
+index b48cde4..5bed4f6 100644
+--- a/src/components/tv/TvDisplay.tsx
++++ b/src/components/tv/TvDisplay.tsx
+@@ -82,7 +82,7 @@ function RuleIcon({ icon }: { icon: HouseRuleItem['icon'] }) {
+ function formatShortDate(isoDate: string): string {
+   if (!isoDate) return '';
+   const d = new Date(`${isoDate}T12:00:00Z`);
+-  return new Intl.DateTimeFormat('en-GB', {
++  return new Intl.DateTimeFormat('ru-RU', {
+     weekday: 'short',
+     day: 'numeric',
+     month: 'short',
+@@ -263,15 +263,15 @@ export function TvDisplay() {
+   const closeGuide = useCallback(() => setGuideOpen(false), []);
+ 
+   const timeFormatted = useMemo(() => {
+-    const tz = payload?.property.timezone || 'Africa/Lagos';
++    const tz = payload?.property.timezone || 'Europe/Kaliningrad';
+     try {
+-      const timeStr = new Intl.DateTimeFormat('en-US', {
++      const timeStr = new Intl.DateTimeFormat('ru-RU', {
+         hour: 'numeric',
+         minute: '2-digit',
+         hour12: true,
+         timeZone: tz,
+       }).format(now);
+-      const dateStr = new Intl.DateTimeFormat('en-GB', {
++      const dateStr = new Intl.DateTimeFormat('ru-RU', {
+         weekday: 'short',
+         day: 'numeric',
+         month: 'short',
+@@ -345,10 +345,9 @@ export function TvDisplay() {
+           <p className="text-xs font-semibold uppercase tracking-[0.25em] text-amber-300">
+             {property.name} · Room {room.roomNumber}
+           </p>
+-          <h1 className="mt-3 text-3xl font-bold">Display Under Maintenance</h1>
++          <h1 className="mt-3 text-3xl font-bold">Экран временно недоступен</h1>
+           <p className="mt-2 text-sm text-white/70">
+-            Our hospitality team is preparing this room display. Please contact reception for
+-            assistance.
++            Мы готовим экран номера. По вопросам обратитесь на ресепшен.
+           </p>
+         </div>
+       </div>
+@@ -371,22 +370,15 @@ export function TvDisplay() {
+ 
+   return (
+     <div
+-      className="relative h-screen w-screen overflow-hidden select-none text-white"
++      data-font-theme={property.fontTheme || 'heritage'}
++      className="usadba-tv relative h-screen w-screen overflow-hidden select-none text-stone-50"
+       style={{
+-        background: `radial-gradient(circle at 65% 25%, ${accent}cc 0%, #1c0c13 55%, #0b080c 100%)`,
++        background: '#172019',
++        fontFamily: property.fontTheme === 'modern' ? "Inter, system-ui, sans-serif" : "Inter, system-ui, sans-serif",
++        transform: `translate3d(${pixelShift.x}px, ${pixelShift.y}px, 0)`,
+       }}
+     >
+-      {/* Left Full-Bleed Atmospheric Image with seamless alpha mask (zero vertical seam). As in the
+-          reference video, it has faded out completely before the text column starts at ~35% of the
+-          width, so nothing in the picture runs behind the headline or the cards. */}
+-      <div
+-        data-testid="tv-hero"
+-        className="pointer-events-none absolute inset-y-0 left-0 w-[34%] overflow-hidden"
+-        style={{
+-          WebkitMaskImage: 'linear-gradient(90deg, black 0%, black 62%, transparent 100%)',
+-          maskImage: 'linear-gradient(90deg, black 0%, black 62%, transparent 100%)',
+-        }}
+-      >
++      <div data-testid="tv-hero" className="absolute inset-0 overflow-hidden">
+         {heroImage && !failedImages.has(heroImage) ? (
+           <img
+             key={heroImage}
+@@ -394,250 +386,115 @@ export function TvDisplay() {
+             alt=""
+             data-testid="tv-hero-image"
+             onError={() => markImageFailed(heroImage)}
+-            className={`h-full w-full object-cover animate-tv-fade ${
+-              isPortraitHero ? 'object-top' : 'object-center'
+-            }`}
++            className={`h-full w-full object-cover animate-tv-fade ${isPortraitHero ? 'object-top' : 'object-center'}`}
+           />
+         ) : (
+           <div
+             data-testid="tv-hero-fallback"
+             aria-hidden="true"
+             className="h-full w-full"
+-            style={{ background: `linear-gradient(160deg, ${accent} 0%, #2a1520 55%, #0b080c 100%)` }}
++            style={{ background: `linear-gradient(135deg, ${accent} 0%, #172019 100%)` }}
+           />
+         )}
+-        {/* Bottom legibility vignette for clock */}
+-        <div className="absolute inset-x-0 bottom-0 h-48 bg-gradient-to-t from-black/80 via-black/35 to-transparent" />
++        <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(12,20,15,.80)_0%,rgba(12,20,15,.65)_42%,rgba(12,20,15,.28)_72%,rgba(12,20,15,.56)_100%)]" />
++        <div className="absolute inset-0 bg-[linear-gradient(0deg,rgba(9,15,11,.88)_0%,transparent_26%,rgba(9,15,11,.18)_100%)]" />
+       </div>
+ 
+-      {/* Subtle ambient glow overlay */}
+-      <div
+-        className="pointer-events-none absolute -top-24 right-1/4 h-96 w-96 rounded-full blur-[130px] opacity-35"
+-        style={{ backgroundColor: accent }}
+-      />
+-
+-      {/* Wake notice (AUD-038). The web page cannot know the TV's HDMI input or signal, so it
+-          no longer imitates the TV's own on-screen display; it only acknowledges the wake. */}
+       {hdmiOverlayKey > 0 && (
+-        <div
+-          key={hdmiOverlayKey}
+-          data-testid="tv-wake-notice"
+-          className="pointer-events-none absolute left-8 top-8 z-40 rounded-xl border border-white/25 bg-black/75 px-5 py-3 backdrop-blur-md animate-hdmi-banner"
+-        >
+-          <p className="text-lg font-semibold tracking-wide text-white">Welcome</p>
+-          <p className="text-xs text-white/75">Display ready</p>
++        <div key={hdmiOverlayKey} data-testid="tv-wake-notice" className="pointer-events-none absolute left-10 top-8 z-40 border border-[#c7a66e]/50 bg-[#172019]/85 px-5 py-3 animate-hdmi-banner">
++          <p className="text-sm tracking-[.18em] text-[#e4c58d]">ЭКРАН ГОТОВ</p>
+         </div>
+       )}
+ 
+-      {/* Main 16:9 TV Content Layer (with subtle OLED burn-in pixel shift) */}
+-      <div
+-        className="relative z-10 flex h-full flex-col justify-between px-10 py-8 transition-transform duration-1000 lg:px-14 lg:py-10"
+-        style={{ transform: `translate3d(${pixelShift.x}px, ${pixelShift.y}px, 0)` }}
+-      >
+-        {/* Top + Middle 3-Column Layout — Center & Right columns share the exact same top alignment */}
+-        <div className="grid flex-1 grid-cols-12 items-center gap-10">
+-          {/* Left Column Spacer (Clock sits at bottom-left over the hero photo) */}
+-          <div className="col-span-4 flex h-full flex-col justify-end pb-4">
++      <main className="relative z-10 flex h-full flex-col justify-between px-[5.2vw] py-[4.2vh]">
++        <header className="flex items-start justify-between">
++          <div className="flex items-center gap-5">
++            <div className="grid h-[68px] w-[132px] place-items-center bg-[#f4efe5] px-3 py-2 shadow-xl">
++              {property.logoUrl && !failedImages.has(property.logoUrl) ? (
++                <img data-testid="tv-property-logo" src={property.logoUrl} alt={property.name} onError={() => markImageFailed(property.logoUrl!)} className="max-h-full max-w-full object-contain" />
++              ) : <span className="font-serif text-2xl text-[#27231d]">{property.logoText}</span>}
++            </div>
+             <div>
+-              <div className="text-5xl font-light tracking-tight text-white drop-shadow-md lg:text-6xl">
+-                {timeFormatted.timeStr}
+-              </div>
+-              <div className="mt-1 text-sm font-semibold tracking-[0.2em] text-white/80">
+-                {timeFormatted.dateStr}
+-              </div>
++              <p className="text-xs uppercase tracking-[.25em] text-[#d5b77e]">{property.subtitle}</p>
++              <p className="mt-1 text-sm tracking-[.12em] text-stone-200/85">{property.locationLabel}</p>
+             </div>
+           </div>
+-
+-          {/* Center + Right Columns aligned on the exact same top baseline */}
+-          <div className="col-span-8 grid grid-cols-8 items-start gap-8">
+-            {/* Center Column: Brand, Greeting, Stay Dates or Checkout Checklist, Amenities */}
+-            <div className="col-span-5 flex flex-col justify-start pr-2">
+-              {/* Property Header */}
+-              <div className="mb-6">
+-                <div className="mb-3 inline-flex h-11 w-11 items-center justify-center rounded-xl border border-white/25 bg-white/10 text-lg font-bold tracking-tight text-white backdrop-blur-md">
+-                  {property.logoUrl && !failedImages.has(property.logoUrl) ? (
+-                    <img
+-                      data-testid="tv-property-logo"
+-                      src={property.logoUrl}
+-                      alt=""
+-                      onError={() => markImageFailed(property.logoUrl!)}
+-                      className="h-8 w-8 rounded object-contain"
+-                    />
+-                  ) : (
+-                    property.logoText
+-                  )}
+-                </div>
+-                <h2 className="text-xl font-semibold tracking-tight text-white/95">
+-                  {property.name}
+-                </h2>
+-                <p className="mt-0.5 text-xs font-semibold uppercase tracking-[0.22em] text-white/70">
+-                  {property.subtitle} · {property.locationLabel}
++          <div className="text-right text-stone-100/90">
++            <div className="font-serif text-2xl tracking-wide">{timeFormatted.timeStr}</div>
++            <div className="mt-1 text-xs uppercase tracking-[.2em]">{timeFormatted.dateStr}</div>
++          </div>
++        </header>
++
++        <section className="grid flex-1 grid-cols-12 items-center gap-[4vw] py-5">
++          <div className="col-span-7 max-w-4xl self-center">
++            <p className="flex items-center gap-4 text-xs uppercase tracking-[.29em] text-[#d5b77e] before:h-px before:w-12 before:bg-[#d5b77e]">
++              Загородный отель · {property.locationLabel}
++            </p>
++            {resolvedMode === 'checkout' && stay ? (
++              <div key="checkout" className="animate-tv-fade">
++                <h1 className="mt-7 max-w-4xl font-serif text-5xl font-normal leading-[1.04] tracking-tight text-[#f4ecdf] lg:text-7xl">
++                  До встречи, {stay.guestName}
++                </h1>
++                <p className="mt-5 max-w-3xl font-serif text-2xl italic leading-relaxed text-[#e2d3b9]">
++                  Выезд сегодня до {stay.checkoutTime || property.defaultCheckoutTime}
+                 </p>
++                <p className="mt-5 max-w-2xl text-lg leading-relaxed text-stone-100/85">{property.farewellMessage}</p>
++                <ol className="mt-7 space-y-3 text-base text-stone-100/90">
++                  {property.checkoutChecklist.map((step, idx) => <li key={idx} className="flex items-start gap-3"><span className="font-serif text-[#d5b77e]">{String(idx + 1).padStart(2, '0')}</span>{step}</li>)}
++                </ol>
+               </div>
+-
+-              {/* Dynamic Mode Content */}
+-              {resolvedMode === 'checkout' && stay ? (
+-                <div key="checkout" className="animate-tv-fade">
+-                  <h1 className="text-4xl font-bold tracking-tight text-white lg:text-5xl">
+-                    Checkout today by{' '}
+-                    <span className="text-amber-200">{stay.checkoutTime || property.defaultCheckoutTime}</span>
+-                  </h1>
+-                  <p className="mt-3 text-base leading-relaxed text-white/85">
+-                    Thank you for staying with us, <span className="font-semibold text-white">{stay.guestName}</span>!
+-                    We hope you enjoyed your stay.
+-                  </p>
+-
+-                  {/* Before You Leave Checklist Card */}
+-                  <div className="mt-6 rounded-2xl border border-white/20 bg-white/[0.08] p-6 backdrop-blur-xl">
+-                    <p className="text-xs font-semibold uppercase tracking-[0.2em] text-amber-200/95">
+-                      Before you leave
+-                    </p>
+-                    <ol className="mt-4 space-y-3.5">
+-                      {property.checkoutChecklist.map((step, idx) => (
+-                        <li key={idx} className="flex items-center gap-3.5 text-base text-white/95">
+-                          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-amber-300/95 text-xs font-bold text-neutral-950">
+-                            {idx + 1}
+-                          </span>
+-                          <span className="leading-snug">{step}</span>
+-                        </li>
+-                      ))}
+-                    </ol>
++            ) : (
++              <div key={resolvedMode} className="animate-tv-fade">
++                <h1 className="mt-7 max-w-4xl font-serif text-5xl font-normal leading-[1.04] tracking-tight text-[#f4ecdf] lg:text-7xl">
++                  {resolvedMode === 'occasion' && stay?.occasion?.headline
++                    ? stay.occasion.headline
++                    : resolvedMode === 'welcome' && stay?.guestName
++                      ? `Добро пожаловать, ${stay.guestName}`
++                      : `Добро пожаловать в «${property.name}»`}
++                </h1>
++                <p className="mt-5 max-w-3xl font-serif text-xl italic leading-relaxed text-[#e2d3b9] lg:text-2xl">
++                  {resolvedMode === 'occasion' && stay?.occasion?.message
++                    ? stay.occasion.message
++                    : (resolvedMode !== 'vacant' && stay?.customWelcomeNote) || property.defaultWelcomeNote}
++                </p>
++                {stay && resolvedMode !== 'vacant' && (
++                  <div className="mt-6 flex flex-wrap gap-x-8 gap-y-2 border-y border-[#d5b77e]/35 py-4 text-sm text-stone-100/85">
++                    <span><span className="text-[#d5b77e]">Проживание</span> · {formatShortDate(stay.checkIn)} — {formatShortDate(stay.checkOut)} · {calcNights(stay.checkIn, stay.checkOut)} ноч.</span>
++                    <span><span className="text-[#d5b77e]">Выезд</span> · {formatShortDate(stay.checkOut)}, {stay.checkoutTime || property.defaultCheckoutTime}</span>
+                   </div>
+-                </div>
+-              ) : (
+-                <div key={resolvedMode} className="animate-tv-fade">
+-                  <h1 className="text-4xl font-bold tracking-tight text-white lg:text-[3.1rem] lg:leading-[1.1]">
+-                    {resolvedMode === 'occasion' && stay?.occasion?.headline
+-                      ? stay.occasion.headline
+-                      : resolvedMode === 'welcome' && stay?.guestName
+-                        ? `Welcome, ${stay.guestName}`
+-                        : `Welcome to ${property.name}`}
+-                  </h1>
+-
+-                  <p className="mt-3 max-w-xl text-sm leading-relaxed text-white/80 lg:text-base">
+-                    {resolvedMode === 'occasion' && stay?.occasion?.message
+-                      ? stay.occasion.message
+-                      : (resolvedMode !== 'vacant' && stay?.customWelcomeNote) || property.defaultWelcomeNote}
+-                  </p>
+-
+-                  {/* Stay Dates Glass Pill */}
+-                  {stay && resolvedMode !== 'vacant' && (
+-                    <div className="mt-6 grid grid-cols-12 items-center rounded-2xl border border-white/20 bg-white/[0.1] px-5 py-4 backdrop-blur-xl">
+-                      <div className="col-span-7 flex items-center gap-3.5 border-r border-white/15 pr-4">
+-                        <Calendar className="h-5 w-5 shrink-0 text-white/85" />
+-                        <div>
+-                          <p className="text-xs font-medium text-white/70">Your stay</p>
+-                          <p className="text-base font-semibold text-white">
+-                            {formatShortDate(stay.checkIn)} → {formatShortDate(stay.checkOut)}
+-                          </p>
+-                          <p className="text-xs text-white/70">
+-                            {calcNights(stay.checkIn, stay.checkOut)}{' '}
+-                            {calcNights(stay.checkIn, stay.checkOut) === 1 ? 'night' : 'nights'}
+-                          </p>
+-                        </div>
+-                      </div>
+-                      <div className="col-span-5 flex items-center gap-3 pl-4">
+-                        <Calendar className="h-5 w-5 shrink-0 text-white/85" />
+-                        <div>
+-                          <p className="text-xs font-medium text-white/70">Checkout</p>
+-                          <p className="text-base font-semibold text-white">
+-                            {formatShortDate(stay.checkOut)}, {stay.checkoutTime || property.defaultCheckoutTime}
+-                          </p>
+-                        </div>
+-                      </div>
++                )}
++                {property.showAmenities !== false && <div className="mt-8 flex flex-wrap gap-x-7 gap-y-3">
++                  {property.amenities.slice(0, 5).map((item) => (
++                    <div key={item.id} className="max-w-40 border-l border-[#d5b77e]/65 pl-3">
++                      <span className="block text-sm font-medium text-[#f4ecdf]">{item.title}</span>
++                      <span className="mt-1 block text-xs text-stone-200/70">{item.subtitle}</span>
+                     </div>
+-                  )}
+-
+-                  {/* Amenities Row */}
+-                  <div className="mt-7 grid grid-cols-5 gap-3">
+-                    {property.amenities.slice(0, 5).map((item) => (
+-                      <div key={item.id} className="flex flex-col items-start">
+-                        <div className="mb-2 flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 bg-white/[0.08]">
+-                          <AmenityIcon icon={item.icon} />
+-                        </div>
+-                        <span className="text-sm font-semibold text-white">{item.title}</span>
+-                        <span className="text-xs leading-tight text-white/70">
+-                          {item.subtitle}
+-                        </span>
+-                      </div>
+-                    ))}
+-                  </div>
+-                </div>
+-              )}
+-            </div>
+-
+-            {/* Right Column: Wi-Fi QR + MET Norway Weather */}
+-            <div className="col-span-3 flex flex-col gap-4">
+-              <WifiQrCard
+-                ssid={effectiveWifi.ssid}
+-                password={effectiveWifi.password}
+-                security={effectiveWifi.security}
+-                hidden={effectiveWifi.hidden}
+-              />
+-              <WeatherCard weather={weather} />
+-            </div>
+-          </div>
+-        </div>
+-
+-        {/* Bottom Status / Rules / Farewell Bar */}
+-        <div className="mt-4 flex items-center justify-between gap-4 rounded-2xl border border-white/15 bg-black/45 px-5 py-3 backdrop-blur-xl">
+-          {resolvedMode === 'checkout' ? (
+-            <div className="flex flex-1 items-center gap-3">
+-              <Sparkles className="h-4 w-4 shrink-0 text-amber-300" />
+-              <p className="text-sm font-medium text-white/90">{property.farewellMessage}</p>
+-            </div>
+-          ) : (
+-            <div className="flex flex-1 flex-wrap items-center gap-x-5 gap-y-1.5 text-xs text-white/85">
+-              {property.houseRules.map((rule) => (
+-                <span key={rule.id} className="flex items-center gap-1.5">
+-                  <RuleIcon icon={rule.icon} />
+-                  <span>{rule.label}</span>
+-                </span>
+-              ))}
+-              <span className="flex items-center gap-1.5 text-white/75">
+-                <Moon className="h-3.5 w-3.5 text-amber-200" />
+-                Quiet hours {property.quietHours}
+-              </span>
+-              <button
+-                onClick={() => setGuideOpen(true)}
+-                className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-xs font-medium text-white transition hover:bg-white/20"
+-              >
+-                <Info className="h-3.5 w-3.5" />
+-                <span>Press</span>
+-                <ChevronDown className="h-3.5 w-3.5 text-amber-300" />
+-                <span>for the guest guide</span>
+-              </button>
+-            </div>
+-          )}
+-
+-          {/* Right Concierge / Offline indicator */}
+-          <div className="flex shrink-0 items-center gap-4 border-l border-white/15 pl-4">
+-            {property.whatsappContact && (
+-              <div className="flex items-center gap-2.5 text-sm">
+-                <MessageSquare className="h-4 w-4 text-emerald-300" />
+-                <div className="leading-tight">
+-                  <p className="font-semibold text-white">WhatsApp {property.whatsappContact}</p>
+-                  <p className="text-xs text-white/65">Front Desk & Concierge</p>
+-                </div>
++                  ))}
++                </div>}
+               </div>
+             )}
+-            <span
+-              title={isOnline ? 'Connected to Hotel Cloud' : 'Offline Cache Mode'}
+-              className={`h-2 w-2 rounded-full ${isOnline ? 'bg-emerald-400' : 'bg-amber-400'}`}
+-            />
+           </div>
+-        </div>
+-      </div>
+ 
+-      {/* Interactive Guest Guide Overlay (▼) */}
+-      <GuestGuideModal
+-        open={guideOpen}
+-        onClose={closeGuide}
+-        property={property}
+-        roomId={room.id}
+-        conciergePath={conciergePath}
+-        inactivityTimeoutMs={(property.guideInactivitySeconds || 120) * 1000}
+-      />
++          <aside className="col-span-5 flex max-h-[70vh] flex-col justify-center gap-4 [&_[data-testid=weather-card]]:border-[#d5b77e]/25 [&_[data-testid=weather-card]]:bg-[#18231c]/65 [&_[data-testid=weather-card]]:backdrop-blur-md [&_[data-testid=weather-card]]:shadow-none">
++            {property.showWifi !== false && <WifiQrCard ssid={effectiveWifi.ssid} password={effectiveWifi.password} security={effectiveWifi.security} hidden={effectiveWifi.hidden} />}
++            {property.showWeather !== false && <WeatherCard weather={weather} />}
++          </aside>
++        </section>
++
++        <footer className="flex items-end justify-between gap-8 border-t border-[#d5b77e]/50 pt-4">
++          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-stone-100/80">
++            {property.showHouseRules !== false && property.houseRules.map((rule) => <span key={rule.id} className="flex items-center gap-2"><RuleIcon icon={rule.icon} /><span>{rule.label}</span></span>)}
++            {property.showHouseRules !== false && <span className="text-[#e2d3b9]">Тихие часы · {property.quietHours}</span>}
++            {resolvedMode !== 'checkout' && <button onClick={() => setGuideOpen(true)} className="border-b border-[#d5b77e] pb-1 text-[#f2d49a] transition hover:text-white"><ChevronDown className="mr-1 inline h-4 w-4" />Откройте гид по отелю</button>}
++          </div>
++          <div className="flex shrink-0 items-center gap-3 text-right">
++            {property.showContact !== false && property.whatsappContact && <div><p className="text-sm text-[#f4ecdf]">Связаться с ресепшеном · {property.whatsappContact}</p><p className="mt-1 text-xs text-stone-200/65">Помощь круглосуточно</p></div>}
++            <span title={isOnline ? 'На связи' : 'Экран работает офлайн'} className={`h-2 w-2 rounded-full ${isOnline ? 'bg-emerald-300' : 'bg-amber-300'}`} />
++          </div>
++        </footer>
++      </main>
++
++      <GuestGuideModal open={guideOpen} onClose={closeGuide} property={property} roomId={room.id} conciergePath={conciergePath} inactivityTimeoutMs={(property.guideInactivitySeconds || 120) * 1000} />
+     </div>
+   );
+ }
+diff --git a/src/components/tv/WeatherCard.tsx b/src/components/tv/WeatherCard.tsx
+index 2f46c0c..5685e95 100644
+--- a/src/components/tv/WeatherCard.tsx
++++ b/src/components/tv/WeatherCard.tsx
+@@ -25,7 +25,7 @@ function WeatherIcon({
+ function formatUpdated(iso: string | null, timeZone?: string): string | null {
+   if (!iso) return null;
+   try {
+-    return new Intl.DateTimeFormat('en-GB', {
++    return new Intl.DateTimeFormat('ru-RU', {
+       timeZone: timeZone || undefined,
+       hour: '2-digit',
+       minute: '2-digit',
+@@ -45,12 +45,12 @@ export function WeatherCard({ weather }: { weather: WeatherForecast }) {
+       <div
+         data-testid="weather-card"
+         data-weather-status="unavailable"
+-        className="w-full rounded-2xl border border-white/15 bg-black/30 p-5 backdrop-blur-xl shadow-2xl"
++        className="w-full rounded-2xl border border-white/15 bg-[#172019]/72 p-5 shadow-xl backdrop-blur-md border-[#d5b77e]/25"
+       >
+         <div className="flex items-center gap-3">
+           <Cloud className="h-8 w-8 text-slate-300/70" />
+           <div>
+-            <p className="text-base font-medium text-white/90">Weather unavailable</p>
++            <p className="text-base font-medium text-white/90">Погода недоступна</p>
+             <p className="text-sm text-white/60">{weather.locationLabel}</p>
+           </div>
+         </div>
+@@ -63,7 +63,7 @@ export function WeatherCard({ weather }: { weather: WeatherForecast }) {
+     <div
+       data-testid="weather-card"
+       data-weather-status={weather.status}
+-      className="w-full rounded-2xl border border-white/15 bg-black/30 p-5 backdrop-blur-xl shadow-2xl"
++      className="w-full rounded-2xl border border-white/15 bg-[#172019]/72 p-5 shadow-xl backdrop-blur-md border-[#d5b77e]/25"
+     >
+       <div className="flex items-center justify-between gap-2">
+         <div className="flex items-center gap-2.5">
+@@ -73,7 +73,7 @@ export function WeatherCard({ weather }: { weather: WeatherForecast }) {
+           </span>
+         </div>
+         <div className="text-right">
+-          <p className="text-sm font-medium text-white/90">Now · {weather.locationLabel}</p>
++          <p className="text-sm font-medium text-white/90">Сейчас · {weather.locationLabel}</p>
+         </div>
+       </div>
+ 
+@@ -94,7 +94,7 @@ export function WeatherCard({ weather }: { weather: WeatherForecast }) {
+ 
+       <div className="mt-2.5 flex justify-between gap-2">
+         <span className={`text-xs tracking-wide ${weather.status === 'stale' ? 'text-amber-200/90' : 'text-white/55'}`}>
+-          {updated ? `${weather.status === 'stale' ? 'Last updated' : 'Updated'} ${updated}` : ''}
++          {updated ? `${weather.status === 'stale' ? 'Последнее обновление' : 'Обновлено'} ${updated}` : ''}
+         </span>
+         <span className="text-xs tracking-wide text-white/55">{weather.provider}</span>
+       </div>
+diff --git a/src/components/tv/WifiQrCard.tsx b/src/components/tv/WifiQrCard.tsx
+index 950fced..250cb6a 100644
+--- a/src/components/tv/WifiQrCard.tsx
++++ b/src/components/tv/WifiQrCard.tsx
+@@ -14,7 +14,7 @@ const SECURITY_LABEL: Record<WifiSecurity, string> = {
+   WPA: 'WPA/WPA2',
+   WPA3: 'WPA3',
+   WEP: 'WEP',
+-  nopass: 'Open',
++  nopass: 'Без пароля',
+ };
+ 
+ export function WifiQrCard({ ssid, password, security, hidden = false }: WifiQrCardProps) {
+@@ -22,14 +22,14 @@ export function WifiQrCard({ ssid, password, security, hidden = false }: WifiQrC
+   const sec: WifiSecurity = security || (password ? 'WPA' : 'nopass');
+ 
+   return (
+-    <div className="w-full rounded-2xl border border-white/15 bg-black/30 p-5 backdrop-blur-xl shadow-2xl">
++    <div className="w-full rounded-2xl border border-[#d5b77e]/30 bg-[#172019]/72 p-5 shadow-xl backdrop-blur-md">
+       <div className="mb-3.5 flex items-center gap-3">
+-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-white">
++        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#d5b77e]/15 text-[#e8d2a9]">
+           <Wifi className="h-4 w-4" />
+         </div>
+         <div className="min-w-0">
+-          <h3 className="text-lg font-semibold leading-tight text-white">Connect to Wi-Fi</h3>
+-          <p className="text-xs text-white/75">Scan the QR code with your phone</p>
++          <h3 className="text-lg font-semibold leading-tight text-white">Подключение к Wi-Fi</h3>
++          <p className="text-xs text-white/75">Отсканируйте QR-код телефоном</p>
+         </div>
+       </div>
+ 
+@@ -48,23 +48,23 @@ export function WifiQrCard({ ssid, password, security, hidden = false }: WifiQrC
+       <div className="mt-3.5 space-y-2 rounded-xl border border-white/10 bg-white/[0.06] px-4 py-3 text-sm">
+         <div className="flex items-center justify-between gap-2">
+           <span className="flex shrink-0 items-center gap-1.5 text-white/70">
+-            <Wifi className="h-4 w-4" /> Network
++            <Wifi className="h-4 w-4" /> Сеть
+           </span>
+           <span className="truncate font-semibold text-white" data-testid="wifi-ssid">
+             {ssid}
+-            {hidden ? <span className="ml-1.5 text-xs font-normal text-white/60">(hidden)</span> : null}
++            {hidden ? <span className="ml-1.5 text-xs font-normal text-white/60">(скрытая)</span> : null}
+           </span>
+         </div>
+         <div className="h-px bg-white/10" />
+         <div className="flex items-center justify-between gap-2">
+           <span className="flex shrink-0 items-center gap-1.5 text-white/70">
+-            <Lock className="h-4 w-4" /> Password
++            <Lock className="h-4 w-4" /> Пароль
+           </span>
+-          <span className="truncate font-mono font-semibold text-white">{sec === 'nopass' ? 'Open' : password}</span>
++          <span className="truncate font-mono font-semibold text-white">{sec === 'nopass' ? 'Без пароля' : password}</span>
+         </div>
+         <div className="h-px bg-white/10" />
+         <div className="flex items-center justify-between gap-2 text-xs">
+-          <span className="text-white/60">Security</span>
++          <span className="text-white/60">Защита</span>
+           <span className="font-semibold text-white/85" data-testid="wifi-security">{SECURITY_LABEL[sec]}</span>
+         </div>
+       </div>
+diff --git a/src/index.css b/src/index.css
+index 3ddbc3c..630cce2 100644
+--- a/src/index.css
++++ b/src/index.css
+@@ -9,6 +9,25 @@
+   }
+ }
+ 
++/* Property-selectable typography for the bespoke hotel TV landing screen. */
++.usadba-tv[data-font-theme='heritage'] h1,
++.usadba-tv[data-font-theme='heritage'] .font-serif {
++  font-family: Georgia, 'Times New Roman', serif;
++  letter-spacing: -0.025em;
++}
++.usadba-tv[data-font-theme='editorial'] h1,
++.usadba-tv[data-font-theme='editorial'] .font-serif {
++  font-family: Georgia, 'Times New Roman', serif;
++  font-style: italic;
++  letter-spacing: -0.035em;
++}
++.usadba-tv[data-font-theme='modern'] h1,
++.usadba-tv[data-font-theme='modern'] .font-serif {
++  font-family: Inter, system-ui, sans-serif;
++  font-style: normal;
++  letter-spacing: -0.03em;
++}
++
+ /* Smooth TV transitions & animations */
+ @keyframes tvFadeIn {
+   from {

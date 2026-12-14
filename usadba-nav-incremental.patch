@@ -1,0 +1,305 @@
+diff --git a/src/components/admin/TemplatesPanel.tsx b/src/components/admin/TemplatesPanel.tsx
+index 47b98b7..ac8df51 100644
+--- a/src/components/admin/TemplatesPanel.tsx
++++ b/src/components/admin/TemplatesPanel.tsx
+@@ -38,7 +38,7 @@ const USADBA_TEMPLATE: DisplayTemplate['config'] = {
+   logoUrl: '/logos/usadba-logo.jpg',
+   defaultWelcomeImage: '/backgrounds/usadba-manor.jpg',
+   fontTheme: 'heritage',
+-  showWifi: true,
++  showWifi: false,
+   showWeather: false,
+   showAmenities: true,
+   showHouseRules: true,
+@@ -52,7 +52,6 @@ const USADBA_TEMPLATE: DisplayTemplate['config'] = {
+   houseRules: [
+     { id: 'us-no-smoking', icon: 'no-smoking', label: 'Не курить в номере' },
+     { id: 'us-no-pets', icon: 'no-pets', label: 'Без домашних животных' },
+-    { id: 'us-quiet', icon: 'quiet', label: 'Тихие часы · 22:00–07:00' },
+   ],
+   guestGuide: [
+     { id: 'us-guide-hotel', category: 'local', title: 'Об отеле', description: 'Четырёхзвёздочный загородный парк-отель с историей, садом и прогулочными аллеями.' },
+@@ -108,31 +107,33 @@ export function TemplatesPanel({
+   async function handleApplyTemplate(tpl: DisplayTemplate) {
+     setBusy(true);
+     try {
++      // Keep the built-in Usadba preset current even if an earlier version was already saved.
++      const config = tpl.name === 'Усадьба · аристократичный' ? USADBA_TEMPLATE : tpl.config;
+       await updatePropertyApi(property.id, {
+-        accentColor: tpl.config.accentColor,
+-        defaultWelcomeNote: tpl.config.defaultWelcomeNote || property.defaultWelcomeNote,
+-        farewellMessage: tpl.config.farewellMessage || property.farewellMessage,
+-        quietHours: tpl.config.quietHours || property.quietHours,
+-        ...(tpl.config.propertyName ? { name: tpl.config.propertyName } : {}),
+-        ...(tpl.config.subtitle ? { subtitle: tpl.config.subtitle } : {}),
+-        ...(tpl.config.locationLabel ? { locationLabel: tpl.config.locationLabel } : {}),
+-        ...(tpl.config.timezone ? { timezone: tpl.config.timezone } : {}),
+-        ...(typeof tpl.config.latitude === 'number' ? { latitude: tpl.config.latitude } : {}),
+-        ...(typeof tpl.config.longitude === 'number' ? { longitude: tpl.config.longitude } : {}),
+-        ...(tpl.config.logoUrl ? { logoUrl: tpl.config.logoUrl } : {}),
+-        ...(tpl.config.defaultWelcomeImage ? { defaultWelcomeImage: tpl.config.defaultWelcomeImage } : {}),
+-        ...(tpl.config.fontTheme ? { fontTheme: tpl.config.fontTheme } : {}),
+-        ...(typeof tpl.config.showWifi === 'boolean' ? { showWifi: tpl.config.showWifi } : {}),
+-        ...(typeof tpl.config.showWeather === 'boolean' ? { showWeather: tpl.config.showWeather } : {}),
+-        ...(typeof tpl.config.showAmenities === 'boolean' ? { showAmenities: tpl.config.showAmenities } : {}),
+-        ...(typeof tpl.config.showHouseRules === 'boolean' ? { showHouseRules: tpl.config.showHouseRules } : {}),
+-        ...(typeof tpl.config.showContact === 'boolean' ? { showContact: tpl.config.showContact } : {}),
+-        ...(tpl.config.whatsappContact ? { whatsappContact: tpl.config.whatsappContact } : {}),
+-        ...(tpl.config.amenities ? { amenities: tpl.config.amenities } : {}),
+-        ...(tpl.config.houseRules ? { houseRules: tpl.config.houseRules } : {}),
+-        ...(tpl.config.guestGuide ? { guestGuide: tpl.config.guestGuide } : {}),
++        accentColor: config.accentColor,
++        defaultWelcomeNote: config.defaultWelcomeNote || property.defaultWelcomeNote,
++        farewellMessage: config.farewellMessage || property.farewellMessage,
++        quietHours: config.quietHours || property.quietHours,
++        ...(config.propertyName ? { name: config.propertyName } : {}),
++        ...(config.subtitle ? { subtitle: config.subtitle } : {}),
++        ...(config.locationLabel ? { locationLabel: config.locationLabel } : {}),
++        ...(config.timezone ? { timezone: config.timezone } : {}),
++        ...(typeof config.latitude === 'number' ? { latitude: config.latitude } : {}),
++        ...(typeof config.longitude === 'number' ? { longitude: config.longitude } : {}),
++        ...(config.logoUrl ? { logoUrl: config.logoUrl } : {}),
++        ...(config.defaultWelcomeImage ? { defaultWelcomeImage: config.defaultWelcomeImage } : {}),
++        ...(config.fontTheme ? { fontTheme: config.fontTheme } : {}),
++        ...(typeof config.showWifi === 'boolean' ? { showWifi: config.showWifi } : {}),
++        ...(typeof config.showWeather === 'boolean' ? { showWeather: config.showWeather } : {}),
++        ...(typeof config.showAmenities === 'boolean' ? { showAmenities: config.showAmenities } : {}),
++        ...(typeof config.showHouseRules === 'boolean' ? { showHouseRules: config.showHouseRules } : {}),
++        ...(typeof config.showContact === 'boolean' ? { showContact: config.showContact } : {}),
++        ...(config.whatsappContact ? { whatsappContact: config.whatsappContact } : {}),
++        ...(config.amenities ? { amenities: config.amenities } : {}),
++        ...(config.houseRules ? { houseRules: config.houseRules } : {}),
++        ...(config.guestGuide ? { guestGuide: config.guestGuide } : {}),
+       });
+-      onUpdated(`Applied template "${tpl.name}" to ${property.name} & broadcast live`);
++      onUpdated(`Шаблон «${tpl.name}» применён к объекту «${property.name}».`);
+     } finally {
+       setBusy(false);
+     }
+diff --git a/src/components/tv/GuestGuideModal.tsx b/src/components/tv/GuestGuideModal.tsx
+index a05acc8..9aa8c39 100644
+--- a/src/components/tv/GuestGuideModal.tsx
++++ b/src/components/tv/GuestGuideModal.tsx
+@@ -10,9 +10,12 @@ import {
+   Tv,
+   Utensils,
+   X,
++  MapPin,
++  Wifi,
+ } from 'lucide-react';
+ import { QRCodeSVG } from 'qrcode.react';
+ import type { Property } from '../../../server/types';
++import { WifiQrCard } from './WifiQrCard';
+ 
+ declare global {
+   interface Window {
+@@ -31,6 +34,7 @@ interface GuestGuideModalProps {
+   /** Server-issued concierge path for the active stay (absent when no guest is shown). */
+   conciergePath?: string | null;
+   inactivityTimeoutMs?: number;
++  initialTab?: 'all' | 'room' | 'dining' | 'services' | 'apps' | 'local' | 'wifi';
+ }
+ 
+ const CATEGORY_RU: Record<string, string> = {
+@@ -46,6 +50,8 @@ const TABS = [
+   { id: 'room', label: 'В номере', icon: BedDouble },
+   { id: 'dining', label: 'Ресторан', icon: Utensils },
+   { id: 'services', label: 'Услуги', icon: Compass },
++  { id: 'local', label: 'Места', icon: MapPin },
++  { id: 'wifi', label: 'Wi-Fi', icon: Wifi },
+   { id: 'apps', label: 'Приложения и трансляция', icon: Tv },
+ ] as const;
+ 
+@@ -89,6 +95,7 @@ export function GuestGuideModal({
+   roomId: _roomId,
+   conciergePath,
+   inactivityTimeoutMs = 120_000,
++  initialTab = 'all',
+ }: GuestGuideModalProps) {
+   const [activeTabIdx, setActiveTabIdx] = useState(0);
+   const [focusZone, setFocusZone] = useState<'tabs' | 'items'>('tabs');
+@@ -101,6 +108,17 @@ export function GuestGuideModal({
+   const itemRefs = useRef<Array<HTMLElement | null>>([]);
+ 
+   const activeTab: TabId = TABS[activeTabIdx].id;
++  useEffect(() => {
++    if (!open) return;
++    const idx = TABS.findIndex((tab) => tab.id === initialTab);
++    if (idx >= 0) {
++      setActiveTabIdx(idx);
++      setFocusZone('tabs');
++      setFocusedItemIdx(0);
++      setDetailIdx(null);
++    }
++  }, [open, initialTab]);
++
+   const filteredItems =
+     activeTab === 'all'
+       ? property.guestGuide
+@@ -365,6 +383,10 @@ export function GuestGuideModal({
+                 Вернуться к гиду
+               </button>
+             </div>
++          ) : activeTab === 'wifi' ? (
++            <div className="mx-auto max-w-md" data-testid="guest-guide-wifi">
++              <WifiQrCard ssid={property.wifiSsid} password={property.wifiPassword} security={property.wifiSecurity} hidden={property.wifiHidden} />
++            </div>
+           ) : activeTab === 'apps' ? (
+             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+               {STREAMING_APPS.map((app, idx) => {
+diff --git a/src/components/tv/TvDisplay.tsx b/src/components/tv/TvDisplay.tsx
+index 5bed4f6..a1d395c 100644
+--- a/src/components/tv/TvDisplay.tsx
++++ b/src/components/tv/TvDisplay.tsx
+@@ -3,8 +3,10 @@ import { tvKey } from '../../lib/tvKeys';
+ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+ import {
+   Ban,
++  BedDouble,
+   Calendar,
+   Car,
++  CircleHelp,
+   ChevronDown,
+   CigaretteOff,
+   ConciergeBell,
+@@ -97,7 +99,17 @@ function calcNights(checkIn: string, checkOut: string): number {
+   return Math.max(1, diff || 1);
+ }
+ 
+-const TV_APP_VERSION = '2.2.0';
++const TV_APP_VERSION = '2.3.0';
++
++const HOME_NAV = [
++  { tab: 'local', label: 'Об отеле', icon: Info },
++  { tab: 'room', label: 'Номер', icon: BedDouble },
++  { tab: 'dining', label: 'Ресторан', icon: Utensils },
++  { tab: 'services', label: 'Услуги', icon: ConciergeBell },
++  { tab: 'wifi', label: 'Wi-Fi', icon: Wifi },
++  { tab: 'apps', label: 'ТВ и приложения', icon: Tv },
++  { tab: 'all', label: 'Помощь', icon: CircleHelp },
++] as const;
+ 
+ export function TvDisplay() {
+   const navigate = useNavigate();
+@@ -113,6 +125,13 @@ export function TvDisplay() {
+   const [error, setError] = useState<string | null>(null);
+   const [isOnline, setIsOnline] = useState(true);
+   const [guideOpen, setGuideOpen] = useState(false);
++  const [guideInitialTab, setGuideInitialTab] = useState<(typeof HOME_NAV)[number]['tab']>('all');
++  const [homeNavIndex, setHomeNavIndex] = useState(0);
++  const openGuideAt = useCallback((tab: (typeof HOME_NAV)[number]['tab']) => {
++    setGuideInitialTab(tab);
++    setGuideOpen(true);
++    sendTvEventApi(roomId, 'guide_open', previewToken);
++  }, [roomId, previewToken]);
+   const [now, setNow] = useState(() => new Date());
+   const [pixelShift, setPixelShift] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+   // Images that failed to load (blocked CDN, missing file, offline): the gradient shows instead (AUD-032).
+@@ -243,21 +262,26 @@ export function TvDisplay() {
+     return () => clearInterval(timer);
+   }, [roomId, platform, previewToken]);
+ 
+-  // TV Remote D-Pad handler: ▼ opens Guest Guide; K (keyboard only, for testing) shows the wake notice
++  // Home-screen navigation works with the TV remote: horizontal D-pad changes focus,
++  // OK opens the selected guide section, and Down opens the current section.
+   useEffect(() => {
+     const onKeyDown = (e: KeyboardEvent) => {
+-      if (tvKey(e) === 'down' && !guideOpen) {
++      if (guideOpen) return;
++      const key = tvKey(e);
++      if (key === 'right' || key === 'left') {
++        e.preventDefault();
++        setHomeNavIndex((i) => (i + (key === 'right' ? 1 : HOME_NAV.length - 1)) % HOME_NAV.length);
++      } else if (key === 'ok' || key === 'down') {
+         e.preventDefault();
+-        setGuideOpen(true);
+-        sendTvEventApi(roomId, 'guide_open', previewToken);
+-      } else if ((e.key || '').toLowerCase() === 'k' && !guideOpen) {
++        openGuideAt(HOME_NAV[homeNavIndex].tab);
++      } else if ((e.key || '').toLowerCase() === 'k') {
+         setHdmiOverlayKey((k) => k + 1);
+         sendTvEventApi(roomId, 'tv_wake', previewToken);
+       }
+     };
+     window.addEventListener('keydown', onKeyDown);
+     return () => window.removeEventListener('keydown', onKeyDown);
+-  }, [guideOpen, roomId, previewToken]);
++  }, [guideOpen, homeNavIndex, openGuideAt, roomId, previewToken]);
+ 
+   // Stable identity so the guide's inactivity timer is not re-armed on every clock tick (AUD-025).
+   const closeGuide = useCallback(() => setGuideOpen(false), []);
+@@ -426,7 +450,7 @@ export function TvDisplay() {
+         </header>
+ 
+         <section className="grid flex-1 grid-cols-12 items-center gap-[4vw] py-5">
+-          <div className="col-span-7 max-w-4xl self-center">
++          <div className={`${property.showWifi !== false || property.showWeather !== false ? 'col-span-7' : 'col-span-12'} max-w-5xl self-center`}>
+             <p className="flex items-center gap-4 text-xs uppercase tracking-[.29em] text-[#d5b77e] before:h-px before:w-12 before:bg-[#d5b77e]">
+               Загородный отель · {property.locationLabel}
+             </p>
+@@ -475,26 +499,51 @@ export function TvDisplay() {
+             )}
+           </div>
+ 
+-          <aside className="col-span-5 flex max-h-[70vh] flex-col justify-center gap-4 [&_[data-testid=weather-card]]:border-[#d5b77e]/25 [&_[data-testid=weather-card]]:bg-[#18231c]/65 [&_[data-testid=weather-card]]:backdrop-blur-md [&_[data-testid=weather-card]]:shadow-none">
++          {(property.showWifi !== false || property.showWeather !== false) && <aside className="col-span-5 flex max-h-[70vh] flex-col justify-center gap-4 [&_[data-testid=weather-card]]:border-[#d5b77e]/25 [&_[data-testid=weather-card]]:bg-[#18231c]/65 [&_[data-testid=weather-card]]:backdrop-blur-md [&_[data-testid=weather-card]]:shadow-none">
+             {property.showWifi !== false && <WifiQrCard ssid={effectiveWifi.ssid} password={effectiveWifi.password} security={effectiveWifi.security} hidden={effectiveWifi.hidden} />}
+             {property.showWeather !== false && <WeatherCard weather={weather} />}
+-          </aside>
++          </aside>}
+         </section>
+ 
+-        <footer className="flex items-end justify-between gap-8 border-t border-[#d5b77e]/50 pt-4">
+-          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-stone-100/80">
+-            {property.showHouseRules !== false && property.houseRules.map((rule) => <span key={rule.id} className="flex items-center gap-2"><RuleIcon icon={rule.icon} /><span>{rule.label}</span></span>)}
+-            {property.showHouseRules !== false && <span className="text-[#e2d3b9]">Тихие часы · {property.quietHours}</span>}
+-            {resolvedMode !== 'checkout' && <button onClick={() => setGuideOpen(true)} className="border-b border-[#d5b77e] pb-1 text-[#f2d49a] transition hover:text-white"><ChevronDown className="mr-1 inline h-4 w-4" />Откройте гид по отелю</button>}
+-          </div>
+-          <div className="flex shrink-0 items-center gap-3 text-right">
+-            {property.showContact !== false && property.whatsappContact && <div><p className="text-sm text-[#f4ecdf]">Связаться с ресепшеном · {property.whatsappContact}</p><p className="mt-1 text-xs text-stone-200/65">Помощь круглосуточно</p></div>}
+-            <span title={isOnline ? 'На связи' : 'Экран работает офлайн'} className={`h-2 w-2 rounded-full ${isOnline ? 'bg-emerald-300' : 'bg-amber-300'}`} />
+-          </div>
+-        </footer>
++        <div className="border-t border-[#d5b77e]/55 pt-3">
++          {resolvedMode !== 'checkout' && (
++            <nav aria-label="Навигация по отелю" data-testid="tv-home-nav" className="grid grid-cols-7 gap-2">
++              {HOME_NAV.map((item, index) => {
++                const Icon = item.icon;
++                const focused = index === homeNavIndex;
++                return (
++                  <button
++                    key={item.tab}
++                    type="button"
++                    data-testid={`home-nav-${item.tab}`}
++                    aria-pressed={focused}
++                    onMouseEnter={() => setHomeNavIndex(index)}
++                    onFocus={() => setHomeNavIndex(index)}
++                    onClick={() => openGuideAt(item.tab)}
++                    className={`group flex min-h-[82px] flex-col items-center justify-center gap-2 border px-2 py-2 text-center transition ${focused ? 'border-[#d5b77e] bg-[#f5ead7]/10 text-[#f1d8a6]' : 'border-transparent text-stone-100/80 hover:border-[#d5b77e]/50 hover:bg-black/20'}`}
++                  >
++                    <Icon className={`h-6 w-6 ${focused ? 'text-[#e5c68b]' : 'text-stone-100/75'}`} strokeWidth={1.5} />
++                    <span className="text-sm tracking-wide">{item.label}</span>
++                  </button>
++                );
++              })}
++            </nav>
++          )}
++          <footer className="mt-2 flex items-center justify-between gap-5 border-t border-white/15 pt-2 text-xs text-stone-100/75">
++            <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
++              {property.showHouseRules !== false && property.houseRules.map((rule) => <span key={rule.id} className="flex items-center gap-1.5"><RuleIcon icon={rule.icon} /><span>{rule.label}</span></span>)}
++              {property.showHouseRules !== false && <span className="text-[#e2d3b9]">Тихие часы · {property.quietHours}</span>}
++            </div>
++            <div className="flex shrink-0 items-center gap-3 text-right">
++              {property.showContact !== false && property.whatsappContact && <span className="text-[#f4ecdf]">Ресепшен · {property.whatsappContact}</span>}
++              <span title={isOnline ? 'На связи' : 'Экран работает офлайн'} className={`h-2 w-2 rounded-full ${isOnline ? 'bg-emerald-300' : 'bg-amber-300'}`} />
++              <span className="text-[#e2d3b9]">OK — открыть · ← → — выбор</span>
++            </div>
++          </footer>
++        </div>
+       </main>
+ 
+-      <GuestGuideModal open={guideOpen} onClose={closeGuide} property={property} roomId={room.id} conciergePath={conciergePath} inactivityTimeoutMs={(property.guideInactivitySeconds || 120) * 1000} />
++      <GuestGuideModal open={guideOpen} onClose={closeGuide} property={property} roomId={room.id} conciergePath={conciergePath} initialTab={guideInitialTab} inactivityTimeoutMs={(property.guideInactivitySeconds || 120) * 1000} />
+     </div>
+   );
+ }
