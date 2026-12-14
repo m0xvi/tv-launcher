@@ -60,14 +60,15 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
 }
 
-// Release APKs must point at an HTTPS server (AUD-041).
+// Production remains HTTPS-only. The isolated pilot may use only the agreed LAN origin.
 tasks.configureEach {
     if (name == "preReleaseBuild" || name == "prePilotBuild") {
         doFirst {
-            val url = (project.findProperty("kioskServerUrl") as String?)
-                ?: throw GradleException("Release builds need -PkioskServerUrl=https://<your server>")
-            if (!url.startsWith("https://")) {
-                throw GradleException("kioskServerUrl must use https:// for release builds (got $url)")
+            val url = (project.findProperty("kioskServerUrl") as String?)?.trimEnd('/')
+                ?: throw GradleException("A kioskServerUrl is required")
+            val pilotHttp = name == "prePilotBuild" && url == "http://10.11.99.142:3001"
+            if (!url.startsWith("https://") && !pilotHttp) {
+                throw GradleException("Release requires HTTPS; pilot HTTP is restricted to the agreed LAN origin")
             }
         }
     }

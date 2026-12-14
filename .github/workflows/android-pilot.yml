@@ -14,11 +14,10 @@ permissions:
 jobs:
   build:
     name: Test and build non-launcher pilot
-    if: ${{ vars.KIOSK_SERVER_URL != '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      KIOSK_SERVER_URL: ${{ vars.KIOSK_SERVER_URL }}
+      KIOSK_SERVER_URL: http://10.11.99.142:3001
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -28,17 +27,15 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
-      - name: Validate configured HTTPS server
+      - name: Validate pilot server
         run: |
           python3 - <<'PY'
           import os
           from urllib.parse import urlsplit
           url = os.environ['KIOSK_SERVER_URL']
           p = urlsplit(url)
-          if p.scheme != 'https' or not p.hostname or p.username or p.password or p.query or p.fragment or p.path not in ('', '/'):
-              raise SystemExit('KIOSK_SERVER_URL must be an HTTPS origin without credentials, path, query or fragment')
-          if p.hostname.lower() == 'example.invalid':
-              raise SystemExit('The placeholder server is not a usable hotel URL.')
+          if url != 'http://10.11.99.142:3001' or p.username or p.password or p.query or p.fragment or p.path:
+              raise SystemExit('Unexpected pilot server; stop and review before building.')
           PY
       - name: Android unit tests and pilot APK
         working-directory: usadba-template-base/android-tv-app
@@ -59,12 +56,21 @@ jobs:
               if forbidden in names:
                   raise SystemExit(f'Unsafe pilot manifest entry: {forbidden}')
           print('Pilot manifest: no HOME handler or boot receiver.')
+          security = ET.parse('app/src/pilot/res/xml/network_security_config.xml').getroot()
+          base = security.find('base-config')
+          configs = security.findall('domain-config')
+          if base is None or base.get('cleartextTrafficPermitted') != 'false' or len(configs) != 1:
+              raise SystemExit('Unexpected pilot cleartext policy')
+          domains = configs[0].findall('domain')
+          if configs[0].get('cleartextTrafficPermitted') != 'true' or len(domains) != 1 or domains[0].text != '10.11.99.142':
+              raise SystemExit('Unexpected pilot HTTP allowlist')
+          print('Pilot source network policy: HTTP restricted to the agreed LAN host.')
           PY
       - name: Mark build configuration
         run: |
           mkdir -p pilot-artifact
           cp usadba-template-base/android-tv-app/app/build/outputs/apk/pilot/*.apk pilot-artifact/
-          printf '%s\n' 'PILOT ONLY: manually launched app, not a launcher and not production-signed.' 'Do not install until the HTTPS address, rollback plan, and TV compatibility have been reviewed.' > pilot-artifact/READ-ME.txt
+          printf '%s\n' 'PILOT ONLY: manually launched app, not a launcher and not production-signed.' 'HTTP is allowed for 10.11.99.142:3001 only; use on a trusted isolated LAN for pilot testing.' 'Not production-signed; do not use as fleet deployment.' > pilot-artifact/READ-ME.txt
           sha256sum pilot-artifact/*.apk > pilot-artifact/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
