@@ -40,6 +40,7 @@ import {
 import { GuestGuideModal } from './GuestGuideModal';
 import { WeatherCard } from './WeatherCard';
 import { WifiQrCard } from './WifiQrCard';
+import { CornerOrnament, Flourish } from './Ornament';
 
 function AmenityIcon({ icon }: { icon: AmenityItem['icon'] }) {
   const cls = 'h-6 w-6 text-white/95';
@@ -430,13 +431,20 @@ export function TvDisplay() {
         </div>
       )}
 
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-[1] text-[#d5b77e]/55">
+        <CornerOrnament className="absolute left-[1.2vw] top-[1.5vh] h-[8vh] w-[8vh]" />
+        <CornerOrnament className="absolute right-[1.2vw] top-[1.5vh] h-[8vh] w-[8vh] -scale-x-100" />
+        <CornerOrnament className="absolute bottom-[1.5vh] left-[1.2vw] h-[8vh] w-[8vh] -scale-y-100" />
+        <CornerOrnament className="absolute bottom-[1.5vh] right-[1.2vw] h-[8vh] w-[8vh] rotate-180" />
+      </div>
+
       <main className={`relative z-10 flex h-full flex-col justify-between px-[5.2vw] py-[4.2vh] transition-opacity duration-300 ${guideOpen ? 'opacity-70' : 'opacity-100'}`}>
         <header className="flex items-start justify-between">
           <div className="flex items-center gap-5">
-            <div className="grid h-[68px] w-[132px] place-items-center bg-[#f4efe5] px-3 py-2 shadow-xl">
+            <div className="grid h-[88px] w-[112px] shrink-0 place-items-center">
               {property.logoUrl && !failedImages.has(property.logoUrl) ? (
-                <img data-testid="tv-property-logo" src={property.logoUrl} alt={property.name} onError={() => markImageFailed(property.logoUrl!)} className="max-h-full max-w-full object-contain" />
-              ) : <span className="font-serif text-2xl text-[#27231d]">{property.logoText}</span>}
+                <img data-testid="tv-property-logo" src={property.logoUrl} alt={property.name} onError={() => markImageFailed(property.logoUrl!)} className="block h-full w-full object-contain" />
+              ) : <span className="font-serif text-2xl text-[#f4ecdf]">{property.logoText}</span>}
             </div>
             <div>
               <p className="text-xs uppercase tracking-[.25em] text-[#d5b77e]">{property.subtitle}</p>
@@ -451,7 +459,8 @@ export function TvDisplay() {
 
         <section className="grid flex-1 grid-cols-12 items-center gap-[4vw] py-5">
           <div className={`${property.showWifi !== false || property.showWeather !== false ? 'col-span-7' : 'col-span-12'} max-w-5xl self-center`}>
-            <p className="flex items-center gap-4 text-xs uppercase tracking-[.29em] text-[#d5b77e] before:h-px before:w-12 before:bg-[#d5b77e]">
+            <p className="flex items-center gap-4 text-xs uppercase tracking-[.29em] text-[#d5b77e]">
+              <Flourish className="h-4 w-20 shrink-0" />
               Загородный отель · {property.locationLabel}
             </p>
             {resolvedMode === 'checkout' && stay ? (
@@ -505,7 +514,8 @@ export function TvDisplay() {
           </aside>}
         </section>
 
-        <div className="border-t border-[#d5b77e]/55 pt-3">
+        <div>
+          <Flourish className="mx-auto mb-2 h-4 w-32 text-[#d5b77e]/80" />
           {resolvedMode !== 'checkout' && (
             <nav aria-label="Навигация по отелю" data-testid="tv-home-nav" className="grid grid-cols-7 gap-2">
               {HOME_NAV.map((item, index) => {

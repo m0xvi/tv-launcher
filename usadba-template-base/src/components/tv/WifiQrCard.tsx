@@ -2,6 +2,7 @@ import { Wifi } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import type { WifiSecurity } from '../../../server/types';
 import { formatWifiQrString } from '../../lib/api';
+import { Flourish } from './Ornament';
 
 interface WifiQrCardProps {
   ssid: string;
@@ -20,14 +21,15 @@ export function WifiQrCard({ ssid, password, security, hidden = false }: WifiQrC
 
   return (
     <div className="w-full border border-[#d5b77e]/50 bg-[#172019]/90 p-5 text-[#f4ecdf] shadow-xl backdrop-blur-md lg:p-6">
-      <div className="flex items-center justify-between gap-4 border-b border-[#d5b77e]/30 pb-4">
+      <div className="flex items-center justify-between gap-4 pb-1">
         <div>
           <p className="text-xs uppercase tracking-[.2em] text-[#d5b77e]">Для гостей · Wi-Fi</p>
           <h3 className="mt-1 font-serif text-2xl font-normal">Подключение к Wi-Fi</h3>
         </div>
         <Wifi className="h-6 w-6 shrink-0 text-[#d5b77e]" strokeWidth={1.5} />
       </div>
-      <div className="mt-5 flex items-center gap-5">
+      <Flourish className="mt-2 h-4 w-28 text-[#d5b77e]/70" />
+      <div className="mt-3 flex items-center gap-5">
         <div className="shrink-0 bg-[#f9f6ee] p-2.5">
           <QRCodeSVG value={qrValue} size={144} level="M" bgColor="#f9f6ee" fgColor="#172019" className="h-[112px] w-[112px] lg:h-[144px] lg:w-[144px]" />
         </div>
@@ -43,7 +45,7 @@ export function WifiQrCard({ ssid, password, security, hidden = false }: WifiQrC
           <p className="text-xs text-[#f4ecdf]/65" data-testid="wifi-security">{SECURITY_LABEL[sec]}</p>
         </div>
       </div>
-      <p className="mt-4 border-t border-[#d5b77e]/25 pt-3 text-sm text-[#f4ecdf]/75">Наведите камеру телефона на QR-код</p>
+      <p className="mt-4 text-sm text-[#f4ecdf]/75">Наведите камеру телефона на QR-код</p>
     </div>
   );
 }
