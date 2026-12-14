@@ -39,7 +39,7 @@ const USADBA_TEMPLATE: DisplayTemplate['config'] = {
   defaultWelcomeImage: '/backgrounds/usadba-manor.jpg',
   fontTheme: 'heritage',
   showWifi: true,
-  showWeather: false,
+  showWeather: true,
   showAmenities: true,
   showHouseRules: true,
   // Keep the existing contact, but hide it until the hotel confirms it.

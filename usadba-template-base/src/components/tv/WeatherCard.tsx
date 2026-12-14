@@ -39,7 +39,20 @@ function formatUpdated(iso: string | null, timeZone?: string): string | null {
  * Weather is never fabricated (AUD-014): when the provider has not answered the card
  * says so, and stale data is labelled with the time it was actually fetched.
  */
-export function WeatherCard({ weather }: { weather: WeatherForecast }) {
+export function WeatherCard({ weather, compact = false }: { weather: WeatherForecast; compact?: boolean }) {
+  if (compact) {
+    const unavailable = weather.status === 'unavailable' || weather.currentTemp === null;
+    const updated = formatUpdated(weather.updatedAt, weather.timeZone);
+    return (
+      <div data-testid="weather-card" data-weather-status={unavailable ? 'unavailable' : weather.status} className="mt-3 flex flex-col items-end text-[#f4ecdf]">
+        <div className="flex items-center gap-2">
+          {unavailable ? <Cloud className="h-5 w-5 text-[#d5b77e]/70" /> : <WeatherIcon condition={weather.condition ?? 'cloudy'} className="h-6 w-6" />}
+          <span className="text-lg font-medium">{unavailable ? 'Погода недоступна' : `${weather.currentTemp}°`}</span>
+        </div>
+        {!unavailable && weather.status === 'stale' && <span className="mt-1 text-xs text-[#e2d3b9]">{updated ? `Обновлено ${updated}` : 'Данные не обновлены'}</span>}
+      </div>
+    );
+  }
   if (weather.status === 'unavailable' || weather.currentTemp === null) {
     return (
       <div

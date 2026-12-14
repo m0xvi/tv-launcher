@@ -108,8 +108,8 @@ const HOME_NAV = [
   { tab: 'dining', label: 'Ресторан', icon: Utensils },
   { tab: 'services', label: 'Услуги', icon: ConciergeBell },
   { tab: 'wifi', label: 'Wi-Fi', icon: Wifi },
-  { tab: 'apps', label: 'ТВ и приложения', icon: Tv },
   { tab: 'all', label: 'Помощь', icon: CircleHelp },
+  { tab: 'apps', label: 'ТВ и приложения', icon: Tv },
 ] as const;
 
 export function TvDisplay() {
@@ -438,6 +438,21 @@ export function TvDisplay() {
         <CornerOrnament className="absolute bottom-[1.5vh] right-[1.2vw] h-[8vh] w-[8vh] rotate-180" />
       </div>
 
+      {resolvedMode !== 'checkout' && (
+        <button
+          type="button"
+          aria-label="ТВ и приложения"
+          aria-pressed={homeNavIndex === HOME_NAV.length - 1}
+          data-testid="home-nav-apps"
+          onMouseEnter={() => setHomeNavIndex(HOME_NAV.length - 1)}
+          onFocus={() => setHomeNavIndex(HOME_NAV.length - 1)}
+          onClick={() => openGuideAt('apps')}
+          className={`absolute left-[0.6vw] top-1/2 z-20 flex h-14 w-[4vw] min-w-[42px] -translate-y-1/2 items-center justify-center border transition ${homeNavIndex === HOME_NAV.length - 1 ? 'border-[#d5b77e] bg-[#d5b77e]/25 text-[#f1d8a6]' : 'border-[#d5b77e]/35 bg-[#172019]/80 text-[#f4ecdf] hover:bg-[#d5b77e]/15'}`}
+        >
+          <Tv className="h-6 w-6" strokeWidth={1.5} />
+        </button>
+      )}
+
       <main className={`relative z-10 flex h-full flex-col justify-between px-[5.2vw] py-[4.2vh] transition-opacity duration-300 ${guideOpen ? 'opacity-70' : 'opacity-100'}`}>
         <header className="flex items-start justify-between">
           <div className="flex items-center gap-5">
@@ -454,11 +469,12 @@ export function TvDisplay() {
           <div className="text-right text-stone-100/90">
             <div className="font-serif text-4xl leading-none tracking-wide lg:text-5xl">{timeFormatted.timeStr}</div>
             <div className="mt-2 text-base font-medium uppercase tracking-[.16em] lg:text-lg">{timeFormatted.dateStr}</div>
+            {property.showWeather !== false && <WeatherCard weather={weather} compact />}
           </div>
         </header>
 
         <section className="grid flex-1 grid-cols-12 items-center gap-[4vw] py-5">
-          <div className={`${property.showWifi !== false || property.showWeather !== false ? 'col-span-7' : 'col-span-12'} max-w-5xl self-center`}>
+          <div className={`${property.showWifi !== false ? 'col-span-7' : 'col-span-12'} max-w-5xl self-center`}>
             <div className="text-[#d5b77e]">
               <Flourish className="mx-auto mb-3 h-5 w-32" />
               <p className="text-xs uppercase tracking-[.29em]">Загородный отель · {property.locationLabel}</p>
@@ -508,17 +524,16 @@ export function TvDisplay() {
             )}
           </div>
 
-          {(property.showWifi !== false || property.showWeather !== false) && <aside className="col-span-5 flex max-h-[70vh] flex-col justify-center gap-4 [&_[data-testid=weather-card]]:border-[#d5b77e]/25 [&_[data-testid=weather-card]]:bg-[#18231c]/65 [&_[data-testid=weather-card]]:backdrop-blur-md [&_[data-testid=weather-card]]:shadow-none">
-            {property.showWifi !== false && <WifiQrCard ssid={effectiveWifi.ssid} password={effectiveWifi.password} security={effectiveWifi.security} hidden={effectiveWifi.hidden} />}
-            {property.showWeather !== false && <WeatherCard weather={weather} />}
+          {property.showWifi !== false && <aside className="col-span-5 flex max-h-[70vh] flex-col justify-center">
+            <WifiQrCard ssid={effectiveWifi.ssid} password={effectiveWifi.password} security={effectiveWifi.security} hidden={effectiveWifi.hidden} />
           </aside>}
         </section>
 
         <div>
           <Flourish className="mx-auto mb-2 h-4 w-32 text-[#d5b77e]/80" />
           {resolvedMode !== 'checkout' && (
-            <nav aria-label="Навигация по отелю" data-testid="tv-home-nav" className="grid grid-cols-7 gap-2">
-              {HOME_NAV.map((item, index) => {
+            <nav aria-label="Навигация по отелю" data-testid="tv-home-nav" className="grid grid-cols-6 gap-2">
+              {HOME_NAV.slice(0, -1).map((item, index) => {
                 const Icon = item.icon;
                 const focused = index === homeNavIndex;
                 return (
@@ -530,7 +545,7 @@ export function TvDisplay() {
                     onMouseEnter={() => setHomeNavIndex(index)}
                     onFocus={() => setHomeNavIndex(index)}
                     onClick={() => openGuideAt(item.tab)}
-                    className={`group flex min-h-[92px] flex-col items-center justify-center gap-2 border px-2 py-2 text-center transition ${focused ? 'border-[#d5b77e] bg-[#d5b77e]/15 text-[#f1d8a6]' : 'border-[#d5b77e]/20 bg-[#172019]/55 text-stone-100/80 hover:border-[#d5b77e]/50 hover:bg-[#d5b77e]/10'}`}
+                    className={`group flex min-h-[116px] flex-col items-center justify-center gap-2 border px-2 py-2 text-center transition ${focused ? 'border-[#d5b77e] bg-[#d5b77e]/15 text-[#f1d8a6]' : 'border-[#d5b77e]/20 bg-[#172019]/55 text-stone-100/80 hover:border-[#d5b77e]/50 hover:bg-[#d5b77e]/10'}`}
                   >
                     <Icon className={`h-7 w-7 ${focused ? 'text-[#e5c68b]' : 'text-stone-100/75'}`} strokeWidth={1.5} />
                     <span className="text-base font-medium tracking-wide">{item.label}</span>

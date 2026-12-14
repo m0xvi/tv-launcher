@@ -4,7 +4,6 @@ import {
   BedDouble,
   Cast,
   Compass,
-  PlaySquare,
   Smartphone,
   Sparkles,
   Tv,
@@ -66,21 +65,25 @@ const APP_COLUMNS = 4;
 const STREAMING_APPS = [
   {
     name: 'Netflix',
+    icon: '/icons/netflix.svg',
     subtitle: 'Фильмы и сериалы',
     androidPackage: 'com.netflix.ninja',
   },
   {
     name: 'YouTube',
+    icon: '/icons/youtube.svg',
     subtitle: 'Музыка, новости и видео',
     androidPackage: 'com.google.android.youtube.tv',
   },
   {
     name: 'Prime Video',
+    icon: '',
     subtitle: 'Фильмы и премьеры',
     androidPackage: 'com.amazon.amazonvideo.livingroom',
   },
   {
     name: 'Трансляция',
+    icon: '',
     subtitle: 'Трансляция с телефона',
     androidPackage: '',
   },
@@ -297,7 +300,7 @@ export function GuestGuideModal({
       onClick={onClose}
     >
       <div
-        className={`relative flex max-h-full w-full max-w-[1600px] flex-col overflow-hidden border border-[#d5b77e]/45 bg-[#101b14] p-6 shadow-2xl md:p-8 ${open ? 'tv-panel-enter' : 'tv-panel-exit'}`}
+        className={`relative flex max-h-full w-full max-w-[1600px] flex-col overflow-hidden border border-[#d5b77e]/45 bg-[#101b14] px-8 py-6 shadow-2xl md:px-14 md:py-10 ${open ? 'tv-panel-enter' : 'tv-panel-exit'}`}
         onClick={(e) => e.stopPropagation()}
       >
         <CornerOrnament className="absolute right-2 top-2 h-16 w-16 -scale-x-100 text-[#d5b77e]/45" />
@@ -429,14 +432,14 @@ export function GuestGuideModal({
                     }`}
                   >
                     <div className="flex w-full items-center justify-between">
-                      {app.name === 'Трансляция' ? (
-                        <Cast className="h-7 w-7 text-white" />
+                      {app.icon ? (
+                        <img src={app.icon} alt="" className="h-10 w-10 object-contain invert" />
+                      ) : app.name === 'Трансляция' ? (
+                        <Cast className="h-10 w-10 text-[#e9d2a3]" />
                       ) : (
-                        <PlaySquare className="h-7 w-7 text-white" />
+                        <span aria-hidden="true" className="font-serif text-2xl italic text-[#f4ecdf]">prime video</span>
                       )}
-                      <span className="rounded-sm bg-black/30 px-2.5 py-0.5 text-[10px] font-medium text-white/80">
-                        {isFocused ? 'Нажмите OK' : 'Готово'}
-                      </span>
+                      {isFocused && <span className="text-xs font-medium text-[#e9d2a3]">Нажмите OK</span>}
                     </div>
                     <div className="mt-6">
                       <h3 className="text-lg font-bold text-white">{app.name}</h3>
