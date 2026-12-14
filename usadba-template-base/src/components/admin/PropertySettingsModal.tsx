@@ -607,7 +607,7 @@ export function PropertySettingsModal({
           {tab === 'guide' && (
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <h3 className="text-sm font-semibold">Карточки гида (кнопка ▼)</h3>
+                <h3 className="text-sm font-semibold">Карточки гида и меню ресторана</h3>
                 <button
                   type="button"
                   onClick={() =>
@@ -616,17 +616,18 @@ export function PropertySettingsModal({
                       {
                         id: `gg-${Date.now()}`,
                         category: 'services',
-                        title: 'New Guide Item',
-                        description: 'Details shown to guests on the TV.',
-                        highlight: '24/7',
+                        title: 'Новая карточка',
+                        description: '',
+                        highlight: '',
                       },
                     ])
                   }
                   className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1 text-xs hover:bg-white/20"
                 >
-                  <Plus className="h-3 w-3" /> Add Guide Card
+                  <Plus className="h-3 w-3" /> Добавить карточку
                 </button>
               </div>
+              <p className="text-xs text-white/65">Для меню ресторана добавьте карточку с категорией «Ресторан». Укажите название блюда, описание и цену в поле пометки. Сохраните изменения кнопкой внизу.</p>
               {guestGuide.map((item, idx) => (
                 <div
                   key={item.id}
@@ -657,7 +658,7 @@ export function PropertySettingsModal({
                         next[idx] = { ...item, title: e.target.value };
                         setGuestGuide(next);
                       }}
-                      placeholder="Card Title"
+                      placeholder="Название карточки или блюда"
                       className="col-span-5 rounded-lg border border-white/15 bg-black/60 px-2.5 py-1.5 text-xs"
                     />
                     <input
@@ -667,7 +668,7 @@ export function PropertySettingsModal({
                         next[idx] = { ...item, highlight: e.target.value };
                         setGuestGuide(next);
                       }}
-                      placeholder="Badge (e.g., 7 AM – 10 PM)"
+                      placeholder="Пометка или цена"
                       className="col-span-3 rounded-lg border border-white/15 bg-black/60 px-2.5 py-1.5 text-xs"
                     />
                     <button
