@@ -122,6 +122,10 @@ class MainActivity : Activity() {
      * or clear the pairing (AUD-041).
      */
     inner class AndroidBridge {
+        // Enables explicitly pilot-only features; production remains unaffected.
+        @JavascriptInterface
+        fun isPilotBuild(): Boolean = isTrusted(currentUrl) && KioskPolicy.isPilotApplication(BuildConfig.APPLICATION_ID)
+
         // Keep the legacy synchronous method for older web versions.
         @JavascriptInterface
         fun getLaunchableApps(): String = if (isTrusted(currentUrl)) listApps(false) else "[]"
