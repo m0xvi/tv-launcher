@@ -1,0 +1,422 @@
+diff --git a/src/components/tv/TvDisplay.tsx b/src/components/tv/TvDisplay.tsx
+index fe03c2e..1125bf4 100644
+--- a/src/components/tv/TvDisplay.tsx
++++ b/src/components/tv/TvDisplay.tsx
+@@ -1,32 +1,10 @@
+ import { tvBackground } from '../../lib/tvBackground';
+ import { useCallback, useEffect, useMemo, useState } from 'react';
+ import { tvKey } from '../../lib/tvKeys';
++import { homeScreenAction } from '../../lib/tvHomeNavigation';
+ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+-import {
+-  Ban,
+-  BedDouble,
+-  Calendar,
+-  Car,
+-  CircleHelp,
+-  ChevronDown,
+-  CigaretteOff,
+-  ConciergeBell,
+-  Dumbbell,
+-  Info,
+-  Home,
+-  Film,
+-  Grid2X2,
+-  MessageSquare,
+-  Moon,
+-  PawPrint,
+-  Sparkles,
+-  Tv,
+-  Utensils,
+-  VolumeX,
+-  Waves,
+-  Wifi,
+-} from 'lucide-react';
+-import type { AmenityItem, HouseRuleItem, TvPayload } from '../../../server/types';
++import { ChevronDown, Home, Film, Grid2X2, Tv, Utensils } from 'lucide-react';
++import type { TvPayload } from '../../../server/types';
+ import {
+   TvAccessError,
+   clearCachedTvPayload,
+@@ -46,46 +24,6 @@ import { WeatherCard } from './WeatherCard';
+ import { WifiQrCard } from './WifiQrCard';
+ import { CornerOrnament, Flourish } from './Ornament';
+ 
+-function AmenityIcon({ icon }: { icon: AmenityItem['icon'] }) {
+-  const cls = 'h-6 w-6 text-white/95';
+-  switch (icon) {
+-    case 'wifi':
+-      return <Wifi className={cls} />;
+-    case 'tv':
+-      return <Tv className={cls} />;
+-    case 'gym':
+-      return <Dumbbell className={cls} />;
+-    case 'pool':
+-      return <Waves className={cls} />;
+-    case 'kitchen':
+-      return <Utensils className={cls} />;
+-    case 'spa':
+-      return <Sparkles className={cls} />;
+-    case 'parking':
+-      return <Car className={cls} />;
+-    case 'concierge':
+-      return <ConciergeBell className={cls} />;
+-  }
+-}
+-
+-function RuleIcon({ icon }: { icon: HouseRuleItem['icon'] }) {
+-  const cls = 'h-3.5 w-3.5 text-rose-300';
+-  switch (icon) {
+-    case 'no-smoking':
+-      return <CigaretteOff className={cls} />;
+-    case 'no-visitors':
+-      return <Ban className={cls} />;
+-    case 'no-pets':
+-      return <PawPrint className={cls} />;
+-    case 'quiet':
+-      return <VolumeX className={cls} />;
+-    case 'moon':
+-      return <Moon className="h-3.5 w-3.5 text-amber-200" />;
+-    default:
+-      return <Info className="h-3.5 w-3.5 text-white/80" />;
+-  }
+-}
+-
+ function formatShortDate(isoDate: string): string {
+   if (!isoDate) return '';
+   const d = new Date(`${isoDate}T12:00:00Z`);
+@@ -106,14 +44,6 @@ function calcNights(checkIn: string, checkOut: string): number {
+ 
+ const TV_APP_VERSION = '2.3.0';
+ 
+-const HOME_NAV = [
+-  { tab: 'local', label: 'Об отеле', icon: Info },
+-  { tab: 'room', label: 'Номер', icon: BedDouble },
+-  { tab: 'services', label: 'Услуги', icon: ConciergeBell },
+-  { tab: 'wifi', label: 'Wi-Fi', icon: Wifi },
+-  { tab: 'all', label: 'Помощь', icon: CircleHelp },
+-] as const;
+-
+ const SIDE_NAV = [
+   { id: 'home', label: 'Главный экран', icon: Home },
+   { id: 'tv', label: 'ТВ-каналы', icon: Tv },
+@@ -121,7 +51,7 @@ const SIDE_NAV = [
+   { id: 'dining', label: 'Меню ресторана', icon: Utensils },
+   { id: 'apps', label: 'Приложения', icon: Grid2X2 },
+ ] as const;
+-type GuideTab = (typeof HOME_NAV)[number]['tab'] | 'dining' | 'apps';
++type GuideTab = 'all' | 'dining' | 'apps';
+ 
+ export function TvDisplay() {
+   const navigate = useNavigate();
+@@ -138,7 +68,7 @@ export function TvDisplay() {
+   const [isOnline, setIsOnline] = useState(true);
+   const [guideOpen, setGuideOpen] = useState(false);
+   const [guideInitialTab, setGuideInitialTab] = useState<GuideTab>('all');
+-  const [homeNavIndex, setHomeNavIndex] = useState(0);
++  const [hotelInfoOpen, setHotelInfoOpen] = useState(false);
+   const [sideIndex, setSideIndex] = useState<number | null>(null);
+   const [sideMessage, setSideMessage] = useState<string | null>(null);
+   // Reload a newly deployed build only while the guest is idle on the home screen.
+@@ -182,8 +112,8 @@ export function TvDisplay() {
+   const activateSide = useCallback((index: number) => {
+     const item = SIDE_NAV[index];
+     setSideMessage(null);
+-    if (item.id === 'home') { setSideIndex(null); setHomeNavIndex(0); }
+-    else if (item.id === 'dining' || item.id === 'apps') openGuideAt(item.id);
++    if (item.id === 'home') { setHotelInfoOpen(false); setSideIndex(null); }
++    else if (item.id === 'dining' || item.id === 'apps') { setHotelInfoOpen(false); openGuideAt(item.id); }
+     else setSideMessage(item.id === 'tv'
+       ? 'ТВ-каналы будут доступны после подключения штатного приложения на телевизоре.'
+       : 'Локальное видео будет доступно после подключения Android-приложения на телевизоре.');
+@@ -323,34 +253,29 @@ export function TvDisplay() {
+     return () => clearInterval(timer);
+   }, [roomId, platform, previewToken]);
+ 
+-  // Home-screen navigation works with the TV remote: horizontal D-pad changes focus,
+-  // OK opens the selected guide section, and Down opens the current section.
++  // Home/info navigation: Down opens the story; Up or Back returns to the home screen.
+   useEffect(() => {
+     const onKeyDown = (e: KeyboardEvent) => {
+       if (guideOpen) return;
+       const key = tvKey(e);
+       if (e.repeat) { if (key) e.preventDefault(); return; }
++      const action = homeScreenAction(key, hotelInfoOpen);
++      if (action === 'home') {
++        e.preventDefault(); setHotelInfoOpen(false); setSideIndex(null); return;
++      }
+       if (sideIndex !== null) {
+         if (key === 'up' || key === 'down') {
+           e.preventDefault();
+           setSideIndex(Math.max(0, Math.min(SIDE_NAV.length - 1, sideIndex + (key === 'down' ? 1 : -1))));
+         } else if (key === 'right' || key === 'back') {
+-          e.preventDefault();
+-          setSideIndex(null);
+-          setSideMessage(null);
++          e.preventDefault(); setSideIndex(null); setSideMessage(null);
+         } else if (key === 'ok') {
+-          e.preventDefault();
+-          activateSide(sideIndex);
++          e.preventDefault(); activateSide(sideIndex);
+         }
+-      } else if (key === 'left' && homeNavIndex === 0) {
+-        e.preventDefault();
+-        setSideIndex(0);
+-      } else if (key === 'right' || key === 'left') {
+-        e.preventDefault();
+-        setHomeNavIndex((i) => Math.max(0, Math.min(HOME_NAV.length - 1, i + (key === 'right' ? 1 : -1))));
+-      } else if (key === 'ok' || key === 'down') {
+-        e.preventDefault();
+-        openGuideAt(HOME_NAV[homeNavIndex].tab);
++      } else if (action === 'sidebar') {
++        e.preventDefault(); setSideIndex(0);
++      } else if (action === 'story') {
++        e.preventDefault(); setHotelInfoOpen(true);
+       } else if ((e.key || '').toLowerCase() === 'k') {
+         setHdmiOverlayKey((k) => k + 1);
+         sendTvEventApi(roomId, 'tv_wake', previewToken);
+@@ -358,7 +283,20 @@ export function TvDisplay() {
+     };
+     window.addEventListener('keydown', onKeyDown);
+     return () => window.removeEventListener('keydown', onKeyDown);
+-  }, [guideOpen, homeNavIndex, sideIndex, activateSide, openGuideAt, roomId, previewToken]);
++  }, [guideOpen, hotelInfoOpen, sideIndex, activateSide, roomId, previewToken]);
++
++  // Avoid leaving a guest on the story screen indefinitely.
++  useEffect(() => {
++    if (!hotelInfoOpen) return;
++    let timer: number;
++    const reset = () => {
++      window.clearTimeout(timer);
++      timer = window.setTimeout(() => { setHotelInfoOpen(false); setSideIndex(null); }, 120_000);
++    };
++    reset();
++    window.addEventListener('keydown', reset);
++    return () => { window.clearTimeout(timer); window.removeEventListener('keydown', reset); };
++  }, [hotelInfoOpen]);
+ 
+   // Stable identity so the guide's inactivity timer is not re-armed on every clock tick (AUD-025).
+   const closeGuide = useCallback(() => setGuideOpen(false), []);
+@@ -466,14 +404,18 @@ export function TvDisplay() {
+         ? property.defaultCheckoutImage
+         : property.defaultWelcomeImage;
+ 
+-  const heroImage = tvBackground(selectedHeroImage);
++  const enhancedHero = tvBackground(selectedHeroImage);
++  // If the optional enhanced file is missing, show the original instead of a blank background.
++  const heroImage = failedImages.has(enhancedHero) ? selectedHeroImage : enhancedHero;
+ 
+   const isPortraitHero = resolvedMode === 'occasion' && Boolean(stay?.occasion?.imageUrl);
++  const hotelStory = property.guestGuide.find((item) => item.title.trim().toLocaleLowerCase('ru') === 'об отеле');
+   const accent = property.accentColor || '#9f1239';
+ 
+   return (
+     <div
+       data-font-theme={property.fontTheme || 'heritage'}
++      data-info-open={hotelInfoOpen ? 'true' : 'false'}
+       className="usadba-tv relative h-screen w-screen overflow-hidden select-none text-stone-50"
+       style={{
+         background: '#172019',
+@@ -481,7 +423,7 @@ export function TvDisplay() {
+         transform: `translate3d(${pixelShift.x}px, ${pixelShift.y}px, 0)`,
+       }}
+     >
+-      <div data-testid="tv-hero" className="absolute inset-0 overflow-hidden">
++      <div data-testid="tv-hero" className="tv-home-scene absolute inset-0 overflow-hidden">
+         {heroImage && !failedImages.has(heroImage) ? (
+           <img
+             key={heroImage}
+@@ -509,14 +451,14 @@ export function TvDisplay() {
+         </div>
+       )}
+ 
+-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-[1] text-[#d5b77e]/55">
++      <div aria-hidden="true" className="tv-home-scene pointer-events-none absolute inset-0 z-[1] text-[#d5b77e]/55">
+         <CornerOrnament className="absolute left-[1.2vw] top-[1.5vh] h-[8vh] w-[8vh]" />
+         <CornerOrnament className="absolute right-[1.2vw] top-[1.5vh] h-[8vh] w-[8vh] -scale-x-100" />
+         <CornerOrnament className="absolute bottom-[1.5vh] left-[1.2vw] h-[8vh] w-[8vh] -scale-y-100" />
+         <CornerOrnament className="absolute bottom-[1.5vh] right-[1.2vw] h-[8vh] w-[8vh] rotate-180" />
+       </div>
+ 
+-      {resolvedMode !== 'checkout' && (
++      {resolvedMode !== 'checkout' && (!hotelInfoOpen || sideIndex !== null) && (
+         <nav aria-label="Основные разделы" className="absolute left-[0.6vw] top-1/2 z-20 flex -translate-y-1/2 flex-col gap-2">
+           {SIDE_NAV.map((item, index) => {
+             const Icon = item.icon;
+@@ -536,7 +478,7 @@ export function TvDisplay() {
+       )}
+       {sideMessage && <div role="status" className="absolute left-[6vw] top-1/2 z-30 max-w-lg -translate-y-1/2 rounded-md border border-[#d5b77e]/50 bg-[#172019]/95 px-6 py-4 text-lg text-[#f4ecdf] shadow-xl">{sideMessage}</div>}
+ 
+-      <main className={`tv-home-main relative z-10 flex h-full flex-col justify-between pl-[8vw] pr-[5.2vw] py-[4.2vh] transition-opacity duration-300 ${guideOpen ? 'opacity-70' : 'opacity-100'}`}>
++      <main className={`tv-home-scene tv-home-main relative z-10 flex h-full flex-col justify-between pl-[8vw] pr-[5.2vw] py-[4.2vh] transition-opacity duration-300 ${guideOpen ? 'opacity-70' : 'opacity-100'}`}>
+         <header className="flex items-start justify-between">
+           <div className="flex items-center gap-5">
+             <div className="tv-home-logo grid h-[88px] w-[112px] shrink-0 place-items-center">
+@@ -595,14 +537,7 @@ export function TvDisplay() {
+                     <span><span className="text-[#d5b77e]">Выезд</span> · {formatShortDate(stay.checkOut)}, {stay.checkoutTime || property.defaultCheckoutTime}</span>
+                   </div>
+                 )}
+-                {property.showAmenities !== false && <div className="tv-home-amenities mt-8 flex flex-wrap gap-x-7 gap-y-3">
+-                  {property.amenities.slice(0, 5).map((item) => (
+-                    <div key={item.id} className="max-w-40">
+-                      <span className="block text-sm font-medium text-[#f4ecdf]">{item.title}</span>
+-                      <span className="mt-1 block text-xs text-stone-200/70">{item.subtitle}</span>
+-                    </div>
+-                  ))}
+-                </div>}
++
+               </div>
+             )}
+           </div>
+@@ -612,45 +547,31 @@ export function TvDisplay() {
+           </aside>}
+         </section>
+ 
+-        <div className="tv-home-bottom">
+-          <Flourish className="mx-auto mb-2 h-4 w-32 text-[#d5b77e]/80" />
+-          {resolvedMode !== 'checkout' && (
+-            <nav aria-label="Навигация по отелю" data-testid="tv-home-nav" className="grid grid-cols-5 gap-2">
+-              {HOME_NAV.map((item, index) => {
+-                const Icon = item.icon;
+-                const focused = sideIndex === null && index === homeNavIndex;
+-                return (
+-                  <button
+-                    key={item.tab}
+-                    type="button"
+-                    data-testid={`home-nav-${item.tab}`}
+-                    aria-pressed={focused}
+-                    onMouseEnter={() => { setSideIndex(null); setHomeNavIndex(index); }}
+-                    onFocus={() => { setSideIndex(null); setHomeNavIndex(index); }}
+-                    onClick={() => openGuideAt(item.tab)}
+-                    className={`group flex min-h-[116px] flex-col items-center justify-center gap-2 rounded-md border px-2 py-2 text-center transition ${focused ? 'border-[#d5b77e] bg-[#d5b77e]/15 text-[#f1d8a6]' : 'border-[#d5b77e]/20 bg-[#172019]/55 text-stone-100/80 hover:border-[#d5b77e]/50 hover:bg-[#d5b77e]/10'}`}
+-                  >
+-                    <Icon className={`h-7 w-7 ${focused ? 'text-[#e5c68b]' : 'text-stone-100/75'}`} strokeWidth={1.5} />
+-                    <span className="text-base font-medium tracking-wide">{item.label}</span>
+-                  </button>
+-                );
+-              })}
+-            </nav>
+-          )}
+-          <footer className="mt-2 flex items-center justify-between gap-5 pt-2 text-xs text-stone-100/75">
+-            <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
+-              {property.showHouseRules !== false && property.houseRules.map((rule) => <span key={rule.id} className="flex items-center gap-1.5"><RuleIcon icon={rule.icon} /><span>{rule.label}</span></span>)}
+-              {property.showHouseRules !== false && <span className="text-[#e2d3b9]">Тихие часы · {property.quietHours}</span>}
+-            </div>
+-            <div className="flex shrink-0 items-center gap-3 text-right">
+-              {property.showContact !== false && property.whatsappContact && <span className="text-[#f4ecdf]">Ресепшен · {property.whatsappContact}</span>}
+-              <span title={isOnline ? 'На связи' : 'Экран работает офлайн'} className={`h-2 w-2 rounded-full ${isOnline ? 'bg-emerald-300' : 'bg-amber-300'}`} />
+-              <span className="text-[#e2d3b9]">OK — открыть · ← → — выбор</span>
+-            </div>
+-          </footer>
+-        </div>
++        {resolvedMode !== 'checkout' && (
++          <button type="button" aria-label="Узнать об отеле" data-testid="tv-about-arrow"
++            onClick={() => { setSideIndex(null); setHotelInfoOpen(true); }}
++            className="tv-about-arrow mx-auto grid h-10 w-14 place-items-center text-[#e9d2a3] outline-none">
++            <ChevronDown className="h-9 w-9" strokeWidth={1.5} />
++          </button>
++        )}
+       </main>
+ 
++      <section data-testid="tv-hotel-story" aria-hidden={!hotelInfoOpen}
++        className={`tv-hotel-story absolute inset-0 z-10 overflow-auto bg-[#102016] text-[#f4ecdf] ${hotelInfoOpen ? 'is-open' : ''}`}>
++        <div className="absolute inset-0 overflow-hidden" aria-hidden="true">
++          {heroImage && <img src={heroImage} alt="" className="h-full w-full object-cover opacity-20" />}
++          <div className="absolute inset-0 bg-[#102016]/75" />
++        </div>
++        <div className="relative flex min-h-full flex-col items-center justify-center px-[12vw] py-[8vh] text-center">
++          <p className="text-sm font-semibold uppercase tracking-[.25em] text-[#d5b77e]">{property.name} · {property.locationLabel}</p>
++          <Flourish className="mx-auto my-5 h-5 w-32 text-[#d5b77e]" />
++          <h2 className="font-serif text-4xl font-normal text-[#fff9ed] lg:text-6xl">Об отеле</h2>
++          {hotelStory?.highlight && <p className="mt-4 text-lg text-[#e6c996]">{hotelStory.highlight}</p>}
++          <p className="mt-6 max-w-4xl whitespace-pre-line font-serif text-xl leading-relaxed text-[#f4ecdf]/90 lg:text-2xl">{hotelStory?.description || property.defaultWelcomeNote}</p>
++          <p className="mt-8 text-sm tracking-wide text-[#e5d6ba]/75">▲ или Back — на главный экран</p>
++        </div>
++      </section>
++
+       <GuestGuideModal open={guideOpen} onClose={closeGuide} property={property} effectiveWifi={effectiveWifi} roomId={room.id} conciergePath={conciergePath} initialTab={guideInitialTab} inactivityTimeoutMs={(property.guideInactivitySeconds || 120) * 1000} />
+     </div>
+   );
+diff --git a/src/index.css b/src/index.css
+index c35bcc5..f000d1a 100644
+--- a/src/index.css
++++ b/src/index.css
+@@ -131,3 +131,15 @@
+ @media (prefers-reduced-motion: reduce) {
+   .tv-showcase-page { animation-duration: 1ms; }
+ }
++
++/* Home and hotel story slide together; no blur/filter cost on the TV WebView. */
++.tv-home-scene { transition: transform 420ms cubic-bezier(.22, 1, .36, 1), opacity 420ms ease; }
++.usadba-tv[data-info-open='true'] .tv-home-scene { transform: translateY(-100%); opacity: .7; pointer-events: none; }
++.tv-hotel-story { transform: translateY(100%); visibility: hidden; transition: transform 420ms cubic-bezier(.22, 1, .36, 1), visibility 0s linear 420ms; }
++.tv-hotel-story.is-open { transform: translateY(0); visibility: visible; transition: transform 420ms cubic-bezier(.22, 1, .36, 1), visibility 0s; }
++@keyframes tvArrowHint { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(5px); } }
++.tv-about-arrow svg { animation: tvArrowHint 2.4s ease-in-out infinite; }
++@media (prefers-reduced-motion: reduce) {
++  .tv-home-scene, .tv-hotel-story { transition-duration: 1ms !important; }
++  .tv-about-arrow svg { animation: none; }
++}
+diff --git a/src/lib/tvApps.ts b/src/lib/tvApps.ts
+index 6aff3cc..83d7e05 100644
+--- a/src/lib/tvApps.ts
++++ b/src/lib/tvApps.ts
+@@ -21,6 +21,12 @@ export const GUEST_ENTERTAINMENT_PACKAGES = new Set([
+   'com.google.android.youtube.tv',
+   'com.netflix.ninja',
+   'com.amazon.amazonvideo.livingroom',
++  'ru.kinopoisk.tv',
++  'ru.ivi.client',
++  'ru.rt.video.app.tv',
++  'ru.rutube.app',
++  'com.vk.tv',
++  'ru.more.play',
+ ]);
+ 
+ export function guestEntertainmentApps(apps: LaunchableApp[]): LaunchableApp[] {
+diff --git a/src/lib/tvHomeNavigation.ts b/src/lib/tvHomeNavigation.ts
+new file mode 100644
+index 0000000..63a2a4d
+--- /dev/null
++++ b/src/lib/tvHomeNavigation.ts
+@@ -0,0 +1,9 @@
++import type { TvKey } from './tvKeys';
++
++/** Home-screen keys when the sidebar is not selected. */
++export function homeScreenAction(key: TvKey | null, storyOpen: boolean): 'story' | 'home' | 'sidebar' | null {
++  if (storyOpen && (key === 'up' || key === 'back')) return 'home';
++  if (key === 'left') return 'sidebar';
++  if (!storyOpen && (key === 'down' || key === 'ok')) return 'story';
++  return null;
++}
+diff --git a/tests/tv_apps.test.ts b/tests/tv_apps.test.ts
+index 3e16f0e..eda157c 100644
+--- a/tests/tv_apps.test.ts
++++ b/tests/tv_apps.test.ts
+@@ -29,3 +29,9 @@ test('guest showcase excludes settings and unapproved system applications', () =
+     { name: 'YouTube', packageName: 'com.example.fake' },
+   ]), [{ name: 'YouTube', packageName: 'com.google.android.youtube.tv' }]);
+ });
++
++test('confirmed entertainment packages are available without enabling settings', () => {
++  const packages = ['ru.kinopoisk.tv', 'ru.ivi.client', 'ru.rt.video.app.tv', 'ru.rutube.app', 'com.vk.tv', 'ru.more.play', 'com.tcl.settings'];
++  const list = guestEntertainmentApps(packages.map(packageName => ({ name: packageName, packageName })));
++  assert.deepEqual(list.map(app => app.packageName), packages.slice(0, -1));
++});
+diff --git a/tests/tv_home_navigation.test.ts b/tests/tv_home_navigation.test.ts
+new file mode 100644
+index 0000000..31af2e6
+--- /dev/null
++++ b/tests/tv_home_navigation.test.ts
+@@ -0,0 +1,11 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { homeScreenAction } from '../src/lib/tvHomeNavigation';
++test('home story opens and returns with the remote without wrapping navigation', () => {
++  assert.equal(homeScreenAction('down', false), 'story');
++  assert.equal(homeScreenAction('ok', false), 'story');
++  assert.equal(homeScreenAction('up', true), 'home');
++  assert.equal(homeScreenAction('back', true), 'home');
++  assert.equal(homeScreenAction('left', true), 'sidebar');
++  assert.equal(homeScreenAction('right', false), null);
++});

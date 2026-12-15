@@ -21,6 +21,12 @@ export const GUEST_ENTERTAINMENT_PACKAGES = new Set([
   'com.google.android.youtube.tv',
   'com.netflix.ninja',
   'com.amazon.amazonvideo.livingroom',
+  'ru.kinopoisk.tv',
+  'ru.ivi.client',
+  'ru.rt.video.app.tv',
+  'ru.rutube.app',
+  'com.vk.tv',
+  'ru.more.play',
 ]);
 
 export function guestEntertainmentApps(apps: LaunchableApp[]): LaunchableApp[] {

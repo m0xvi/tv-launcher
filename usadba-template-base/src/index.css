@@ -131,3 +131,15 @@
 @media (prefers-reduced-motion: reduce) {
   .tv-showcase-page { animation-duration: 1ms; }
 }
+
+/* Home and hotel story slide together; no blur/filter cost on the TV WebView. */
+.tv-home-scene { transition: transform 420ms cubic-bezier(.22, 1, .36, 1), opacity 420ms ease; }
+.usadba-tv[data-info-open='true'] .tv-home-scene { transform: translateY(-100%); opacity: .7; pointer-events: none; }
+.tv-hotel-story { transform: translateY(100%); visibility: hidden; transition: transform 420ms cubic-bezier(.22, 1, .36, 1), visibility 0s linear 420ms; }
+.tv-hotel-story.is-open { transform: translateY(0); visibility: visible; transition: transform 420ms cubic-bezier(.22, 1, .36, 1), visibility 0s; }
+@keyframes tvArrowHint { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(5px); } }
+.tv-about-arrow svg { animation: tvArrowHint 2.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .tv-home-scene, .tv-hotel-story { transition-duration: 1ms !important; }
+  .tv-about-arrow svg { animation: none; }
+}

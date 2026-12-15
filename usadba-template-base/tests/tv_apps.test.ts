@@ -29,3 +29,9 @@ test('guest showcase excludes settings and unapproved system applications', () =
     { name: 'YouTube', packageName: 'com.example.fake' },
   ]), [{ name: 'YouTube', packageName: 'com.google.android.youtube.tv' }]);
 });
+
+test('confirmed entertainment packages are available without enabling settings', () => {
+  const packages = ['ru.kinopoisk.tv', 'ru.ivi.client', 'ru.rt.video.app.tv', 'ru.rutube.app', 'com.vk.tv', 'ru.more.play', 'com.tcl.settings'];
+  const list = guestEntertainmentApps(packages.map(packageName => ({ name: packageName, packageName })));
+  assert.deepEqual(list.map(app => app.packageName), packages.slice(0, -1));
+});
