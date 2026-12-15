@@ -62,6 +62,13 @@ class KioskPolicyTest {
     }
 
     @Test
+    fun onlyTheSeparatePilotPackageIdentifiesAsPilot() {
+        assertTrue(KioskPolicy.isPilotApplication("com.smarthoteltv.kiosk.pilot"))
+        assertFalse(KioskPolicy.isPilotApplication("com.smarthoteltv.kiosk"))
+        assertFalse(KioskPolicy.isPilotApplication("com.example.pilot"))
+    }
+
+    @Test
     fun heldRemoteKeyDoesNotGenerateAdditionalMoves() {
         assertTrue(KioskPolicy.shouldForwardKeyDown(0))
         assertFalse(KioskPolicy.shouldForwardKeyDown(1))

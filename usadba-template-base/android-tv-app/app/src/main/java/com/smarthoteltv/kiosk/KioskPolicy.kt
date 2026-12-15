@@ -64,6 +64,9 @@ object KioskPolicy {
 
     fun shouldForwardKeyDown(repeatCount: Int): Boolean = repeatCount == 0
 
+    /** Feature switch: production and other application IDs must never identify as pilot. */
+    fun isPilotApplication(applicationId: String): Boolean = applicationId == "com.smarthoteltv.kiosk.pilot"
+
     /** The browser key the web TV app listens for, for a remote-control key code. */
     fun jsKeyFor(keyCode: Int): String? = when (keyCode) {
         KEYCODE_DPAD_DOWN -> "ArrowDown"
