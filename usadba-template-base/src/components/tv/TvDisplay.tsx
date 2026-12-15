@@ -1,4 +1,4 @@
-import { tvBackground } from '../../lib/tvBackground';
+import { tvBackground, tvLogo } from '../../lib/tvBackground';
 import { parseLaunchableApps } from '../../lib/tvApps';
 import { findPilotSystemApp } from '../../lib/tvSystemApps';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -434,6 +434,8 @@ export function TvDisplay() {
 
   const isPortraitHero = resolvedMode === 'occasion' && Boolean(stay?.occasion?.imageUrl);
   const hotelStory = property.guestGuide.find((item) => item.title.trim().toLocaleLowerCase('ru') === 'об отеле');
+  const preferredLogo = property.logoUrl ? tvLogo(property.logoUrl) : '';
+  const logoUrl = failedImages.has(preferredLogo) ? property.logoUrl : preferredLogo;
   const accent = property.accentColor || '#9f1239';
 
   return (
@@ -506,8 +508,8 @@ export function TvDisplay() {
         <header className="flex items-start justify-between">
           <div className="flex items-center gap-5">
             <div className="tv-home-logo grid h-[88px] w-[112px] shrink-0 place-items-center">
-              {property.logoUrl && !failedImages.has(property.logoUrl) ? (
-                <img data-testid="tv-property-logo" src={property.logoUrl} alt={property.name} onError={() => markImageFailed(property.logoUrl!)} className="block h-full w-full object-contain" />
+              {logoUrl && !failedImages.has(logoUrl) ? (
+                <img data-testid="tv-property-logo" src={logoUrl} alt={property.name} onError={() => markImageFailed(logoUrl)} className="block h-full w-full object-contain" />
               ) : <span className="font-serif text-2xl text-[#f4ecdf]">{property.logoText}</span>}
             </div>
             <div>

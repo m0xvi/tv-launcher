@@ -1,0 +1,61 @@
+diff --git a/src/components/tv/TvDisplay.tsx b/src/components/tv/TvDisplay.tsx
+index 24c7541..1562b62 100644
+--- a/src/components/tv/TvDisplay.tsx
++++ b/src/components/tv/TvDisplay.tsx
+@@ -1,4 +1,4 @@
+-import { tvBackground } from '../../lib/tvBackground';
++import { tvBackground, tvLogo } from '../../lib/tvBackground';
+ import { parseLaunchableApps } from '../../lib/tvApps';
+ import { findPilotSystemApp } from '../../lib/tvSystemApps';
+ import { useCallback, useEffect, useMemo, useState } from 'react';
+@@ -434,6 +434,8 @@ export function TvDisplay() {
+ 
+   const isPortraitHero = resolvedMode === 'occasion' && Boolean(stay?.occasion?.imageUrl);
+   const hotelStory = property.guestGuide.find((item) => item.title.trim().toLocaleLowerCase('ru') === 'об отеле');
++  const preferredLogo = property.logoUrl ? tvLogo(property.logoUrl) : '';
++  const logoUrl = failedImages.has(preferredLogo) ? property.logoUrl : preferredLogo;
+   const accent = property.accentColor || '#9f1239';
+ 
+   return (
+@@ -506,8 +508,8 @@ export function TvDisplay() {
+         <header className="flex items-start justify-between">
+           <div className="flex items-center gap-5">
+             <div className="tv-home-logo grid h-[88px] w-[112px] shrink-0 place-items-center">
+-              {property.logoUrl && !failedImages.has(property.logoUrl) ? (
+-                <img data-testid="tv-property-logo" src={property.logoUrl} alt={property.name} onError={() => markImageFailed(property.logoUrl!)} className="block h-full w-full object-contain" />
++              {logoUrl && !failedImages.has(logoUrl) ? (
++                <img data-testid="tv-property-logo" src={logoUrl} alt={property.name} onError={() => markImageFailed(logoUrl)} className="block h-full w-full object-contain" />
+               ) : <span className="font-serif text-2xl text-[#f4ecdf]">{property.logoText}</span>}
+             </div>
+             <div>
+diff --git a/src/lib/tvBackground.ts b/src/lib/tvBackground.ts
+index d898f9f..1d5e17f 100644
+--- a/src/lib/tvBackground.ts
++++ b/src/lib/tvBackground.ts
+@@ -2,3 +2,8 @@
+ export function tvBackground(url: string): string {
+   return url === '/backgrounds/usadba-manor.jpg' ? '/backgrounds/usadba-manor-2x.jpg' : url;
+ }
++
++/** Prefer the enhanced built-in logo without altering any custom hotel logo. */
++export function tvLogo(url: string): string {
++  return url === '/logos/usadba-logo.jpg' ? '/logos/usadba-logo-clear.png' : url;
++}
+diff --git a/tests/tv_background.test.ts b/tests/tv_background.test.ts
+index e1055b4..702cd79 100644
+--- a/tests/tv_background.test.ts
++++ b/tests/tv_background.test.ts
+@@ -1,7 +1,12 @@
+ import { test } from 'node:test';
+ import assert from 'node:assert/strict';
+-import { tvBackground } from '../src/lib/tvBackground';
++import { tvBackground, tvLogo } from '../src/lib/tvBackground';
+ test('built-in background is updated without changing custom property images', () => {
+   assert.equal(tvBackground('/backgrounds/usadba-manor.jpg'), '/backgrounds/usadba-manor-2x.jpg');
+   assert.equal(tvBackground('/uploads/hotel.jpg'), '/uploads/hotel.jpg');
+ });
++
++test('only the built-in logo uses the sharpened asset', () => {
++  assert.equal(tvLogo('/logos/usadba-logo.jpg'), '/logos/usadba-logo-clear.png');
++  assert.equal(tvLogo('/uploads/logo.png'), '/uploads/logo.png');
++});
