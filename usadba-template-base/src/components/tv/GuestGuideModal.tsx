@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { tvKey } from '../../lib/tvKeys';
+import { parseLaunchableApps, type LaunchableApp } from '../../lib/tvApps';
 import {
   BedDouble,
-  Cast,
   Compass,
   Smartphone,
   Sparkles,
@@ -21,6 +21,7 @@ declare global {
   interface Window {
     AndroidBridge?: {
       launchApp?: (packageName: string) => void;
+      getLaunchableApps?: () => string;
       clearPairedRoom?: () => void;
     };
   }
@@ -53,7 +54,7 @@ const TABS = [
   { id: 'services', label: 'Услуги', icon: Compass },
   { id: 'local', label: 'Места', icon: MapPin },
   { id: 'wifi', label: 'Wi-Fi', icon: Wifi },
-  { id: 'apps', label: 'Приложения и трансляция', icon: Tv },
+  { id: 'apps', label: 'Приложения', icon: Tv },
 ] as const;
 
 type TabId = (typeof TABS)[number]['id'];
@@ -62,32 +63,6 @@ type TabId = (typeof TABS)[number]['id'];
 const GUIDE_COLUMNS = 2;
 const APP_COLUMNS = 2;
 
-const STREAMING_APPS = [
-  {
-    name: 'Netflix',
-    icon: '/icons/netflix.svg',
-    subtitle: 'Фильмы и сериалы',
-    androidPackage: 'com.netflix.ninja',
-  },
-  {
-    name: 'YouTube',
-    icon: '/icons/youtube.svg',
-    subtitle: 'Музыка, новости и видео',
-    androidPackage: 'com.google.android.youtube.tv',
-  },
-  {
-    name: 'Prime Video',
-    icon: '',
-    subtitle: 'Фильмы и премьеры',
-    androidPackage: 'com.amazon.amazonvideo.livingroom',
-  },
-  {
-    name: 'Трансляция',
-    icon: '',
-    subtitle: 'Трансляция с телефона',
-    androidPackage: '',
-  },
-];
 
 export function GuestGuideModal({
   open,
@@ -104,6 +79,8 @@ export function GuestGuideModal({
   const [focusZone, setFocusZone] = useState<'tabs' | 'items'>('tabs');
   const [focusedItemIdx, setFocusedItemIdx] = useState(0);
   const [launchFeedback, setLaunchFeedback] = useState<string | null>(null);
+  const [apps, setApps] = useState<LaunchableApp[]>([]);
+  const [appsStatus, setAppsStatus] = useState<'loading' | 'ready' | 'unavailable'>('loading');
   /** Index (in the current tab) of the guide card opened with OK/Enter, or null. */
   const [detailIdx, setDetailIdx] = useState<number | null>(null);
   const inactivityRef = useRef<number | null>(null);
@@ -146,7 +123,7 @@ export function GuestGuideModal({
           (g) => g.category === activeTab || (activeTab === 'services' && g.category === 'local')
         );
 
-  const itemCount = activeTab === 'apps' ? STREAMING_APPS.length : filteredItems.length;
+  const itemCount = activeTab === 'apps' ? apps.length : filteredItems.length;
 
   const conciergeUrl = conciergePath ? `${window.location.origin}${conciergePath}` : '';
 
@@ -159,25 +136,34 @@ export function GuestGuideModal({
     feedbackTimerRef.current = window.setTimeout(() => setLaunchFeedback(null), ms);
   }
 
-  /**
-   * AUD-037: apps launch only through the native Android TV bridge. The kiosk never
-   * opens a browser tab/window (that would leave the kiosk on a Mini PC); without the
-   * bridge the guest is told how to cast instead.
-   */
-  function activateStreamingApp(app: (typeof STREAMING_APPS)[number]) {
-    if (app.androidPackage && window.AndroidBridge?.launchApp) {
-      window.AndroidBridge.launchApp(app.androidPackage);
-      showFeedback(`Запуск ${app.name}...`, 2500);
+  // Query only when the section opens; an older APK cannot provide this capability.
+  useEffect(() => {
+    if (!open || activeTab !== 'apps') return;
+    setAppsStatus('loading');
+    const timer = window.setTimeout(() => {
+      try {
+        if (!window.AndroidBridge?.getLaunchableApps) {
+          setApps([]);
+          setAppsStatus('unavailable');
+          return;
+        }
+        setApps(parseLaunchableApps(window.AndroidBridge.getLaunchableApps()));
+        setAppsStatus('ready');
+      } catch {
+        setApps([]);
+        setAppsStatus('unavailable');
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [open, activeTab]);
+
+  function activateApp(app: LaunchableApp) {
+    if (!window.AndroidBridge?.launchApp) {
+      showFeedback('Запуск приложений доступен только на телевизоре с обновлённым приложением.', 4000);
       return;
     }
-    if (app.androidPackage) {
-      showFeedback(
-        `${app.name} недоступен на этом экране. Подключите телефон к Wi-Fi и используйте Cast или AirPlay.`,
-        5000
-      );
-    } else {
-      showFeedback('Подключите телефон к Wi-Fi и используйте Cast или AirPlay.', 3500);
-    }
+    window.AndroidBridge.launchApp(app.packageName);
+    showFeedback(`Запуск ${app.name}...`, 2500);
   }
 
   useEffect(
@@ -297,7 +283,7 @@ export function GuestGuideModal({
         } else if (k === 'ok') {
           e.preventDefault();
           if (activeTab === 'apps') {
-            if (STREAMING_APPS[focusedItemIdx]) activateStreamingApp(STREAMING_APPS[focusedItemIdx]);
+            if (apps[focusedItemIdx]) activateApp(apps[focusedItemIdx]);
           } else if (filteredItems[focusedItemIdx]) {
             setDetailIdx(focusedItemIdx);
           }
@@ -307,7 +293,7 @@ export function GuestGuideModal({
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose, focusZone, itemCount, activeTab, focusedItemIdx, detailIdx, columns, filteredItems]);
+  }, [open, onClose, focusZone, itemCount, activeTab, focusedItemIdx, detailIdx, columns, filteredItems, apps]);
 
   if (!present && !open) return null;
 
@@ -361,7 +347,7 @@ export function GuestGuideModal({
                   setFocusZone('tabs');
                   setFocusedItemIdx(0);
                 }}
-                className={`flex shrink-0 items-center gap-2 min-h-[52px] rounded-md px-5 py-3 text-base font-semibold transition outline-none ${
+                className={`flex shrink-0 items-center gap-2 min-h-[52px] rounded-md px-5 py-3 text-base font-semibold outline-none ${
                   isSelected
                     ? 'bg-[#dfc897] text-[#172019] shadow-lg'
                     : 'border border-[#d5b77e]/25 bg-[#26382b] text-[#f4ecdf]/90 hover:bg-[#354b38]'
@@ -429,46 +415,27 @@ export function GuestGuideModal({
               <WifiQrCard {...effectiveWifi} />
             </div>
           ) : activeTab === 'apps' ? (
-            <div className="grid grid-cols-2 gap-4">
-              {STREAMING_APPS.map((app, idx) => {
-                const isFocused = focusZone === 'items' && focusedItemIdx === idx;
-                return (
-                  <button
-                    type="button"
-                    key={app.name}
-                    ref={(el) => {
-                      itemRefs.current[idx] = el;
-                    }}
-                    data-testid={`guide-app-${idx}`}
-                    data-focused={isFocused ? 'true' : undefined}
-                    onClick={() => {
-                      setFocusZone('items');
-                      setFocusedItemIdx(idx);
-                      activateStreamingApp(app);
-                    }}
-                    className={`group flex flex-col justify-between rounded-md border bg-[#243528] text-left min-h-[180px] p-6 transition outline-none ${
-                      isFocused
-                        ? 'scale-[1.03] border-amber-300 ring-2 ring-[#ead6a9] ring-offset-2 ring-offset-[#121d16]'
-                        : 'border-white/15 hover:scale-[1.02] hover:border-white/40'
-                    }`}
-                  >
-                    <div className="flex w-full items-center justify-between">
-                      {app.icon ? (
-                        <img src={app.icon} alt="" className="h-10 w-10 object-contain invert" />
-                      ) : app.name === 'Трансляция' ? (
-                        <Cast className="h-10 w-10 text-[#e9d2a3]" />
-                      ) : (
-                        <span aria-hidden="true" className="font-serif text-2xl italic text-[#f4ecdf]">prime video</span>
-                      )}
-                      {isFocused && <span className="text-xs font-medium text-[#e9d2a3]">Нажмите OK</span>}
-                    </div>
-                    <div className="mt-6">
-                      <h3 className="text-lg font-bold text-white">{app.name}</h3>
-                      <p className="mt-0.5 text-base text-white/75">{app.subtitle}</p>
-                    </div>
-                  </button>
-                );
-              })}
+            <div>
+              {appsStatus === 'loading' && <p className="text-lg text-[#f4ecdf]">Загрузка приложений…</p>}
+              {appsStatus === 'unavailable' && <p className="text-lg text-[#f4ecdf]">Список доступен на ТВ с обновлённым пилотным приложением.</p>}
+              {appsStatus === 'ready' && apps.length === 0 && <p className="text-lg text-[#f4ecdf]">Запускаемые приложения не найдены.</p>}
+              <div className="grid grid-cols-2 gap-3">
+                {apps.map((app, idx) => {
+                  const isFocused = focusZone === 'items' && focusedItemIdx === idx;
+                  return (
+                    <button type="button" key={app.packageName}
+                      ref={(el) => { itemRefs.current[idx] = el; }}
+                      data-testid={`guide-app-${idx}`} data-focused={isFocused ? 'true' : undefined}
+                      onClick={() => { setFocusZone('items'); setFocusedItemIdx(idx); activateApp(app); }}
+                      className={`flex min-h-[88px] items-center gap-4 rounded-md border bg-[#243528] p-4 text-left outline-none ${
+                        isFocused ? 'border-[#ead6a9] ring-2 ring-[#ead6a9]' : 'border-white/15'
+                      }`}>
+                      <Tv className="h-7 w-7 shrink-0 text-[#e9d2a3]" />
+                      <span className="min-w-0 break-words text-lg font-semibold text-white">{app.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
@@ -488,7 +455,7 @@ export function GuestGuideModal({
                         setFocusedItemIdx(idx);
                         setDetailIdx(idx);
                       }}
-                      className={`relative flex min-h-[160px] flex-col justify-between overflow-hidden rounded-md border p-6 transition ${
+                      className={`relative flex min-h-[160px] flex-col justify-between overflow-hidden rounded-md border p-6 ${
                         isFocused
                           ? 'border-[#e0c997] bg-[#354a36] ring-2 ring-[#ead6a9] ring-offset-2 ring-offset-[#121d16]'
                           : 'border-[#d5b77e]/25 bg-gradient-to-br from-[#263a29] to-[#192a1d]'

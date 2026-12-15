@@ -1,0 +1,15 @@
+export type LaunchableApp = { name: string; packageName: string };
+
+/** Accept only app names and Android package identifiers from the native bridge. */
+export function parseLaunchableApps(json: string): LaunchableApp[] {
+  const value: unknown = JSON.parse(json);
+  if (!Array.isArray(value)) throw new Error('Invalid application list');
+  const seen = new Set<string>();
+  return value.filter((item): item is LaunchableApp => {
+    if (!item || typeof item.name !== 'string' || typeof item.packageName !== 'string') return false;
+    if (!item.name.trim() || item.name.length > 255 || item.packageName.length > 255 ||
+        !/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(item.packageName) || seen.has(item.packageName)) return false;
+    seen.add(item.packageName);
+    return true;
+  });
+}

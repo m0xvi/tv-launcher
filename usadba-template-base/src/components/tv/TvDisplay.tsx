@@ -140,6 +140,39 @@ export function TvDisplay() {
   const [homeNavIndex, setHomeNavIndex] = useState(0);
   const [sideIndex, setSideIndex] = useState<number | null>(null);
   const [sideMessage, setSideMessage] = useState<string | null>(null);
+  // Reload a newly deployed build only while the guest is idle on the home screen.
+  // The entry script has a content hash; failures (including offline mode) are harmless.
+  useEffect(() => {
+    if (guideOpen || previewToken) return;
+    const loaded = document.querySelector<HTMLScriptElement>('script[type="module"][src]')?.getAttribute('src');
+    if (!loaded || !loaded.includes('/assets/')) return;
+    let lastInput = Date.now();
+    let disposed = false;
+    const markInput = () => { lastInput = Date.now(); };
+    const check = async () => {
+      if (Date.now() - lastInput < 60_000) return;
+      try {
+        const response = await fetch('/', { cache: 'no-store' });
+        if (!response.ok) return;
+        const html = await response.text();
+        const next = new DOMParser().parseFromString(html, 'text/html')
+          .querySelector<HTMLScriptElement>('script[type="module"][src]')?.getAttribute('src');
+        if (!disposed && Date.now() - lastInput >= 60_000 && next && next.includes('/assets/') && next !== loaded) {
+          window.location.reload();
+        }
+      } catch { /* Offline: keep the current screen. */ }
+    };
+    window.addEventListener('keydown', markInput);
+    window.addEventListener('pointerdown', markInput);
+    const timer = window.setInterval(check, 60_000);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+      window.removeEventListener('keydown', markInput);
+      window.removeEventListener('pointerdown', markInput);
+    };
+  }, [guideOpen, previewToken]);
+
   const openGuideAt = useCallback((tab: GuideTab) => {
     setGuideInitialTab(tab);
     setGuideOpen(true);

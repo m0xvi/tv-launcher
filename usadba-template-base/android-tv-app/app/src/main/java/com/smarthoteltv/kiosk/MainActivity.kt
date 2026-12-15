@@ -2,6 +2,9 @@ package com.smarthoteltv.kiosk
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.Intent
+import org.json.JSONArray
+import org.json.JSONObject
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -115,12 +118,34 @@ class MainActivity : Activity() {
      * or clear the pairing (AUD-041).
      */
     inner class AndroidBridge {
+        // Names of launchable activities visible to Android; never enumerates hidden packages.
+        @JavascriptInterface
+        fun getLaunchableApps(): String {
+            if (!isTrusted(currentUrl)) return "[]"
+            val apps = linkedMapOf<String, String>()
+            for (category in listOf(Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER)) {
+                val intent = Intent(Intent.ACTION_MAIN).addCategory(category)
+                for (item in packageManager.queryIntentActivities(intent, 0)) {
+                    val pkg = item.activityInfo?.packageName ?: continue
+                    if (pkg == packageName || !KioskPolicy.isValidPackageName(pkg)) continue
+                    val label = item.loadLabel(packageManager)?.toString()?.trim().orEmpty()
+                    if (label.isNotEmpty()) apps.putIfAbsent(pkg, label)
+                }
+            }
+            val result = JSONArray()
+            apps.entries.sortedBy { it.value.lowercase() }.forEach { (pkg, label) ->
+                result.put(JSONObject().put("packageName", pkg).put("name", label))
+            }
+            return result.toString()
+        }
+
         @JavascriptInterface
         fun launchApp(packageName: String) {
             if (!isTrusted(currentUrl)) return
             if (!KioskPolicy.isValidPackageName(packageName)) return
             mainHandler.post {
-                val intent = packageManager.getLaunchIntentForPackage(packageName)
+                val intent = packageManager.getLeanbackLaunchIntentForPackage(packageName)
+                    ?: packageManager.getLaunchIntentForPackage(packageName)
                 if (intent != null) {
                     startActivity(intent)
                 }
