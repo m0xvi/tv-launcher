@@ -116,3 +116,18 @@
   .tv-wifi-card > p:last-child { margin-top: 6px; }
   .tv-wifi-card svg[role="img"] { width: 92px; height: 92px; }
 }
+
+/* One complete showcase page at a time; transitions avoid blur on low-power TVs. */
+@keyframes tvShowcaseIn { from { opacity: .75; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
+.tv-showcase-page { animation: tvShowcaseIn 150ms ease-out both; }
+.tv-guide-tabs button { padding-left: 2px; padding-right: 2px; }
+@media (max-height: 600px) {
+  .tv-guide-tabs button { padding-left: 2px; padding-right: 2px; }
+  .tv-guide-wifi .tv-wifi-card { padding: 8px 12px; }
+  .tv-guide-wifi .tv-wifi-card > div:nth-child(3) { margin-top: 4px; gap: 12px; }
+  .tv-guide-wifi .tv-wifi-card > p:last-child { margin-top: 4px; }
+  .tv-guide-wifi .tv-wifi-card svg[role="img"] { width: 76px; height: 76px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tv-showcase-page { animation-duration: 1ms; }
+}

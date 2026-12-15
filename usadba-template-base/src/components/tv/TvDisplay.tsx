@@ -1,3 +1,4 @@
+import { tvBackground } from '../../lib/tvBackground';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { tvKey } from '../../lib/tvKeys';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -458,12 +459,14 @@ export function TvDisplay() {
   const occasionImg = stay?.occasion?.imageUrl;
 
   // Choose left hero image based on resolvedMode
-  const heroImage =
+  const selectedHeroImage =
     resolvedMode === 'occasion' && occasionImg
       ? occasionImg
       : resolvedMode === 'checkout'
         ? property.defaultCheckoutImage
         : property.defaultWelcomeImage;
+
+  const heroImage = tvBackground(selectedHeroImage);
 
   const isPortraitHero = resolvedMode === 'occasion' && Boolean(stay?.occasion?.imageUrl);
   const accent = property.accentColor || '#9f1239';

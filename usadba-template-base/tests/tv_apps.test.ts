@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseLaunchableApps } from '../src/lib/tvApps';
+import { guestEntertainmentApps, parseLaunchableApps } from '../src/lib/tvApps';
 
 test('launchable apps are validated and deduplicated', () => {
   const list = parseLaunchableApps(JSON.stringify([
@@ -20,4 +20,12 @@ test('only bounded PNG data URLs are accepted as native icons', () => {
   ]));
   assert.equal(apps[0].icon, 'data:image/png;base64,YQ==');
   assert.equal(apps[1].icon, undefined);
+});
+
+test('guest showcase excludes settings and unapproved system applications', () => {
+  assert.deepEqual(guestEntertainmentApps([
+    { name: 'YouTube', packageName: 'com.google.android.youtube.tv' },
+    { name: 'Настройки', packageName: 'com.android.tv.settings' },
+    { name: 'YouTube', packageName: 'com.example.fake' },
+  ]), [{ name: 'YouTube', packageName: 'com.google.android.youtube.tv' }]);
 });

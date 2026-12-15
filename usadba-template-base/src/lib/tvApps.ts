@@ -15,3 +15,14 @@ export function parseLaunchableApps(json: string): LaunchableApp[] {
     return true;
   });
 }
+
+/** Guest-facing entertainment only. IDs are exact; hiding a tile is not kiosk security. */
+export const GUEST_ENTERTAINMENT_PACKAGES = new Set([
+  'com.google.android.youtube.tv',
+  'com.netflix.ninja',
+  'com.amazon.amazonvideo.livingroom',
+]);
+
+export function guestEntertainmentApps(apps: LaunchableApp[]): LaunchableApp[] {
+  return apps.filter(app => GUEST_ENTERTAINMENT_PACKAGES.has(app.packageName));
+}

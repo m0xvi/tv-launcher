@@ -1,7 +1,8 @@
+import { tvBackground } from '../../lib/tvBackground';
 import { useEffect, useRef, useState } from 'react';
 import { tvKey } from '../../lib/tvKeys';
 import { moveGrid } from '../../lib/tvGrid';
-import { parseLaunchableApps, type LaunchableApp } from '../../lib/tvApps';
+import { parseLaunchableApps, guestEntertainmentApps, type LaunchableApp } from '../../lib/tvApps';
 import {
   BedDouble,
   Compass,
@@ -64,6 +65,8 @@ type TabId = (typeof TABS)[number]['id'];
 /** Grid columns at TV resolution; used for ▲/▼ row navigation. */
 const GUIDE_COLUMNS = 2;
 const APP_COLUMNS = 4;
+const APP_PAGE_SIZE = 8;
+const GUIDE_PAGE_SIZE = 4;
 
 
 export function GuestGuideModal({
@@ -127,6 +130,11 @@ export function GuestGuideModal({
 
   const itemCount = activeTab === 'apps' ? apps.length : filteredItems.length;
 
+  const pageSize = activeTab === 'apps' ? APP_PAGE_SIZE : GUIDE_PAGE_SIZE;
+  const page = Math.floor(focusedItemIdx / pageSize);
+  const pages = Math.max(1, Math.ceil(itemCount / pageSize));
+  const pageStart = page * pageSize;
+
   const conciergeUrl = conciergePath ? `${window.location.origin}${conciergePath}` : '';
 
   const columns = activeTab === 'apps' ? APP_COLUMNS : GUIDE_COLUMNS;
@@ -145,7 +153,7 @@ export function GuestGuideModal({
     const onApps = (event: Event) => {
       try {
         const json = (event as CustomEvent<string>).detail;
-        setApps(parseLaunchableApps(json));
+        setApps(guestEntertainmentApps(parseLaunchableApps(json)));
         setAppsStatus('ready');
       } catch { setApps([]); setAppsStatus('unavailable'); }
     };
@@ -155,7 +163,7 @@ export function GuestGuideModal({
         if (window.AndroidBridge?.requestLaunchableApps) {
           window.AndroidBridge.requestLaunchableApps();
         } else if (window.AndroidBridge?.getLaunchableApps) {
-          setApps(parseLaunchableApps(window.AndroidBridge.getLaunchableApps()));
+          setApps(guestEntertainmentApps(parseLaunchableApps(window.AndroidBridge.getLaunchableApps())));
           setAppsStatus('ready');
         } else {
           setApps([]); setAppsStatus('unavailable');
@@ -191,18 +199,6 @@ export function GuestGuideModal({
     else if (left + tab.offsetWidth > bar.scrollLeft + bar.clientWidth)
       bar.scrollLeft = left + tab.offsetWidth - bar.clientWidth;
   }, [open, activeTabIdx]);
-
-  // Keep the focused card visible inside the scrollable grid.
-  useEffect(() => {
-    if (focusZone !== 'items') return;
-    const container = contentRef.current;
-    const item = itemRefs.current[focusedItemIdx];
-    if (!container || !item) return;
-    const view = container.getBoundingClientRect();
-    const rect = item.getBoundingClientRect();
-    if (rect.top < view.top + 4) container.scrollTop += rect.top - view.top - 4;
-    else if (rect.bottom > view.bottom - 4) container.scrollTop += rect.bottom - view.bottom + 4;
-  }, [focusZone, focusedItemIdx, activeTabIdx]);
 
   useEffect(() => {
     if (contentRef.current) contentRef.current.scrollTop = 0;
@@ -324,25 +320,25 @@ export function GuestGuideModal({
       onClick={onClose}
     >
       <div
-        className={`tv-guide-panel relative flex h-full max-h-full w-full max-w-[1600px] flex-col overflow-hidden rounded-lg border border-[#d5b77e]/45 bg-[#101b14] px-8 py-6 shadow-2xl md:px-14 md:py-10 ${open ? 'tv-panel-enter' : 'tv-panel-exit'}`}
+        className={`tv-guide-panel relative flex h-full max-h-full w-full max-w-[1600px] flex-col overflow-hidden rounded-lg border border-[#d5b77e]/45 bg-[#101b14] px-6 py-4 shadow-2xl ${open ? 'tv-panel-enter' : 'tv-panel-exit'}`}
         onClick={(e) => e.stopPropagation()}
       >
         <CornerOrnament className="absolute right-2 top-2 h-16 w-16 -scale-x-100 text-[#d5b77e]/45" />
         <CornerOrnament className="absolute bottom-2 left-2 h-16 w-16 -scale-y-100 text-[#d5b77e]/45" />
-        <div className="tv-guide-header relative isolate flex min-h-[112px] shrink-0 items-center justify-between gap-4 overflow-hidden bg-[#19291c] px-6 py-5 md:px-8">
-          {property.defaultWelcomeImage && <img src={property.defaultWelcomeImage} alt="" className="absolute inset-0 -z-20 h-full w-full object-cover object-center opacity-30" />}
+        <div className="tv-guide-header relative isolate flex min-h-[66px] shrink-0 items-center justify-between gap-4 overflow-hidden rounded-md bg-[#19291c] px-5 py-2">
+          {property.defaultWelcomeImage && <img src={tvBackground(property.defaultWelcomeImage)} alt="" className="absolute inset-0 -z-20 h-full w-full object-cover object-center opacity-30" />}
           <div aria-hidden="true" className="absolute inset-0 -z-10 bg-gradient-to-r from-[#142117]/95 via-[#142117]/85 to-[#142117]/65" />
           <div>
             <p className="text-sm font-semibold uppercase tracking-[0.2em] text-[#d5b77e]">
               {property.name} · Гид по отелю
             </p>
-            <h2 className="mt-1 font-serif text-3xl font-normal text-[#f4ecdf] md:text-4xl">
+            <h2 className="mt-1 font-serif text-2xl font-normal text-[#f4ecdf]">
               Всё для комфортного отдыха
             </h2>
           </div>
           <button
             onClick={onClose}
-            className="flex shrink-0 items-center gap-2 rounded-md border border-[#d5b77e]/45 bg-[#142117]/80 px-5 py-3 text-base font-medium text-[#f4ecdf] transition hover:bg-[#d5b77e]/20"
+            className="flex shrink-0 items-center gap-2 rounded-md border border-[#d5b77e]/45 bg-[#142117]/80 px-3 py-2 text-sm font-medium text-[#f4ecdf]"
           >
             <span>Back — на главный экран</span>
             <X className="h-5 w-5" />
@@ -352,7 +348,6 @@ export function GuestGuideModal({
         {/* D-Pad Tab Bar with Visible Focus Rings */}
         <div ref={tabsRef} className="tv-guide-tabs mt-4 grid shrink-0 grid-cols-7 gap-1">
           {TABS.map((tab, idx) => {
-            const Icon = tab.icon;
             const isSelected = idx === activeTabIdx;
             const isFocused = focusZone === 'tabs' && isSelected;
             return (
@@ -371,14 +366,14 @@ export function GuestGuideModal({
                     : 'border border-[#d5b77e]/25 bg-[#26382b] text-[#f4ecdf]/90 hover:bg-[#354b38]'
                 } ${isFocused ? 'ring-2 ring-[#ead6a9] ring-offset-2 ring-offset-[#121d16]' : ''}`}
               >
-                <Icon className="h-4 w-4 shrink-0" />
-                <span className="truncate">{tab.label}</span>
+                <span className="whitespace-nowrap">{tab.label}</span>
               </button>
             );
           })}
         </div>
         <p className="tv-guide-hint mt-2 text-right text-sm text-[#e5d6ba]/70">
-          {detailItem ? '▲ ▼ Прокрутка · ◀ ▶ Другие карточки · Back — возврат' : '◀ ▶ Разделы · ▼ Выбрать · OK — открыть · Back — закрыть'}
+          {detailItem ? '▲ ▼ Текст · ◀ ▶ Карточки · Back — назад' : focusZone === 'tabs' ? '◀ ▶ Разделы · ▼ Карточки · Back — домой' : '◀ ▶ ▲ ▼ Выбор · OK — открыть · ▲ к разделам'}
+          {!detailItem && activeTab !== 'wifi' && pages > 1 && <span className="ml-4 text-[#ead6a9]">Страница {page + 1} / {pages}</span>}
         </p>
 
         {launchFeedback && (
@@ -392,7 +387,7 @@ export function GuestGuideModal({
         )}
 
         {/* Content Grid */}
-        <div ref={contentRef} className="tv-guide-content mt-5 min-h-0 flex-1 overflow-y-auto no-scrollbar p-1">
+        <div ref={contentRef} className={`tv-guide-content mt-2 min-h-0 flex-1 p-1 ${detailItem ? 'overflow-y-auto no-scrollbar' : 'overflow-hidden'}`}>
           {detailItem ? (
             <div
               data-testid="guide-detail"
@@ -402,7 +397,7 @@ export function GuestGuideModal({
             >
               {detailItem.title.trim().toLocaleLowerCase('ru') === 'об отеле' && property.defaultWelcomeImage && (
                 <div className="relative h-[28vh] min-h-[180px] overflow-hidden md:h-[34vh]">
-                  <img src={property.defaultWelcomeImage} alt="" className="h-full w-full object-cover" />
+                  <img src={tvBackground(property.defaultWelcomeImage)} alt="" className="h-full w-full object-cover" />
                   <div className="absolute inset-0 bg-gradient-to-t from-[#1b2a1e] via-[#1b2a1e]/10 to-transparent" />
                   <div className="absolute bottom-0 left-0 p-6 md:px-10">
                     <p className="text-sm font-semibold uppercase tracking-[0.2em] text-[#e0c997]">{property.name} · добро пожаловать</p>
@@ -429,26 +424,27 @@ export function GuestGuideModal({
               </div>
             </div>
           ) : activeTab === 'wifi' ? (
-            <div className="mx-auto max-w-md" data-testid="guest-guide-wifi">
+            <div className="tv-guide-wifi mx-auto max-w-md" data-testid="guest-guide-wifi">
               <WifiQrCard {...effectiveWifi} />
             </div>
           ) : activeTab === 'apps' ? (
-            <div>
+            <div className="h-full">
               {appsStatus === 'loading' && <p className="text-lg text-[#f4ecdf]">Загрузка приложений…</p>}
               {appsStatus === 'unavailable' && <p className="text-lg text-[#f4ecdf]">Список доступен на ТВ с обновлённым пилотным приложением.</p>}
-              {appsStatus === 'ready' && apps.length === 0 && <p className="text-lg text-[#f4ecdf]">Запускаемые приложения не найдены.</p>}
-              <div className="grid grid-cols-4 gap-3">
-                {apps.map((app, idx) => {
+              {appsStatus === 'ready' && apps.length === 0 && <p className="text-lg text-[#f4ecdf]">Приложения для гостей пока не добавлены.</p>}
+              <div key={`apps-${page}`} className="tv-showcase-page grid h-full grid-cols-4 grid-rows-2 gap-2">
+                {apps.slice(pageStart, pageStart + pageSize).map((app, offset) => {
+                  const idx = pageStart + offset;
                   const isFocused = focusZone === 'items' && focusedItemIdx === idx;
                   return (
                     <button type="button" key={app.packageName}
                       ref={(el) => { itemRefs.current[idx] = el; }}
                       data-testid={`guide-app-${idx}`} data-focused={isFocused ? 'true' : undefined}
                       onClick={() => { setFocusZone('items'); setFocusedItemIdx(idx); activateApp(app); }}
-                      className={`flex min-h-[125px] flex-col items-center justify-center gap-2 rounded-md border bg-[#243528] p-3 text-center outline-none ${
+                      className={`flex min-h-0 flex-col items-center justify-center gap-1 rounded-md border bg-[#243528] p-2 text-center outline-none ${
                         isFocused ? 'border-[#ead6a9] ring-2 ring-[#ead6a9]' : 'border-white/15'
                       }`}>
-                      {app.icon ? <img src={app.icon} alt="" className="h-14 w-14 object-contain" /> : <Tv className="h-14 w-14 shrink-0 text-[#e9d2a3]" />}
+                      {app.icon ? <img src={app.icon} alt="" className="h-10 w-10 object-contain" /> : <Tv className="h-10 w-10 shrink-0 text-[#e9d2a3]" />}
                       <span className="min-w-0 break-words text-sm font-semibold text-white">{app.name}</span>
                     </button>
                   );
@@ -456,9 +452,10 @@ export function GuestGuideModal({
               </div>
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-              <div className={`grid grid-cols-2 gap-4 ${conciergeUrl ? 'lg:col-span-9' : 'lg:col-span-12'}`}>
-                {filteredItems.map((item, idx) => {
+            <div key={`guide-${activeTab}-${page}`} className="tv-showcase-page grid h-full grid-cols-12 gap-3">
+              <div className={`grid min-h-0 grid-cols-2 grid-rows-2 gap-2 ${conciergeUrl ? 'col-span-9' : 'col-span-12'}`}>
+                {filteredItems.slice(pageStart, pageStart + pageSize).map((item, offset) => {
+                  const idx = pageStart + offset;
                   const isFocused = focusZone === 'items' && focusedItemIdx === idx;
                   return (
                     <div
@@ -473,7 +470,7 @@ export function GuestGuideModal({
                         setFocusedItemIdx(idx);
                         setDetailIdx(idx);
                       }}
-                      className={`relative flex min-h-[160px] flex-col justify-between overflow-hidden rounded-md border p-6 ${
+                      className={`relative flex min-h-0 flex-col overflow-hidden rounded-md border p-3 ${
                         isFocused
                           ? 'border-[#e0c997] bg-[#354a36] ring-2 ring-[#ead6a9] ring-offset-2 ring-offset-[#121d16]'
                           : 'border-[#d5b77e]/25 bg-gradient-to-br from-[#263a29] to-[#192a1d]'
@@ -490,13 +487,13 @@ export function GuestGuideModal({
                             </span>
                           )}
                         </div>
-                        <h3 className="mt-3 font-serif text-2xl font-normal text-[#f4ecdf]">{item.title}</h3>
-                        <p className="mt-2 line-clamp-3 text-base leading-relaxed text-[#f4ecdf]/80">
+                        <h3 className="mt-1 font-serif text-xl font-normal text-[#f4ecdf]">{item.title}</h3>
+                        <p className="mt-1 line-clamp-2 text-sm leading-snug text-[#f4ecdf]/80">
                           {item.description}
                         </p>
                       </div>
                       {isFocused && (
-                        <p className="mt-3 text-sm font-semibold tracking-wide text-[#e9d2a3]">
+                        <p className="mt-1 text-xs font-semibold tracking-wide text-[#e9d2a3]">
                           Нажмите OK для подробностей
                         </p>
                       )}
@@ -506,7 +503,7 @@ export function GuestGuideModal({
               </div>
 
               {/* Scannable Tokenized Mobile Concierge QR Card */}
-              {conciergeUrl && <div className="relative flex flex-col items-center justify-center rounded-md border border-[#d5b77e]/30 bg-[#1c2d20] p-6 text-center lg:col-span-3">
+              {conciergeUrl && <div className="relative flex flex-col items-center justify-center rounded-md border border-[#d5b77e]/30 bg-[#1c2d20] p-6 text-center col-span-3">
                 <div className="flex items-center gap-2 text-lg font-semibold text-[#e9d2a3]">
                   <Smartphone className="h-4 w-4" />
                   <span>Услуги отеля</span>
