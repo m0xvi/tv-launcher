@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -73,26 +73,8 @@ jobs:
           printf '%s\n' 'PILOT ONLY: manually launched app, not a launcher and not production-signed.' 'HTTP is allowed for 10.11.99.142:3001 only; use on a trusted isolated LAN for pilot testing.' 'Not production-signed; do not use as fleet deployment.' > pilot-artifact/READ-ME.txt
           sha256sum pilot-artifact/*.apk > pilot-artifact/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
-        id: upload_apk
-        continue-on-error: true
         with:
           name: android-pilot-apk
           path: pilot-artifact/
           retention-days: 1
           if-no-files-found: error
-      # Public-repository fallback, only if artifact storage is unavailable.
-      - name: Save pilot APK to current branch as fallback
-        if: steps.upload_apk.outcome == 'failure'
-        run: |
-          mkdir -p downloads
-          cp pilot-artifact/*.apk downloads/usadba-tv-pilot.apk
-          sha256sum downloads/usadba-tv-pilot.apk > downloads/usadba-tv-pilot.sha256
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add downloads/usadba-tv-pilot.apk downloads/usadba-tv-pilot.sha256
-          if git diff --cached --quiet; then
-            echo "Pilot file is already up to date."
-          else
-            git commit -m "Add public pilot APK for testing"
-            git push origin HEAD:refs/heads/arena/a8134875-tv-launcher
-          fi
