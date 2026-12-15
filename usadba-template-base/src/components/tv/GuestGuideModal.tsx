@@ -23,6 +23,7 @@ declare global {
   interface Window {
     AndroidBridge?: {
       launchApp?: (packageName: string) => void;
+      isPilotBuild?: () => boolean;
       getLaunchableApps?: () => string;
       requestLaunchableApps?: () => void;
       clearPairedRoom?: () => void;

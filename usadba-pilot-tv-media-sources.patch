@@ -1,0 +1,112 @@
+diff --git a/src/components/tv/GuestGuideModal.tsx b/src/components/tv/GuestGuideModal.tsx
+index b5466b0..31153e8 100644
+--- a/src/components/tv/GuestGuideModal.tsx
++++ b/src/components/tv/GuestGuideModal.tsx
+@@ -23,6 +23,7 @@ declare global {
+   interface Window {
+     AndroidBridge?: {
+       launchApp?: (packageName: string) => void;
++      isPilotBuild?: () => boolean;
+       getLaunchableApps?: () => string;
+       requestLaunchableApps?: () => void;
+       clearPairedRoom?: () => void;
+diff --git a/src/components/tv/TvDisplay.tsx b/src/components/tv/TvDisplay.tsx
+index 1125bf4..24c7541 100644
+--- a/src/components/tv/TvDisplay.tsx
++++ b/src/components/tv/TvDisplay.tsx
+@@ -1,9 +1,11 @@
+ import { tvBackground } from '../../lib/tvBackground';
++import { parseLaunchableApps } from '../../lib/tvApps';
++import { findPilotSystemApp } from '../../lib/tvSystemApps';
+ import { useCallback, useEffect, useMemo, useState } from 'react';
+ import { tvKey } from '../../lib/tvKeys';
+ import { homeScreenAction } from '../../lib/tvHomeNavigation';
+ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+-import { ChevronDown, Home, Film, Grid2X2, Tv, Utensils } from 'lucide-react';
++import { ChevronDown, Home, Film, Grid2X2, Tv, Utensils, Cable } from 'lucide-react';
+ import type { TvPayload } from '../../../server/types';
+ import {
+   TvAccessError,
+@@ -48,6 +50,7 @@ const SIDE_NAV = [
+   { id: 'home', label: 'Главный экран', icon: Home },
+   { id: 'tv', label: 'ТВ-каналы', icon: Tv },
+   { id: 'video', label: 'Видео на устройстве', icon: Film },
++  { id: 'sources', label: 'Источники', icon: Cable },
+   { id: 'dining', label: 'Меню ресторана', icon: Utensils },
+   { id: 'apps', label: 'Приложения', icon: Grid2X2 },
+ ] as const;
+@@ -114,10 +117,31 @@ export function TvDisplay() {
+     setSideMessage(null);
+     if (item.id === 'home') { setHotelInfoOpen(false); setSideIndex(null); }
+     else if (item.id === 'dining' || item.id === 'apps') { setHotelInfoOpen(false); openGuideAt(item.id); }
+-    else setSideMessage(item.id === 'tv'
+-      ? 'ТВ-каналы будут доступны после подключения штатного приложения на телевизоре.'
+-      : 'Локальное видео будет доступно после подключения Android-приложения на телевизоре.');
+-  }, [openGuideAt]);
++    else if (item.id === 'sources') {
++      setSideMessage('Источники пока не подключены. Можно выбрать вход штатной кнопкой пульта.');
++    } else {
++      try {
++        const bridge = window.AndroidBridge;
++        if (previewToken || !bridge?.isPilotBuild?.() || !bridge.getLaunchableApps || !bridge.launchApp) {
++          setSideMessage('Доступно только в обновлённом пилотном приложении на телевизоре.');
++          return;
++        }
++        const apps = parseLaunchableApps(bridge.getLaunchableApps());
++        const kind = item.id === 'tv' ? 'tv' : 'video';
++        const app = findPilotSystemApp(kind, apps);
++        if (!app) {
++          setSideMessage(kind === 'tv'
++            ? 'Штатное приложение ТВ не найдено среди доступных для запуска.'
++            : 'Штатная медиатека не найдена среди доступных для запуска.');
++          return;
++        }
++        bridge.launchApp(app);
++        setSideMessage(kind === 'tv' ? 'Открываем штатное ТВ…' : 'Открываем штатную медиатеку…');
++      } catch {
++        setSideMessage('Не удалось обратиться к приложениям телевизора.');
++      }
++    }
++  }, [openGuideAt, previewToken]);
+   useEffect(() => {
+     if (!sideMessage) return;
+     const timer = window.setTimeout(() => setSideMessage(null), 5000);
+diff --git a/src/lib/tvSystemApps.ts b/src/lib/tvSystemApps.ts
+new file mode 100644
+index 0000000..4acf9eb
+--- /dev/null
++++ b/src/lib/tvSystemApps.ts
+@@ -0,0 +1,12 @@
++import type { LaunchableApp } from './tvApps';
++
++/** No guesses or settings packages: choose only the exact OEM app if Android exposes it. */
++const PILOT_SYSTEM_APPS = {
++  tv: 'com.tcl.tv',
++  video: 'com.tcl.ui_mediaCenter',
++} as const;
++
++export function findPilotSystemApp(kind: keyof typeof PILOT_SYSTEM_APPS, apps: LaunchableApp[]): string | null {
++  const expected = PILOT_SYSTEM_APPS[kind];
++  return apps.some(app => app.packageName === expected) ? expected : null;
++}
+diff --git a/tests/tv_system_apps.test.ts b/tests/tv_system_apps.test.ts
+new file mode 100644
+index 0000000..85d0100
+--- /dev/null
++++ b/tests/tv_system_apps.test.ts
+@@ -0,0 +1,15 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { findPilotSystemApp } from '../src/lib/tvSystemApps';
++
++test('pilot buttons select only their exact launchable TCL app', () => {
++  const apps = [
++    { name: 'TV', packageName: 'com.tcl.tv' },
++    { name: 'Настройки', packageName: 'com.tcl.settings' },
++    { name: 'Медиа', packageName: 'com.tcl.ui_mediaCenter' },
++  ];
++  assert.equal(findPilotSystemApp('tv', apps), 'com.tcl.tv');
++  assert.equal(findPilotSystemApp('video', apps), 'com.tcl.ui_mediaCenter');
++  assert.equal(findPilotSystemApp('video', apps.slice(0, 2)), null);
++  assert.equal(findPilotSystemApp('tv', [{ name: 'TV', packageName: 'com.example.tv' }]), null);
++});

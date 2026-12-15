@@ -1,9 +1,11 @@
 import { tvBackground } from '../../lib/tvBackground';
+import { parseLaunchableApps } from '../../lib/tvApps';
+import { findPilotSystemApp } from '../../lib/tvSystemApps';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { tvKey } from '../../lib/tvKeys';
 import { homeScreenAction } from '../../lib/tvHomeNavigation';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ChevronDown, Home, Film, Grid2X2, Tv, Utensils } from 'lucide-react';
+import { ChevronDown, Home, Film, Grid2X2, Tv, Utensils, Cable } from 'lucide-react';
 import type { TvPayload } from '../../../server/types';
 import {
   TvAccessError,
@@ -48,6 +50,7 @@ const SIDE_NAV = [
   { id: 'home', label: 'Главный экран', icon: Home },
   { id: 'tv', label: 'ТВ-каналы', icon: Tv },
   { id: 'video', label: 'Видео на устройстве', icon: Film },
+  { id: 'sources', label: 'Источники', icon: Cable },
   { id: 'dining', label: 'Меню ресторана', icon: Utensils },
   { id: 'apps', label: 'Приложения', icon: Grid2X2 },
 ] as const;
@@ -114,10 +117,31 @@ export function TvDisplay() {
     setSideMessage(null);
     if (item.id === 'home') { setHotelInfoOpen(false); setSideIndex(null); }
     else if (item.id === 'dining' || item.id === 'apps') { setHotelInfoOpen(false); openGuideAt(item.id); }
-    else setSideMessage(item.id === 'tv'
-      ? 'ТВ-каналы будут доступны после подключения штатного приложения на телевизоре.'
-      : 'Локальное видео будет доступно после подключения Android-приложения на телевизоре.');
-  }, [openGuideAt]);
+    else if (item.id === 'sources') {
+      setSideMessage('Источники пока не подключены. Можно выбрать вход штатной кнопкой пульта.');
+    } else {
+      try {
+        const bridge = window.AndroidBridge;
+        if (previewToken || !bridge?.isPilotBuild?.() || !bridge.getLaunchableApps || !bridge.launchApp) {
+          setSideMessage('Доступно только в обновлённом пилотном приложении на телевизоре.');
+          return;
+        }
+        const apps = parseLaunchableApps(bridge.getLaunchableApps());
+        const kind = item.id === 'tv' ? 'tv' : 'video';
+        const app = findPilotSystemApp(kind, apps);
+        if (!app) {
+          setSideMessage(kind === 'tv'
+            ? 'Штатное приложение ТВ не найдено среди доступных для запуска.'
+            : 'Штатная медиатека не найдена среди доступных для запуска.');
+          return;
+        }
+        bridge.launchApp(app);
+        setSideMessage(kind === 'tv' ? 'Открываем штатное ТВ…' : 'Открываем штатную медиатеку…');
+      } catch {
+        setSideMessage('Не удалось обратиться к приложениям телевизора.');
+      }
+    }
+  }, [openGuideAt, previewToken]);
   useEffect(() => {
     if (!sideMessage) return;
     const timer = window.setTimeout(() => setSideMessage(null), 5000);
