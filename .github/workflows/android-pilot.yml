@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -80,22 +80,19 @@ jobs:
           path: pilot-artifact/
           retention-days: 1
           if-no-files-found: error
-      # Public-repository fallback: the APK and its configured LAN URL are public.
-      # This is only emitted when artifact storage is unavailable.
-      - name: Publish pilot APK in build log as fallback
+      # Public-repository fallback, only if artifact storage is unavailable.
+      - name: Save pilot APK to current branch as fallback
         if: steps.upload_apk.outcome == 'failure'
         run: |
-          python3 - <<'PY'
-          import base64, hashlib
-          from pathlib import Path
-          files = list(Path('pilot-artifact').glob('*.apk'))
-          if len(files) != 1:
-              raise SystemExit('Expected exactly one pilot APK')
-          data = files[0].read_bytes()
-          encoded = base64.b64encode(data).decode('ascii')
-          print('PILOT_APK_SHA256=' + hashlib.sha256(data).hexdigest())
-          print('PILOT_APK_BYTES=' + str(len(data)))
-          for i in range(0, len(encoded), 4096):
-              print(f'PILOT_APK_CHUNK_{i // 4096:06d}=' + encoded[i:i + 4096])
-          print('PILOT_APK_END')
-          PY
+          mkdir -p downloads
+          cp pilot-artifact/*.apk downloads/usadba-tv-pilot.apk
+          sha256sum downloads/usadba-tv-pilot.apk > downloads/usadba-tv-pilot.sha256
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add downloads/usadba-tv-pilot.apk downloads/usadba-tv-pilot.sha256
+          if git diff --cached --quiet; then
+            echo "Pilot file is already up to date."
+          else
+            git commit -m "Add public pilot APK for testing"
+            git push origin HEAD:refs/heads/arena/a8134875-tv-launcher
+          fi
