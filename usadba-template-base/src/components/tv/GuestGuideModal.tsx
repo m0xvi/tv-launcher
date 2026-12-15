@@ -60,7 +60,7 @@ type TabId = (typeof TABS)[number]['id'];
 
 /** Grid columns at TV resolution; used for ▲/▼ row navigation. */
 const GUIDE_COLUMNS = 2;
-const APP_COLUMNS = 4;
+const APP_COLUMNS = 2;
 
 const STREAMING_APPS = [
   {
@@ -109,6 +109,9 @@ export function GuestGuideModal({
   const inactivityRef = useRef<number | null>(null);
   const feedbackTimerRef = useRef<number | null>(null);
   const itemRefs = useRef<Array<HTMLElement | null>>([]);
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const tabsRef = useRef<HTMLDivElement | null>(null);
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   // Keep the dialog mounted long enough to animate its return to the home screen.
   useEffect(() => {
@@ -184,6 +187,17 @@ export function GuestGuideModal({
     []
   );
 
+  // Keep the active tab visible without scrolling the whole TV screen.
+  useEffect(() => {
+    const bar = tabsRef.current;
+    const tab = tabRefs.current[activeTabIdx];
+    if (!open || !bar || !tab) return;
+    const left = tab.offsetLeft - bar.offsetLeft;
+    if (left < bar.scrollLeft) bar.scrollLeft = left;
+    else if (left + tab.offsetWidth > bar.scrollLeft + bar.clientWidth)
+      bar.scrollLeft = left + tab.offsetWidth - bar.clientWidth;
+  }, [open, activeTabIdx]);
+
   // Keep the focused card visible inside the scrollable grid.
   useEffect(() => {
     if (focusZone !== 'items') return;
@@ -219,7 +233,13 @@ export function GuestGuideModal({
       const k = tvKey(e);
       // An open card detail is the innermost layer: Back/OK/▲ return to the grid first.
       if (detailIdx !== null) {
-        if (k === 'back' || k === 'ok' || k === 'up') {
+        if (k === 'down') {
+          e.preventDefault();
+          contentRef.current?.scrollBy(0, 120);
+        } else if (k === 'up' && contentRef.current && contentRef.current.scrollTop > 0) {
+          e.preventDefault();
+          contentRef.current.scrollBy(0, -120);
+        } else if (k === 'back' || k === 'ok' || k === 'up') {
           e.preventDefault();
           setDetailIdx(null);
         } else if (k === 'right' && itemCount > 0) {
@@ -296,16 +316,16 @@ export function GuestGuideModal({
       role="dialog"
       aria-modal="true"
       aria-label="Гид по отелю"
-      className={`fixed inset-0 z-50 flex items-center justify-center bg-[#080e0a]/85 p-[3vw] backdrop-blur-md ${open ? 'tv-overlay-enter' : 'tv-overlay-exit pointer-events-none'}`}
+      className={`fixed inset-0 z-50 flex items-center justify-center bg-[#080e0a]/85 p-[3vw] ${open ? 'tv-overlay-enter' : 'tv-overlay-exit pointer-events-none'}`}
       onClick={onClose}
     >
       <div
-        className={`relative flex max-h-full w-full max-w-[1600px] flex-col overflow-hidden rounded-lg border border-[#d5b77e]/45 bg-[#101b14] px-8 py-6 shadow-2xl md:px-14 md:py-10 ${open ? 'tv-panel-enter' : 'tv-panel-exit'}`}
+        className={`tv-guide-panel relative flex h-full max-h-full w-full max-w-[1600px] flex-col overflow-hidden rounded-lg border border-[#d5b77e]/45 bg-[#101b14] px-8 py-6 shadow-2xl md:px-14 md:py-10 ${open ? 'tv-panel-enter' : 'tv-panel-exit'}`}
         onClick={(e) => e.stopPropagation()}
       >
         <CornerOrnament className="absolute right-2 top-2 h-16 w-16 -scale-x-100 text-[#d5b77e]/45" />
         <CornerOrnament className="absolute bottom-2 left-2 h-16 w-16 -scale-y-100 text-[#d5b77e]/45" />
-        <div className="relative isolate flex min-h-[112px] shrink-0 items-center justify-between gap-4 overflow-hidden bg-[#19291c] px-6 py-5 md:px-8">
+        <div className="tv-guide-header relative isolate flex min-h-[112px] shrink-0 items-center justify-between gap-4 overflow-hidden bg-[#19291c] px-6 py-5 md:px-8">
           {property.defaultWelcomeImage && <img src={property.defaultWelcomeImage} alt="" className="absolute inset-0 -z-20 h-full w-full object-cover object-center opacity-30" />}
           <div aria-hidden="true" className="absolute inset-0 -z-10 bg-gradient-to-r from-[#142117]/95 via-[#142117]/85 to-[#142117]/65" />
           <div>
@@ -326,7 +346,7 @@ export function GuestGuideModal({
         </div>
 
         {/* D-Pad Tab Bar with Visible Focus Rings */}
-        <div className="mt-4 flex shrink-0 flex-wrap items-center gap-2">
+        <div ref={tabsRef} className="tv-guide-tabs mt-4 flex shrink-0 items-center gap-2 overflow-x-auto no-scrollbar">
           {TABS.map((tab, idx) => {
             const Icon = tab.icon;
             const isSelected = idx === activeTabIdx;
@@ -334,13 +354,14 @@ export function GuestGuideModal({
             return (
               <button
                 key={tab.id}
+                ref={(el) => { tabRefs.current[idx] = el; }}
                 onClick={() => {
                   setActiveTabIdx(idx);
                   setDetailIdx(null);
                   setFocusZone('tabs');
                   setFocusedItemIdx(0);
                 }}
-                className={`flex items-center gap-2 min-h-[52px] rounded-md px-5 py-3 text-base font-semibold transition outline-none ${
+                className={`flex shrink-0 items-center gap-2 min-h-[52px] rounded-md px-5 py-3 text-base font-semibold transition outline-none ${
                   isSelected
                     ? 'bg-[#dfc897] text-[#172019] shadow-lg'
                     : 'border border-[#d5b77e]/25 bg-[#26382b] text-[#f4ecdf]/90 hover:bg-[#354b38]'
@@ -351,10 +372,10 @@ export function GuestGuideModal({
               </button>
             );
           })}
-          <span className="ml-auto w-full text-right text-sm text-[#e5d6ba]/70">
-            {detailItem ? '◀ ▶ Назад / далее · OK или Back — возврат' : '◀ ▶ ▲ ▼ Перемещение · OK — открыть · Back — закрыть'}
-          </span>
         </div>
+        <p className="tv-guide-hint mt-2 text-right text-sm text-[#e5d6ba]/70">
+          {detailItem ? '▲ ▼ Прокрутка · ◀ ▶ Другие карточки · Back — возврат' : '◀ ▶ Разделы · ▼ Выбрать · OK — открыть · Back — закрыть'}
+        </p>
 
         {launchFeedback && (
           <div
@@ -367,7 +388,7 @@ export function GuestGuideModal({
         )}
 
         {/* Content Grid */}
-        <div className="mt-5 min-h-0 flex-1 overflow-y-auto no-scrollbar p-1">
+        <div ref={contentRef} className="tv-guide-content mt-5 min-h-0 flex-1 overflow-y-auto no-scrollbar p-1">
           {detailItem ? (
             <div
               data-testid="guide-detail"
@@ -408,7 +429,7 @@ export function GuestGuideModal({
               <WifiQrCard {...effectiveWifi} />
             </div>
           ) : activeTab === 'apps' ? (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid grid-cols-2 gap-4">
               {STREAMING_APPS.map((app, idx) => {
                 const isFocused = focusZone === 'items' && focusedItemIdx === idx;
                 return (
@@ -451,7 +472,7 @@ export function GuestGuideModal({
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-              <div className={`grid grid-cols-1 gap-4 md:grid-cols-2 ${conciergeUrl ? 'lg:col-span-9' : 'lg:col-span-12'}`}>
+              <div className={`grid grid-cols-2 gap-4 ${conciergeUrl ? 'lg:col-span-9' : 'lg:col-span-12'}`}>
                 {filteredItems.map((item, idx) => {
                   const isFocused = focusZone === 'items' && focusedItemIdx === idx;
                   return (

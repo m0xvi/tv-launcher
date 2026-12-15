@@ -170,9 +170,9 @@ export function TvDisplay() {
     searchParams.get('wake') === '1' ? 1 : 0
   );
 
-  // Live clock tick every second + gentle OLED burn-in pixel shift every 15 minutes
+  // Clock tick every 5 seconds + gentle OLED burn-in pixel shift every 15 minutes
   useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), 1000);
+    const t = setInterval(() => setNow(new Date()), 5000);
     const shift = setInterval(() => {
       setPixelShift((prev) => ({
         x: prev.x === 0 ? 2 : prev.x === 2 ? -2 : 0,
@@ -332,9 +332,9 @@ export function TvDisplay() {
     const tz = payload?.property.timezone || 'Europe/Kaliningrad';
     try {
       const timeStr = new Intl.DateTimeFormat('ru-RU', {
-        hour: 'numeric',
+        hour: '2-digit',
         minute: '2-digit',
-        hour12: true,
+        hour12: false,
         timeZone: tz,
       }).format(now);
       const dateStr = new Intl.DateTimeFormat('ru-RU', {
@@ -491,6 +491,7 @@ export function TvDisplay() {
                 onClick={() => { setSideIndex(index); activateSide(index); }}
                 className={`flex h-14 w-[4vw] min-w-[42px] items-center justify-center rounded-md border transition ${focused ? 'border-[#d5b77e] bg-[#d5b77e]/25 text-[#f1d8a6]' : 'border-[#d5b77e]/35 bg-[#172019]/80 text-[#f4ecdf] hover:bg-[#d5b77e]/15'}`}>
                 <Icon className="h-6 w-6" strokeWidth={1.5} />
+                {focused && <span className="absolute left-full ml-2 whitespace-nowrap rounded-md border border-[#d5b77e]/50 bg-[#172019] px-3 py-2 text-sm font-semibold text-[#f4ecdf]">{item.label}</span>}
               </button>
             );
           })}
@@ -498,10 +499,10 @@ export function TvDisplay() {
       )}
       {sideMessage && <div role="status" className="absolute left-[6vw] top-1/2 z-30 max-w-lg -translate-y-1/2 rounded-md border border-[#d5b77e]/50 bg-[#172019]/95 px-6 py-4 text-lg text-[#f4ecdf] shadow-xl">{sideMessage}</div>}
 
-      <main className={`relative z-10 flex h-full flex-col justify-between pl-[8vw] pr-[5.2vw] py-[4.2vh] transition-opacity duration-300 ${guideOpen ? 'opacity-70' : 'opacity-100'}`}>
+      <main className={`tv-home-main relative z-10 flex h-full flex-col justify-between pl-[8vw] pr-[5.2vw] py-[4.2vh] transition-opacity duration-300 ${guideOpen ? 'opacity-70' : 'opacity-100'}`}>
         <header className="flex items-start justify-between">
           <div className="flex items-center gap-5">
-            <div className="grid h-[88px] w-[112px] shrink-0 place-items-center">
+            <div className="tv-home-logo grid h-[88px] w-[112px] shrink-0 place-items-center">
               {property.logoUrl && !failedImages.has(property.logoUrl) ? (
                 <img data-testid="tv-property-logo" src={property.logoUrl} alt={property.name} onError={() => markImageFailed(property.logoUrl!)} className="block h-full w-full object-contain" />
               ) : <span className="font-serif text-2xl text-[#f4ecdf]">{property.logoText}</span>}
@@ -518,7 +519,7 @@ export function TvDisplay() {
           </div>
         </header>
 
-        <section className="grid flex-1 grid-cols-12 items-center gap-[4vw] py-5">
+        <section className="tv-home-content grid min-h-0 flex-1 grid-cols-12 items-center gap-[4vw] py-5">
           <div className={`${property.showWifi !== false ? 'col-span-7' : 'col-span-12'} max-w-5xl self-center`}>
             <div className="text-[#d5b77e]">
               <Flourish className="mx-auto mb-3 h-5 w-32" />
@@ -557,7 +558,7 @@ export function TvDisplay() {
                     <span><span className="text-[#d5b77e]">Выезд</span> · {formatShortDate(stay.checkOut)}, {stay.checkoutTime || property.defaultCheckoutTime}</span>
                   </div>
                 )}
-                {property.showAmenities !== false && <div className="mt-8 flex flex-wrap gap-x-7 gap-y-3">
+                {property.showAmenities !== false && <div className="tv-home-amenities mt-8 flex flex-wrap gap-x-7 gap-y-3">
                   {property.amenities.slice(0, 5).map((item) => (
                     <div key={item.id} className="max-w-40">
                       <span className="block text-sm font-medium text-[#f4ecdf]">{item.title}</span>
@@ -574,7 +575,7 @@ export function TvDisplay() {
           </aside>}
         </section>
 
-        <div>
+        <div className="tv-home-bottom">
           <Flourish className="mx-auto mb-2 h-4 w-32 text-[#d5b77e]/80" />
           {resolvedMode !== 'checkout' && (
             <nav aria-label="Навигация по отелю" data-testid="tv-home-nav" className="grid grid-cols-5 gap-2">
