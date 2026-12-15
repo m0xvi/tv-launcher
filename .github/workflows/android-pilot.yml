@@ -73,8 +73,29 @@ jobs:
           printf '%s\n' 'PILOT ONLY: manually launched app, not a launcher and not production-signed.' 'HTTP is allowed for 10.11.99.142:3001 only; use on a trusted isolated LAN for pilot testing.' 'Not production-signed; do not use as fleet deployment.' > pilot-artifact/READ-ME.txt
           sha256sum pilot-artifact/*.apk > pilot-artifact/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
+        id: upload_apk
+        continue-on-error: true
         with:
           name: android-pilot-apk
           path: pilot-artifact/
           retention-days: 1
           if-no-files-found: error
+      # Public-repository fallback: the APK and its configured LAN URL are public.
+      # This is only emitted when artifact storage is unavailable.
+      - name: Publish pilot APK in build log as fallback
+        if: steps.upload_apk.outcome == 'failure'
+        run: |
+          python3 - <<'PY'
+          import base64, hashlib
+          from pathlib import Path
+          files = list(Path('pilot-artifact').glob('*.apk'))
+          if len(files) != 1:
+              raise SystemExit('Expected exactly one pilot APK')
+          data = files[0].read_bytes()
+          encoded = base64.b64encode(data).decode('ascii')
+          print('PILOT_APK_SHA256=' + hashlib.sha256(data).hexdigest())
+          print('PILOT_APK_BYTES=' + str(len(data)))
+          for i in range(0, len(encoded), 4096):
+              print(f'PILOT_APK_CHUNK_{i // 4096:06d}=' + encoded[i:i + 4096])
+          print('PILOT_APK_END')
+          PY
