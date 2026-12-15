@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { tvKey } from '../../lib/tvKeys';
+import { moveGrid } from '../../lib/tvGrid';
 import { parseLaunchableApps, type LaunchableApp } from '../../lib/tvApps';
 import {
   BedDouble,
@@ -22,6 +23,7 @@ declare global {
     AndroidBridge?: {
       launchApp?: (packageName: string) => void;
       getLaunchableApps?: () => string;
+      requestLaunchableApps?: () => void;
       clearPairedRoom?: () => void;
     };
   }
@@ -48,8 +50,8 @@ const CATEGORY_RU: Record<string, string> = {
 };
 
 const TABS = [
-  { id: 'all', label: 'Всё об отеле', icon: Sparkles },
-  { id: 'room', label: 'В номере', icon: BedDouble },
+  { id: 'all', label: 'Отель', icon: Sparkles },
+  { id: 'room', label: 'Номер', icon: BedDouble },
   { id: 'dining', label: 'Ресторан', icon: Utensils },
   { id: 'services', label: 'Услуги', icon: Compass },
   { id: 'local', label: 'Места', icon: MapPin },
@@ -61,7 +63,7 @@ type TabId = (typeof TABS)[number]['id'];
 
 /** Grid columns at TV resolution; used for ▲/▼ row navigation. */
 const GUIDE_COLUMNS = 2;
-const APP_COLUMNS = 2;
+const APP_COLUMNS = 4;
 
 
 export function GuestGuideModal({
@@ -120,7 +122,7 @@ export function GuestGuideModal({
     activeTab === 'all'
       ? property.guestGuide
       : property.guestGuide.filter(
-          (g) => g.category === activeTab || (activeTab === 'services' && g.category === 'local')
+          (g) => g.category === activeTab
         );
 
   const itemCount = activeTab === 'apps' ? apps.length : filteredItems.length;
@@ -140,21 +142,27 @@ export function GuestGuideModal({
   useEffect(() => {
     if (!open || activeTab !== 'apps') return;
     setAppsStatus('loading');
+    const onApps = (event: Event) => {
+      try {
+        const json = (event as CustomEvent<string>).detail;
+        setApps(parseLaunchableApps(json));
+        setAppsStatus('ready');
+      } catch { setApps([]); setAppsStatus('unavailable'); }
+    };
+    window.addEventListener('tv-apps-loaded', onApps);
     const timer = window.setTimeout(() => {
       try {
-        if (!window.AndroidBridge?.getLaunchableApps) {
-          setApps([]);
-          setAppsStatus('unavailable');
-          return;
+        if (window.AndroidBridge?.requestLaunchableApps) {
+          window.AndroidBridge.requestLaunchableApps();
+        } else if (window.AndroidBridge?.getLaunchableApps) {
+          setApps(parseLaunchableApps(window.AndroidBridge.getLaunchableApps()));
+          setAppsStatus('ready');
+        } else {
+          setApps([]); setAppsStatus('unavailable');
         }
-        setApps(parseLaunchableApps(window.AndroidBridge.getLaunchableApps()));
-        setAppsStatus('ready');
-      } catch {
-        setApps([]);
-        setAppsStatus('unavailable');
-      }
+      } catch { setApps([]); setAppsStatus('unavailable'); }
     }, 0);
-    return () => window.clearTimeout(timer);
+    return () => { window.clearTimeout(timer); window.removeEventListener('tv-apps-loaded', onApps); };
   }, [open, activeTab]);
 
   function activateApp(app: LaunchableApp) {
@@ -187,8 +195,18 @@ export function GuestGuideModal({
   // Keep the focused card visible inside the scrollable grid.
   useEffect(() => {
     if (focusZone !== 'items') return;
-    itemRefs.current[focusedItemIdx]?.scrollIntoView?.({ block: 'nearest' });
+    const container = contentRef.current;
+    const item = itemRefs.current[focusedItemIdx];
+    if (!container || !item) return;
+    const view = container.getBoundingClientRect();
+    const rect = item.getBoundingClientRect();
+    if (rect.top < view.top + 4) container.scrollTop += rect.top - view.top - 4;
+    else if (rect.bottom > view.bottom - 4) container.scrollTop += rect.bottom - view.bottom + 4;
   }, [focusZone, focusedItemIdx, activeTabIdx]);
+
+  useEffect(() => {
+    if (contentRef.current) contentRef.current.scrollTop = 0;
+  }, [activeTabIdx, detailIdx]);
 
   // Configurable inactivity auto-return timer (returns to main TV display)
   useEffect(() => {
@@ -217,6 +235,7 @@ export function GuestGuideModal({
 
     const onKeyDown = (e: KeyboardEvent) => {
       const k = tvKey(e);
+      if (e.repeat) { if (k) e.preventDefault(); return; }
       // An open card detail is the innermost layer: Back/OK/▲ return to the grid first.
       if (detailIdx !== null) {
         if (k === 'down') {
@@ -230,12 +249,12 @@ export function GuestGuideModal({
           setDetailIdx(null);
         } else if (k === 'right' && itemCount > 0) {
           e.preventDefault();
-          const next = (detailIdx + 1) % itemCount;
+          const next = Math.min(detailIdx + 1, itemCount - 1);
           setDetailIdx(next);
           setFocusedItemIdx(next);
         } else if (k === 'left' && itemCount > 0) {
           e.preventDefault();
-          const prev = (detailIdx - 1 + itemCount) % itemCount;
+          const prev = Math.max(detailIdx - 1, 0);
           setDetailIdx(prev);
           setFocusedItemIdx(prev);
         }
@@ -251,34 +270,33 @@ export function GuestGuideModal({
       if (focusZone === 'tabs') {
         if (k === 'right') {
           e.preventDefault();
-          setActiveTabIdx((prev) => (prev + 1) % TABS.length);
+          setActiveTabIdx((prev) => Math.min(prev + 1, TABS.length - 1));
           setFocusedItemIdx(0);
         } else if (k === 'left') {
           e.preventDefault();
-          setActiveTabIdx((prev) => (prev - 1 + TABS.length) % TABS.length);
+          setActiveTabIdx((prev) => Math.max(prev - 1, 0));
           setFocusedItemIdx(0);
-        } else if (k === 'down' && itemCount > 0) {
+        } else if ((k === 'down' || k === 'ok') && itemCount > 0 && activeTab !== 'wifi') {
           e.preventDefault();
           setFocusZone('items');
           setFocusedItemIdx(0);
         } else if (k === 'up') {
           e.preventDefault();
-          onClose();
         }
       } else {
         // Navigating inside cards / apps grid
         if (k === 'right' && itemCount > 0) {
           e.preventDefault();
-          setFocusedItemIdx((prev) => (prev + 1) % itemCount);
+          setFocusedItemIdx((prev) => moveGrid(prev, itemCount, columns, 'right'));
         } else if (k === 'left' && itemCount > 0) {
           e.preventDefault();
-          setFocusedItemIdx((prev) => (prev - 1 + itemCount) % itemCount);
+          setFocusedItemIdx((prev) => moveGrid(prev, itemCount, columns, 'left'));
         } else if (k === 'down') {
           e.preventDefault();
-          if (focusedItemIdx + columns < itemCount) setFocusedItemIdx(focusedItemIdx + columns);
+          setFocusedItemIdx((prev) => moveGrid(prev, itemCount, columns, 'down'));
         } else if (k === 'up') {
           e.preventDefault();
-          if (focusedItemIdx - columns >= 0) setFocusedItemIdx(focusedItemIdx - columns);
+          if (focusedItemIdx - columns >= 0) setFocusedItemIdx((prev) => moveGrid(prev, itemCount, columns, 'up'));
           else setFocusZone('tabs');
         } else if (k === 'ok') {
           e.preventDefault();
@@ -326,13 +344,13 @@ export function GuestGuideModal({
             onClick={onClose}
             className="flex shrink-0 items-center gap-2 rounded-md border border-[#d5b77e]/45 bg-[#142117]/80 px-5 py-3 text-base font-medium text-[#f4ecdf] transition hover:bg-[#d5b77e]/20"
           >
-            <span>▲ или Back — вернуться</span>
+            <span>Back — на главный экран</span>
             <X className="h-5 w-5" />
           </button>
         </div>
 
         {/* D-Pad Tab Bar with Visible Focus Rings */}
-        <div ref={tabsRef} className="tv-guide-tabs mt-4 flex shrink-0 items-center gap-2 overflow-x-auto no-scrollbar">
+        <div ref={tabsRef} className="tv-guide-tabs mt-4 grid shrink-0 grid-cols-7 gap-1">
           {TABS.map((tab, idx) => {
             const Icon = tab.icon;
             const isSelected = idx === activeTabIdx;
@@ -347,14 +365,14 @@ export function GuestGuideModal({
                   setFocusZone('tabs');
                   setFocusedItemIdx(0);
                 }}
-                className={`flex shrink-0 items-center gap-2 min-h-[52px] rounded-md px-5 py-3 text-base font-semibold outline-none ${
+                className={`flex min-w-0 items-center justify-center gap-1 min-h-[48px] rounded-md px-1 py-2 text-sm font-semibold outline-none ${
                   isSelected
                     ? 'bg-[#dfc897] text-[#172019] shadow-lg'
                     : 'border border-[#d5b77e]/25 bg-[#26382b] text-[#f4ecdf]/90 hover:bg-[#354b38]'
                 } ${isFocused ? 'ring-2 ring-[#ead6a9] ring-offset-2 ring-offset-[#121d16]' : ''}`}
               >
-                <Icon className="h-5 w-5" />
-                {tab.label}
+                <Icon className="h-4 w-4 shrink-0" />
+                <span className="truncate">{tab.label}</span>
               </button>
             );
           })}
@@ -419,7 +437,7 @@ export function GuestGuideModal({
               {appsStatus === 'loading' && <p className="text-lg text-[#f4ecdf]">Загрузка приложений…</p>}
               {appsStatus === 'unavailable' && <p className="text-lg text-[#f4ecdf]">Список доступен на ТВ с обновлённым пилотным приложением.</p>}
               {appsStatus === 'ready' && apps.length === 0 && <p className="text-lg text-[#f4ecdf]">Запускаемые приложения не найдены.</p>}
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-4 gap-3">
                 {apps.map((app, idx) => {
                   const isFocused = focusZone === 'items' && focusedItemIdx === idx;
                   return (
@@ -427,11 +445,11 @@ export function GuestGuideModal({
                       ref={(el) => { itemRefs.current[idx] = el; }}
                       data-testid={`guide-app-${idx}`} data-focused={isFocused ? 'true' : undefined}
                       onClick={() => { setFocusZone('items'); setFocusedItemIdx(idx); activateApp(app); }}
-                      className={`flex min-h-[88px] items-center gap-4 rounded-md border bg-[#243528] p-4 text-left outline-none ${
+                      className={`flex min-h-[125px] flex-col items-center justify-center gap-2 rounded-md border bg-[#243528] p-3 text-center outline-none ${
                         isFocused ? 'border-[#ead6a9] ring-2 ring-[#ead6a9]' : 'border-white/15'
                       }`}>
-                      <Tv className="h-7 w-7 shrink-0 text-[#e9d2a3]" />
-                      <span className="min-w-0 break-words text-lg font-semibold text-white">{app.name}</span>
+                      {app.icon ? <img src={app.icon} alt="" className="h-14 w-14 object-contain" /> : <Tv className="h-14 w-14 shrink-0 text-[#e9d2a3]" />}
+                      <span className="min-w-0 break-words text-sm font-semibold text-white">{app.name}</span>
                     </button>
                   );
                 })}

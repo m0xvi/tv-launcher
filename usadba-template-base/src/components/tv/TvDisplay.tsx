@@ -328,10 +328,11 @@ export function TvDisplay() {
     const onKeyDown = (e: KeyboardEvent) => {
       if (guideOpen) return;
       const key = tvKey(e);
+      if (e.repeat) { if (key) e.preventDefault(); return; }
       if (sideIndex !== null) {
         if (key === 'up' || key === 'down') {
           e.preventDefault();
-          setSideIndex((sideIndex + (key === 'down' ? 1 : SIDE_NAV.length - 1)) % SIDE_NAV.length);
+          setSideIndex(Math.max(0, Math.min(SIDE_NAV.length - 1, sideIndex + (key === 'down' ? 1 : -1))));
         } else if (key === 'right' || key === 'back') {
           e.preventDefault();
           setSideIndex(null);
@@ -345,7 +346,7 @@ export function TvDisplay() {
         setSideIndex(0);
       } else if (key === 'right' || key === 'left') {
         e.preventDefault();
-        setHomeNavIndex((i) => (i + (key === 'right' ? 1 : HOME_NAV.length - 1)) % HOME_NAV.length);
+        setHomeNavIndex((i) => Math.max(0, Math.min(HOME_NAV.length - 1, i + (key === 'right' ? 1 : -1))));
       } else if (key === 'ok' || key === 'down') {
         e.preventDefault();
         openGuideAt(HOME_NAV[homeNavIndex].tab);

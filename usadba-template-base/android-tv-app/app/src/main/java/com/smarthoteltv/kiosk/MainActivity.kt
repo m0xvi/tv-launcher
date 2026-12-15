@@ -3,6 +3,10 @@ package com.smarthoteltv.kiosk
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.util.Base64
+import java.io.ByteArrayOutputStream
 import org.json.JSONArray
 import org.json.JSONObject
 import android.os.Bundle
@@ -118,23 +122,54 @@ class MainActivity : Activity() {
      * or clear the pairing (AUD-041).
      */
     inner class AndroidBridge {
-        // Names of launchable activities visible to Android; never enumerates hidden packages.
+        // Keep the legacy synchronous method for older web versions.
         @JavascriptInterface
-        fun getLaunchableApps(): String {
-            if (!isTrusted(currentUrl)) return "[]"
-            val apps = linkedMapOf<String, String>()
+        fun getLaunchableApps(): String = if (isTrusted(currentUrl)) listApps(false) else "[]"
+
+        // Icon rasterization runs off the WebView and UI threads so the menu stays responsive.
+        @JavascriptInterface
+        fun requestLaunchableApps() {
+            if (!isTrusted(currentUrl)) return
+            Thread {
+                val json = try { listApps(true) } catch (_: Exception) { "[]" }
+                mainHandler.post {
+                    if (isTrusted(currentUrl)) {
+                        webView.evaluateJavascript(
+                            "window.dispatchEvent(new CustomEvent('tv-apps-loaded',{detail:${JSONObject.quote(json)}}));",
+                            null
+                        )
+                    }
+                }
+            }.start()
+        }
+
+        private fun listApps(withIcons: Boolean): String {
+            val apps = linkedMapOf<String, Pair<String, android.content.pm.ResolveInfo>>()
             for (category in listOf(Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER)) {
                 val intent = Intent(Intent.ACTION_MAIN).addCategory(category)
                 for (item in packageManager.queryIntentActivities(intent, 0)) {
                     val pkg = item.activityInfo?.packageName ?: continue
                     if (pkg == packageName || !KioskPolicy.isValidPackageName(pkg)) continue
                     val label = item.loadLabel(packageManager)?.toString()?.trim().orEmpty()
-                    if (label.isNotEmpty()) apps.putIfAbsent(pkg, label)
+                    if (label.isNotEmpty()) apps.putIfAbsent(pkg, label.take(255) to item)
                 }
             }
             val result = JSONArray()
-            apps.entries.sortedBy { it.value.lowercase() }.forEach { (pkg, label) ->
-                result.put(JSONObject().put("packageName", pkg).put("name", label))
+            apps.entries.sortedBy { it.value.first.lowercase() }.forEach { (pkg, info) ->
+                val obj = JSONObject().put("packageName", pkg).put("name", info.first)
+                if (withIcons) {
+                    try {
+                        val drawable = info.second.loadIcon(packageManager)
+                        val bitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
+                        drawable.setBounds(0, 0, 96, 96)
+                        drawable.draw(Canvas(bitmap))
+                        val bytes = ByteArrayOutputStream()
+                        bitmap.compress(Bitmap.CompressFormat.PNG, 100, bytes)
+                        bitmap.recycle()
+                        obj.put("icon", "data:image/png;base64," + Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP))
+                    } catch (_: Exception) { /* App may have no usable icon. */ }
+                }
+                result.put(obj)
             }
             return result.toString()
         }
@@ -177,18 +212,15 @@ class MainActivity : Activity() {
         )
     }
 
-    // Forward TV remote D-pad keys + OK/Enter + Back directly into the React TV Display
+    // Consume repeats and key-up events for handled keys: one physical press, one move.
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_DOWN) {
-            val jsKey = KioskPolicy.jsKeyFor(event.keyCode)
-            if (jsKey != null) {
-                webView.evaluateJavascript(
-                    "window.dispatchEvent(new KeyboardEvent('keydown', { key: '$jsKey', bubbles: true }));",
-                    null
-                )
-                return true
-            }
+        val jsKey = KioskPolicy.jsKeyFor(event.keyCode) ?: return super.dispatchKeyEvent(event)
+        if (event.action == KeyEvent.ACTION_DOWN && KioskPolicy.shouldForwardKeyDown(event.repeatCount)) {
+            webView.evaluateJavascript(
+                "window.dispatchEvent(new KeyboardEvent('keydown', { key: '$jsKey', bubbles: true }));",
+                null
+            )
         }
-        return super.dispatchKeyEvent(event)
+        return true
     }
 }

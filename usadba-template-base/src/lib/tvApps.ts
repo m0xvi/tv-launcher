@@ -1,4 +1,4 @@
-export type LaunchableApp = { name: string; packageName: string };
+export type LaunchableApp = { name: string; packageName: string; icon?: string };
 
 /** Accept only app names and Android package identifiers from the native bridge. */
 export function parseLaunchableApps(json: string): LaunchableApp[] {
@@ -10,6 +10,8 @@ export function parseLaunchableApps(json: string): LaunchableApp[] {
     if (!item.name.trim() || item.name.length > 255 || item.packageName.length > 255 ||
         !/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(item.packageName) || seen.has(item.packageName)) return false;
     seen.add(item.packageName);
+    if (typeof item.icon !== 'string' || item.icon.length > 100_000 ||
+        !/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(item.icon)) delete item.icon;
     return true;
   });
 }

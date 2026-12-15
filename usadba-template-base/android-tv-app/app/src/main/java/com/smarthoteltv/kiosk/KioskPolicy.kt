@@ -62,6 +62,8 @@ object KioskPolicy {
 
     fun isValidPackageName(name: String?): Boolean = name != null && name.length <= 255 && packageNamePattern.matches(name)
 
+    fun shouldForwardKeyDown(repeatCount: Int): Boolean = repeatCount == 0
+
     /** The browser key the web TV app listens for, for a remote-control key code. */
     fun jsKeyFor(keyCode: Int): String? = when (keyCode) {
         KEYCODE_DPAD_DOWN -> "ArrowDown"

@@ -12,3 +12,12 @@ test('launchable apps are validated and deduplicated', () => {
   assert.deepEqual(list, [{ name: 'Видео', packageName: 'com.example.video' }]);
   assert.throws(() => parseLaunchableApps('{}'));
 });
+
+test('only bounded PNG data URLs are accepted as native icons', () => {
+  const apps = parseLaunchableApps(JSON.stringify([
+    { name: 'One', packageName: 'org.example.one', icon: 'data:image/png;base64,YQ==' },
+    { name: 'Two', packageName: 'org.example.two', icon: 'https://example.org/a.png' },
+  ]));
+  assert.equal(apps[0].icon, 'data:image/png;base64,YQ==');
+  assert.equal(apps[1].icon, undefined);
+});

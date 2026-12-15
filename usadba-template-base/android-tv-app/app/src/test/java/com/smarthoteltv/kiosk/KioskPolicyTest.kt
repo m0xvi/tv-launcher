@@ -62,6 +62,13 @@ class KioskPolicyTest {
     }
 
     @Test
+    fun heldRemoteKeyDoesNotGenerateAdditionalMoves() {
+        assertTrue(KioskPolicy.shouldForwardKeyDown(0))
+        assertFalse(KioskPolicy.shouldForwardKeyDown(1))
+        assertFalse(KioskPolicy.shouldForwardKeyDown(5))
+    }
+
+    @Test
     fun remoteKeysMapToTheKeysTheTvPageHandles() {
         assertEquals("ArrowUp", KioskPolicy.jsKeyFor(KioskPolicy.KEYCODE_DPAD_UP))
         assertEquals("ArrowDown", KioskPolicy.jsKeyFor(KioskPolicy.KEYCODE_DPAD_DOWN))
