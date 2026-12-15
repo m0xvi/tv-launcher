@@ -76,4 +76,5 @@ jobs:
         with:
           name: android-pilot-apk
           path: pilot-artifact/
+          retention-days: 1
           if-no-files-found: error
