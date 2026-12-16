@@ -1,7 +1,11 @@
+import { isAllowedGuestPackage } from '../../../server/guestAppPolicy';
 import { useState } from 'react';
 import { Plus, Save, Trash2, Upload, X } from 'lucide-react';
 import type { AmenityItem, GuestGuideItem, HouseRuleItem, Property, WifiSecurity } from '../../../server/types';
 import { updatePropertyApi, uploadImage } from '../../lib/api';
+import { changedSettings } from '../../lib/changedSettings';
+import { GUEST_ENTERTAINMENT_PACKAGES } from '../../lib/tvApps';
+import { CustomGuideEditor } from './CustomGuideEditor';
 
 interface PropertySettingsModalProps {
   property: Property;
@@ -17,6 +21,18 @@ const ACCENT_PRESETS = [
   { label: 'Тёплый камень', hex: '#8a765d' },
 ];
 
+const APP_TITLES: Record<string, string> = {
+  'com.google.android.youtube.tv': 'YouTube',
+  'com.netflix.ninja': 'Netflix',
+  'com.amazon.amazonvideo.livingroom': 'Prime Video',
+  'ru.kinopoisk.tv': 'Кинопоиск',
+  'ru.ivi.client': 'Иви',
+  'ru.rt.video.app.tv': 'Wink',
+  'ru.rutube.app': 'RUTUBE',
+  'com.vk.tv': 'VK Видео',
+  'ru.more.play': 'ru.more.play',
+};
+
 const CITY_PRESETS = [
   { label: 'Орловка', lat: 54.77, lon: 20.60, timezone: 'Europe/Kaliningrad' },
   { label: 'Калининград', lat: 54.71, lon: 20.51, timezone: 'Europe/Kaliningrad' },
@@ -31,7 +47,7 @@ export function PropertySettingsModal({
   onClose,
   onSaved,
 }: PropertySettingsModalProps) {
-  const [tab, setTab] = useState<'general' | 'amenities' | 'guide'>('general');
+  const [tab, setTab] = useState<'general' | 'amenities' | 'guide' | 'sections' | 'apps'>('general');
 
   const [name, setName] = useState(property.name);
   const [subtitle, setSubtitle] = useState(property.subtitle);
@@ -70,6 +86,10 @@ export function PropertySettingsModal({
   const [houseRules, setHouseRules] = useState<HouseRuleItem[]>(property.houseRules);
   const [guestGuide, setGuestGuide] = useState<GuestGuideItem[]>(property.guestGuide);
 
+  const [customGuide, setCustomGuide] = useState(property.customGuide ?? []);
+  const [guestApps, setGuestApps] = useState<string[]>(property.guestAppPackages ?? [...GUEST_ENTERTAINMENT_PACKAGES]);
+  const [newGuestApp, setNewGuestApp] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   async function handleAssetUpload(
@@ -79,6 +99,7 @@ export function PropertySettingsModal({
     const file = e.target.files?.[0];
     if (!file) return;
     setUploadingField(field);
+    setFormError(null);
     try {
       const { url } = await uploadImage(file, {
         propertyId: property.id,
@@ -87,6 +108,8 @@ export function PropertySettingsModal({
       if (field === 'logo') setLogoUrl(url);
       if (field === 'welcome') setDefaultWelcomeImage(url);
       if (field === 'checkout') setDefaultCheckoutImage(url);
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : 'Не удалось загрузить изображение.');
     } finally {
       setUploadingField(null);
     }
@@ -95,8 +118,9 @@ export function PropertySettingsModal({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
+    setFormError(null);
     try {
-      await updatePropertyApi(property.id, {
+      const candidate: Partial<Property> = {
         name: name.trim(),
         subtitle: subtitle.trim(),
         locationLabel: locationLabel.trim(),
@@ -130,9 +154,29 @@ export function PropertySettingsModal({
         amenities,
         houseRules,
         guestGuide,
-      });
+        customGuide,
+        guestAppPackages: guestApps,
+      };
+      const baseline: Partial<Property> = {
+        ...property,
+        customGuide: property.customGuide ?? [],
+        guestAppPackages: property.guestAppPackages ?? [...GUEST_ENTERTAINMENT_PACKAGES],
+        wifiSecurity: property.wifiSecurity || (property.wifiPassword ? 'WPA' : 'nopass'),
+        wifiHidden: Boolean(property.wifiHidden),
+        guideInactivitySeconds: property.guideInactivitySeconds || 120,
+        fontTheme: property.fontTheme || 'heritage',
+        showWifi: property.showWifi !== false,
+        showWeather: property.showWeather !== false,
+        showAmenities: property.showAmenities !== false,
+        showHouseRules: property.showHouseRules !== false,
+        showContact: property.showContact !== false,
+      };
+      const patch = changedSettings(candidate, baseline);
+      if (Object.keys(patch).length) await updatePropertyApi(property.id, patch);
       onSaved();
       onClose();
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : 'Не удалось сохранить настройки.');
     } finally {
       setSaving(false);
     }
@@ -150,7 +194,7 @@ export function PropertySettingsModal({
         <div className="flex items-center justify-between border-b border-white/10 pb-4">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-amber-300">
-              {property.type === 'hotel' ? 'Hotel Branding' : 'Short-let Branding'}
+              {property.type === 'hotel' ? 'Оформление отеля' : 'Оформление объекта'}
             </p>
             <h2 className="text-xl font-bold">Настройки отеля и контент ТВ</h2>
           </div>
@@ -163,12 +207,14 @@ export function PropertySettingsModal({
         </div>
 
         {/* Sub-tabs */}
-        <div className="mt-4 flex gap-2 border-b border-white/10 pb-3">
+        <div className="mt-4 flex flex-wrap gap-2 border-b border-white/10 pb-3">
           {(
             [
               ['general', 'Бренд и Wi-Fi'],
               ['amenities', 'Удобства и правила'],
-              ['guide', 'Гид по отелю на ТВ'],
+              ['guide', 'Карточки гида'],
+              ['sections', 'Свои разделы'],
+              ['apps', 'Приложения'],
             ] as const
           ).map(([id, label]) => (
             <button
@@ -393,9 +439,7 @@ export function PropertySettingsModal({
                   <div className="mt-2 grid grid-cols-2 gap-2 text-xs text-white/80">
                     <label className="flex gap-2"><input type="checkbox" checked={showWifi} onChange={(e) => setShowWifi(e.target.checked)} /> Wi-Fi и QR</label>
                     <label className="flex gap-2"><input type="checkbox" checked={showWeather} onChange={(e) => setShowWeather(e.target.checked)} /> Погода</label>
-                    <label className="flex gap-2"><input type="checkbox" checked={showAmenities} onChange={(e) => setShowAmenities(e.target.checked)} /> Удобства</label>
-                    <label className="flex gap-2"><input type="checkbox" checked={showHouseRules} onChange={(e) => setShowHouseRules(e.target.checked)} /> Правила</label>
-                    <label className="flex gap-2"><input type="checkbox" checked={showContact} onChange={(e) => setShowContact(e.target.checked)} /> Контакт ресепшена</label>
+
                   </div>
                 </div>
               </div>
@@ -436,7 +480,7 @@ export function PropertySettingsModal({
                   <label className="block text-[11px] font-medium text-white/70">Логотип отеля</label>
                   <label className="mt-1.5 inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-white/10 px-3 py-2 text-xs hover:bg-white/20">
                     <Upload className="h-3.5 w-3.5" />
-                    <span>{uploadingField === 'logo' ? 'Uploading...' : 'Upload Logo'}</span>
+                    <span>{uploadingField === 'logo' ? 'Загрузка…' : 'Загрузить логотип'}</span>
                     <input
                       type="file"
                       accept="image/*"
@@ -449,7 +493,7 @@ export function PropertySettingsModal({
                   <label className="block text-[11px] font-medium text-white/70">Фон приветствия</label>
                   <label className="mt-1.5 inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-white/10 px-3 py-2 text-xs hover:bg-white/20">
                     <Upload className="h-3.5 w-3.5" />
-                    <span>{uploadingField === 'welcome' ? 'Uploading...' : 'Upload Welcome BG'}</span>
+                    <span>{uploadingField === 'welcome' ? 'Загрузка…' : 'Загрузить фон'}</span>
                     <input
                       type="file"
                       accept="image/*"
@@ -462,7 +506,7 @@ export function PropertySettingsModal({
                   <label className="block text-[11px] font-medium text-white/70">Фон экрана выезда</label>
                   <label className="mt-1.5 inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-white/10 px-3 py-2 text-xs hover:bg-white/20">
                     <Upload className="h-3.5 w-3.5" />
-                    <span>{uploadingField === 'checkout' ? 'Uploading...' : 'Upload Checkout BG'}</span>
+                    <span>{uploadingField === 'checkout' ? 'Загрузка…' : 'Загрузить фон'}</span>
                     <input
                       type="file"
                       accept="image/*"
@@ -479,7 +523,7 @@ export function PropertySettingsModal({
             <div className="space-y-5">
               <div>
                 <div className="mb-2 flex items-center justify-between">
-                  <h3 className="text-sm font-semibold">Удобства на экране ТВ (до 5)</h3>
+                  <h3 className="text-sm font-semibold">Удобства объекта (на главном экране «Усадьбы» скрыты)</h3>
                   <button
                     type="button"
                     onClick={() =>
@@ -548,7 +592,7 @@ export function PropertySettingsModal({
 
               <div>
                 <div className="mb-2 flex items-center justify-between">
-                  <h3 className="text-sm font-semibold">Правила проживания</h3>
+                  <h3 className="text-sm font-semibold">Правила проживания (на главном экране «Усадьбы» скрыты)</h3>
                   <button
                     type="button"
                     onClick={() =>
@@ -694,21 +738,45 @@ export function PropertySettingsModal({
             </div>
           )}
 
+          {tab === 'sections' && <CustomGuideEditor nodes={customGuide} onChange={setCustomGuide} />}
+          {tab === 'apps' && <div className="space-y-3">
+            <h3 className="text-sm font-semibold">Приложения в гостевой витрине</h3>
+            <p className="text-xs text-white/65">Добавляйте только приложения для просмотра. На ТВ появятся только установленные и доступные к запуску приложения из списка. Это не установка и не блокировка системных настроек.</p>
+            <div className="grid gap-2 sm:grid-cols-2">{[...GUEST_ENTERTAINMENT_PACKAGES].map(pkg => <label key={pkg} className="flex items-center gap-3 rounded-lg border border-white/10 bg-black/30 px-3 py-2">
+              <input type="checkbox" checked={guestApps.includes(pkg)} onChange={event => setGuestApps(current => event.target.checked ? [...current, pkg] : current.filter(value => value !== pkg))} />
+              <span className="min-w-0"><span className="block text-sm">{APP_TITLES[pkg] || pkg}</span><span className="block break-all font-mono text-xs text-white/50">{pkg}</span></span>
+            </label>)}</div>
+            {guestApps.filter(pkg => !GUEST_ENTERTAINMENT_PACKAGES.has(pkg)).map(pkg => <div key={pkg} className="flex items-center gap-2 rounded-lg border border-white/10 bg-black/30 px-3 py-2">
+              <span className="min-w-0 flex-1 break-all font-mono text-xs">{pkg}</span>
+              <button type="button" aria-label={`Убрать ${pkg}`} onClick={() => setGuestApps(current => current.filter(value => value !== pkg))} className="rounded-lg p-1 text-rose-300"><Trash2 className="h-4 w-4" /></button>
+            </div>)}
+            <div className="flex gap-2"><input value={newGuestApp} onChange={event => setNewGuestApp(event.target.value)} placeholder="Например, com.example.tv" className="min-w-0 flex-1 rounded-lg border border-white/15 bg-black/50 px-3 py-2 text-sm" />
+              <button type="button" onClick={() => {
+                const pkg = newGuestApp.trim();
+                if (!/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(pkg) || pkg.length > 255) { setFormError('Укажите корректное имя пакета Android.'); return; }
+                if (!isAllowedGuestPackage(pkg)) { setFormError('Системные приложения и настройки нельзя добавить в гостевую витрину.'); return; }
+                if (guestApps.includes(pkg)) { setFormError('Это приложение уже добавлено.'); return; }
+                if (guestApps.length >= 80) { setFormError('Можно добавить не более 80 приложений.'); return; }
+                setGuestApps(current => [...current, pkg]); setNewGuestApp(''); setFormError(null);
+              }} className="rounded-lg bg-white/10 px-3 py-2 text-sm">Добавить</button></div>
+          </div>}
+          {formError && <p role="alert" className="rounded-lg border border-rose-400/30 bg-rose-400/10 p-3 text-sm text-rose-200">{formError}</p>}
+          <p className="text-xs text-white/60">После сохранения настройки отправляются на все экраны объекта. Устройства и приложения не устанавливаются и не изменяются.</p>
           <div className="flex justify-end gap-2.5 border-t border-white/10 pt-4">
             <button
               type="button"
               onClick={onClose}
               className="rounded-xl border border-white/15 px-4 py-2 text-sm text-white/80 hover:bg-white/10"
             >
-              Cancel
+              Отмена
             </button>
             <button
               type="submit"
-              disabled={saving}
+              disabled={saving || uploadingField !== null}
               className="inline-flex items-center gap-2 rounded-xl bg-amber-400 px-5 py-2 text-sm font-semibold text-neutral-950 hover:bg-amber-300"
             >
               <Save className="h-4 w-4" />
-              {saving ? 'Updating TVs...' : 'Save & Broadcast to All Rooms'}
+              {saving ? 'Сохранение…' : 'Сохранить настройки'}
             </button>
           </div>
         </form>

@@ -2,6 +2,7 @@ import { tvBackground } from '../../lib/tvBackground';
 import { useEffect, useRef, useState } from 'react';
 import { tvKey } from '../../lib/tvKeys';
 import { moveGrid } from '../../lib/tvGrid';
+import { customGuideLevel } from '../../lib/customGuide';
 import { parseLaunchableApps, guestEntertainmentApps, type LaunchableApp } from '../../lib/tvApps';
 import {
   BedDouble,
@@ -15,7 +16,7 @@ import {
   Wifi,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
-import type { Property, TvPayload } from '../../../server/types';
+import type { CustomGuideNode, Property, TvPayload } from '../../../server/types';
 import { WifiQrCard } from './WifiQrCard';
 import { CornerOrnament } from './Ornament';
 
@@ -59,6 +60,7 @@ const TABS = [
   { id: 'local', label: 'Места', icon: MapPin },
   { id: 'wifi', label: 'Wi-Fi', icon: Wifi },
   { id: 'apps', label: 'Приложения', icon: Tv },
+  { id: 'custom', label: 'Разделы', icon: Sparkles },
 ] as const;
 
 type TabId = (typeof TABS)[number]['id'];
@@ -89,6 +91,8 @@ export function GuestGuideModal({
   const [appsStatus, setAppsStatus] = useState<'loading' | 'ready' | 'unavailable'>('loading');
   /** Index (in the current tab) of the guide card opened with OK/Enter, or null. */
   const [detailIdx, setDetailIdx] = useState<number | null>(null);
+  const [customPath, setCustomPath] = useState<number[]>([]);
+  const [customDetail, setCustomDetail] = useState<CustomGuideNode | null>(null);
   const inactivityRef = useRef<number | null>(null);
   const feedbackTimerRef = useRef<number | null>(null);
   const itemRefs = useRef<Array<HTMLElement | null>>([]);
@@ -114,6 +118,8 @@ export function GuestGuideModal({
       setActiveTabIdx(idx);
       setFocusZone('tabs');
       setFocusedItemIdx(0);
+      setCustomPath([]);
+      setCustomDetail(null);
       // The home screen's “Об отеле” entry opens the hotel story directly.
       const hotelIndex = initialTab === 'local'
         ? property.guestGuide.filter((item) => item.category === 'local').findIndex((item) => item.title.trim().toLocaleLowerCase('ru') === 'об отеле')
@@ -129,7 +135,11 @@ export function GuestGuideModal({
           (g) => g.category === activeTab
         );
 
-  const itemCount = activeTab === 'apps' ? apps.length : filteredItems.length;
+  const customRoots = property.customGuide ?? [];
+  const customLevel = customGuideLevel(customRoots, customPath);
+  const customParent = customLevel.parent;
+  const customItems = customLevel.items;
+  const itemCount = activeTab === 'apps' ? apps.length : activeTab === 'custom' ? customItems.length : filteredItems.length;
 
   const pageSize = activeTab === 'apps' ? APP_PAGE_SIZE : GUIDE_PAGE_SIZE;
   const page = Math.floor(focusedItemIdx / pageSize);
@@ -139,7 +149,34 @@ export function GuestGuideModal({
   const conciergeUrl = conciergePath ? `${window.location.origin}${conciergePath}` : '';
 
   const columns = activeTab === 'apps' ? APP_COLUMNS : GUIDE_COLUMNS;
-  const detailItem = detailIdx !== null && activeTab !== 'apps' ? filteredItems[detailIdx] ?? null : null;
+  const detailItem = customDetail
+    ? { ...customDetail, category: 'local' as const, highlight: undefined }
+    : detailIdx !== null && activeTab !== 'apps' && activeTab !== 'custom' ? filteredItems[detailIdx] ?? null : null;
+
+  function openCustomNode(index: number) {
+    const node = customItems[index];
+    if (!node) return;
+    if (node.children.length) {
+      setCustomPath(prev => [...prev, index - customLevel.offset]);
+      setFocusedItemIdx(0);
+    } else {
+      setFocusedItemIdx(index);
+      setCustomDetail(node);
+    }
+  }
+  function leaveCustomLevel() {
+    if (!customPath.length) return;
+    const previousPath = customPath.slice(0, -1);
+    const priorLevel = customGuideLevel(customRoots, previousPath);
+    const selection = customPath[customPath.length - 1] + priorLevel.offset;
+    setCustomPath(previousPath);
+    setFocusedItemIdx(selection);
+  }
+  function backCustom() {
+    if (customDetail) { setCustomDetail(null); return; }
+    if (customPath.length) { leaveCustomLevel(); return; }
+    onClose();
+  }
 
   function showFeedback(message: string, ms: number) {
     if (feedbackTimerRef.current) window.clearTimeout(feedbackTimerRef.current);
@@ -154,7 +191,7 @@ export function GuestGuideModal({
     const onApps = (event: Event) => {
       try {
         const json = (event as CustomEvent<string>).detail;
-        setApps(guestEntertainmentApps(parseLaunchableApps(json)));
+        setApps(guestEntertainmentApps(parseLaunchableApps(json), property.guestAppPackages));
         setAppsStatus('ready');
       } catch { setApps([]); setAppsStatus('unavailable'); }
     };
@@ -164,7 +201,7 @@ export function GuestGuideModal({
         if (window.AndroidBridge?.requestLaunchableApps) {
           window.AndroidBridge.requestLaunchableApps();
         } else if (window.AndroidBridge?.getLaunchableApps) {
-          setApps(guestEntertainmentApps(parseLaunchableApps(window.AndroidBridge.getLaunchableApps())));
+          setApps(guestEntertainmentApps(parseLaunchableApps(window.AndroidBridge.getLaunchableApps()), property.guestAppPackages));
           setAppsStatus('ready');
         } else {
           setApps([]); setAppsStatus('unavailable');
@@ -172,7 +209,7 @@ export function GuestGuideModal({
       } catch { setApps([]); setAppsStatus('unavailable'); }
     }, 0);
     return () => { window.clearTimeout(timer); window.removeEventListener('tv-apps-loaded', onApps); };
-  }, [open, activeTab]);
+  }, [open, activeTab, property.guestAppPackages]);
 
   function activateApp(app: LaunchableApp) {
     if (!window.AndroidBridge?.launchApp) {
@@ -203,7 +240,7 @@ export function GuestGuideModal({
 
   useEffect(() => {
     if (contentRef.current) contentRef.current.scrollTop = 0;
-  }, [activeTabIdx, detailIdx]);
+  }, [activeTabIdx, detailIdx, customDetail, customPath]);
 
   // Configurable inactivity auto-return timer (returns to main TV display)
   useEffect(() => {
@@ -233,6 +270,12 @@ export function GuestGuideModal({
     const onKeyDown = (e: KeyboardEvent) => {
       const k = tvKey(e);
       if (e.repeat) { if (k) e.preventDefault(); return; }
+      if (activeTab === 'custom' && customDetail) {
+        if (k === 'down') { e.preventDefault(); contentRef.current?.scrollBy(0, 120); }
+        else if (k === 'up' && contentRef.current && contentRef.current.scrollTop > 0) { e.preventDefault(); contentRef.current.scrollBy(0, -120); }
+        else if (k === 'back' || k === 'ok' || k === 'up') { e.preventDefault(); setCustomDetail(null); }
+        return;
+      }
       // An open card detail is the innermost layer: Back/OK/▲ return to the grid first.
       if (detailIdx !== null) {
         if (k === 'down') {
@@ -260,17 +303,19 @@ export function GuestGuideModal({
 
       if (k === 'back') {
         e.preventDefault();
-        onClose();
+        if (activeTab === 'custom') backCustom(); else onClose();
         return;
       }
 
       if (focusZone === 'tabs') {
         if (k === 'right') {
           e.preventDefault();
+          setCustomPath([]); setCustomDetail(null);
           setActiveTabIdx((prev) => Math.min(prev + 1, TABS.length - 1));
           setFocusedItemIdx(0);
         } else if (k === 'left') {
           e.preventDefault();
+          setCustomPath([]); setCustomDetail(null);
           setActiveTabIdx((prev) => Math.max(prev - 1, 0));
           setFocusedItemIdx(0);
         } else if ((k === 'down' || k === 'ok') && itemCount > 0 && activeTab !== 'wifi') {
@@ -294,11 +339,14 @@ export function GuestGuideModal({
         } else if (k === 'up') {
           e.preventDefault();
           if (focusedItemIdx - columns >= 0) setFocusedItemIdx((prev) => moveGrid(prev, itemCount, columns, 'up'));
+          else if (activeTab === 'custom' && customPath.length) { leaveCustomLevel(); }
           else setFocusZone('tabs');
         } else if (k === 'ok') {
           e.preventDefault();
           if (activeTab === 'apps') {
             if (apps[focusedItemIdx]) activateApp(apps[focusedItemIdx]);
+          } else if (activeTab === 'custom') {
+            openCustomNode(focusedItemIdx);
           } else if (filteredItems[focusedItemIdx]) {
             setDetailIdx(focusedItemIdx);
           }
@@ -308,7 +356,7 @@ export function GuestGuideModal({
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose, focusZone, itemCount, activeTab, focusedItemIdx, detailIdx, columns, filteredItems, apps]);
+  }, [open, onClose, focusZone, itemCount, activeTab, focusedItemIdx, detailIdx, columns, filteredItems, apps, customPath, customDetail, customItems]);
 
   if (!present && !open) return null;
 
@@ -347,7 +395,7 @@ export function GuestGuideModal({
         </div>
 
         {/* D-Pad Tab Bar with Visible Focus Rings */}
-        <div ref={tabsRef} className="tv-guide-tabs mt-4 grid shrink-0 grid-cols-7 gap-1">
+        <div ref={tabsRef} className="tv-guide-tabs mt-4 grid shrink-0 grid-cols-8 gap-1">
           {TABS.map((tab, idx) => {
             const isSelected = idx === activeTabIdx;
             const isFocused = focusZone === 'tabs' && isSelected;
@@ -358,6 +406,7 @@ export function GuestGuideModal({
                 onClick={() => {
                   setActiveTabIdx(idx);
                   setDetailIdx(null);
+                  setCustomPath([]); setCustomDetail(null);
                   setFocusZone('tabs');
                   setFocusedItemIdx(0);
                 }}
@@ -417,16 +466,33 @@ export function GuestGuideModal({
                   {detailItem.description}
                 </p>
                 <div className="mt-6 flex flex-wrap items-center justify-between gap-4">
-                  <button type="button" onClick={() => setDetailIdx(null)} className="min-h-[52px] rounded-md border border-[#d5b77e]/50 bg-[#d5b77e]/10 px-6 py-3 text-base font-semibold text-[#f4ecdf] hover:bg-[#d5b77e]/20">
+                  <button type="button" onClick={() => { setDetailIdx(null); setCustomDetail(null); }} className="min-h-[52px] rounded-md border border-[#d5b77e]/50 bg-[#d5b77e]/10 px-6 py-3 text-base font-semibold text-[#f4ecdf] hover:bg-[#d5b77e]/20">
                     Вернуться к гиду
                   </button>
-                  <span className="text-base text-[#e5d6ba]/70">{(detailIdx ?? 0) + 1} / {itemCount}</span>
+                  {!customDetail && <span className="text-base text-[#e5d6ba]/70">{(detailIdx ?? 0) + 1} / {itemCount}</span>}
                 </div>
               </div>
             </div>
           ) : activeTab === 'wifi' ? (
             <div className="tv-guide-wifi mx-auto max-w-md" data-testid="guest-guide-wifi">
               <WifiQrCard {...effectiveWifi} />
+            </div>
+          ) : activeTab === 'custom' ? (
+            <div className="flex h-full min-h-0 flex-col">
+              {customParent && <p className="mb-2 shrink-0 truncate text-sm text-[#e5d6ba]">{customParent.title}{customParent.description ? ` · ${customParent.description}` : ''}</p>}
+              {!customItems.length && <p className="text-sm text-[#f4ecdf]/75">Разделы пока не добавлены.</p>}
+              <div key={`custom-${customPath.join('-')}-${page}`} className="tv-showcase-page grid min-h-0 flex-1 grid-cols-2 grid-rows-2 gap-2">
+                {customItems.slice(pageStart, pageStart + pageSize).map((item, offset) => {
+                  const idx = pageStart + offset;
+                  const focused = focusZone === 'items' && focusedItemIdx === idx;
+                  return <button type="button" key={item.id} data-testid={`custom-guide-${idx}`}
+                    onClick={() => { setFocusZone('items'); openCustomNode(idx); }}
+                    className={`flex min-h-0 flex-col justify-center overflow-hidden rounded-md border p-4 text-left outline-none ${focused ? 'border-[#e0c997] bg-[#354a36] ring-2 ring-[#ead6a9]' : 'border-[#d5b77e]/25 bg-[#203325]'}`}>
+                    <span className="font-serif text-xl text-[#f4ecdf]">{item.title}</span>
+                    <span className="mt-1 line-clamp-2 text-sm text-[#f4ecdf]/75">{item.description || (item.children.length ? 'Открыть раздел' : '')}</span>
+                  </button>;
+                })}
+              </div>
             </div>
           ) : activeTab === 'apps' ? (
             <div className="h-full">

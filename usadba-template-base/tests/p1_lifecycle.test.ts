@@ -146,6 +146,51 @@ describe('P1 lifecycle correctness', () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
+  it('custom guest sections and app selection persist without replacing the existing guide', async () => {
+    const created = await api('POST', '/api/admin/properties', {
+      token: superToken, body: { name: 'Custom guide test', type: 'hotel' },
+    });
+    assert.equal(created.status, 201);
+    const id = created.body.id;
+    const originalGuide = created.body.guestGuide;
+    const customGuide = [{ id: 'one', title: 'Отдых', description: 'Для гостей', children: [
+      { id: 'two', title: 'Бассейн', description: '', children: [
+        { id: 'three', title: 'Часы работы', description: 'Спросите на ресепшене', children: [] },
+      ] },
+    ] }];
+    const saved = await api('PUT', `/api/admin/properties/${id}`, {
+      token: superToken, body: { customGuide, guestAppPackages: ['com.google.android.youtube.tv'] },
+    });
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    assert.deepEqual(saved.body.customGuide, customGuide);
+    assert.deepEqual(saved.body.guestGuide, originalGuide);
+    assert.deepEqual(saved.body.guestAppPackages, ['com.google.android.youtube.tv']);
+    assert.equal((await api('PUT', `/api/admin/properties/${id}`, {
+      token: otherMgrToken, body: { customGuide: [] },
+    })).status, 403);
+    assert.equal((await api('PUT', `/api/admin/properties/${id}`, {
+      token: superToken, body: { customGuide: [{ id: 'bad', title: '', description: '', children: [] }] },
+    })).status, 400);
+    assert.equal((await api('PUT', `/api/admin/properties/${id}`, {
+      token: superToken, body: { guestAppPackages: ['not a package'] },
+    })).status, 400);
+    assert.equal((await api('PUT', `/api/admin/properties/${id}`, {
+      token: superToken, body: { guestAppPackages: ['com.tcl.settings'] },
+    })).status, 400);
+    const room = await newRoom(created.body);
+    const tv = await api('GET', `/api/tv/${room.id}`, { token: superToken });
+    assert.equal(tv.status, 200);
+    assert.deepEqual(tv.body.property.customGuide, customGuide);
+    assert.deepEqual(tv.body.property.guestAppPackages, ['com.google.android.youtube.tv']);
+    db.resetDbConnection();
+    assert.deepEqual(db.getPropertyById(id)!.customGuide, customGuide);
+    assert.deepEqual(db.getPropertyById(id)!.guestAppPackages, ['com.google.android.youtube.tv']);
+    const unrelated = await api('PUT', `/api/admin/properties/${id}`, { token: superToken, body: { subtitle: 'Новое описание' } });
+    assert.equal(unrelated.status, 200);
+    assert.deepEqual(unrelated.body.customGuide, customGuide);
+    assert.deepEqual(unrelated.body.guestGuide, originalGuide);
+  });
+
   // ---------- Item 9: reservation state machine ----------
 
   it('P1-9a: created → cancelled allowed; cancelled cannot be checked in or cancelled again', async () => {
@@ -269,6 +314,24 @@ describe('P1 lifecycle correctness', () => {
     assert.throws(() =>
       db.getDb().prepare('UPDATE rooms SET room_number = ? WHERE id = ?').run('ph-1', b.body.id)
     );
+  });
+
+  it('migration 008 keeps existing property and guide data untouched', () => {
+    const raw = new DatabaseSync(':memory:');
+    try {
+      for (const name of fs.readdirSync(path.join(process.cwd(), 'db', 'migrations')).filter(n => n.endsWith('.sql') && n < '008').sort()) {
+        raw.exec(fs.readFileSync(path.join(process.cwd(), 'db', 'migrations', name), 'utf8'));
+      }
+      raw.prepare('INSERT INTO properties (id, slug, updated_at, name) VALUES (?, ?, ?, ?)').run('legacy', 'legacy', 'x', 'Существующий отель');
+      raw.prepare('INSERT INTO guest_guide_content (id, property_id, category, title, description, sort_order) VALUES (?, ?, ?, ?, ?, ?)')
+        .run('legacy-card', 'legacy', 'dining', 'Меню', 'Сохранённый текст', 0);
+      raw.exec(fs.readFileSync(path.join(process.cwd(), 'db', 'migrations', '008_custom_tv_guide.sql'), 'utf8'));
+      const property = raw.prepare('SELECT name, custom_guide_json, guest_app_packages_json FROM properties WHERE id = ?').get('legacy') as Json;
+      assert.equal(property.name, 'Существующий отель');
+      assert.equal(property.custom_guide_json, '[]');
+      assert.equal(property.guest_app_packages_json, null);
+      assert.equal((raw.prepare('SELECT description FROM guest_guide_content WHERE id = ?').get('legacy-card') as Json).description, 'Сохранённый текст');
+    } finally { raw.close(); }
   });
 
   it('P1-10c: migration 003 de-duplicates legacy room numbers before adding the unique index', () => {

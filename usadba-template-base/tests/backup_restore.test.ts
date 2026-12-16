@@ -76,6 +76,9 @@ describe('backup and restore', () => {
     await start();
     const prop = (await api('POST', '/api/admin/properties', { name: 'Backup Hotel', type: 'hotel' })).body;
     const room = (await api('POST', '/api/admin/rooms', { propertyId: prop.id, name: 'Backup Suite', roomNumber: 'B-1' })).body;
+    const customGuide = [{ id: 'backed-section', title: 'Усадьба', description: 'История', children: [] }];
+    assert.equal((await api('PUT', `/api/admin/properties/${prop.id}`, { customGuide, guestAppPackages: ['com.google.android.youtube.tv'] })).status, 200);
+    saved.customGuide = customGuide;
     const init = await api('POST', '/api/pairing/init');
     const claim = await api('POST', '/api/admin/pairing/claim', { code: init.body.code, roomId: room.id });
     const form = new FormData();
@@ -124,6 +127,9 @@ describe('backup and restore', () => {
 
     await start();
     const state = (await api('GET', '/api/state')).body;
+    const restoredProperty = state.properties.find((p: Json) => p.id === saved.propId);
+    assert.deepEqual(restoredProperty.customGuide, saved.customGuide);
+    assert.deepEqual(restoredProperty.guestAppPackages, ['com.google.android.youtube.tv']);
     const rooms = state.rooms.filter((r: Json) => r.propertyId === saved.propId);
     assert.equal(state.rooms.length, saved.roomsInBackup);
     assert.ok(rooms.some((r: Json) => r.id === saved.roomId));

@@ -1,3 +1,4 @@
+import { isAllowedGuestPackage } from './guestAppPolicy.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -621,6 +622,8 @@ function rowToProperty(r: Row): Property {
       label: String(h.label ?? ''),
     })),
     quietHours: String(r.quiet_hours ?? ''),
+    customGuide: JSON.parse(String(r.custom_guide_json ?? '[]')),
+    ...(r.guest_app_packages_json == null ? {} : { guestAppPackages: JSON.parse(String(r.guest_app_packages_json)) }),
     guestGuide: guide.map((g) => ({
       id: localId(g.id),
       category: String(g.category) as GuestGuideItem['category'],
@@ -642,6 +645,8 @@ export function getPropertyById(propertyId: string): Property | null {
 }
 
 const PROPERTY_COLUMNS: Array<[column: string, value: (p: Property) => string | number | null]> = [
+  ['custom_guide_json', (p) => JSON.stringify(p.customGuide ?? [])],
+  ['guest_app_packages_json', (p) => p.guestAppPackages === undefined ? null : JSON.stringify(p.guestAppPackages)],
   ['name', (p) => p.name],
   ['subtitle', (p) => p.subtitle ?? ''],
   ['location_label', (p) => p.locationLabel ?? ''],
@@ -739,6 +744,37 @@ export function insertPropertyRecord(property: Property): Property {
 
 /** Validate the settings a property patch may change; throws ValidationError. */
 export function validatePropertyPatch(patch: Partial<Property>): void {
+  if (patch.customGuide !== undefined) {
+    if (!Array.isArray(patch.customGuide)) throw new ValidationError('Разделы должны быть списком');
+    const ids = new Set<string>();
+    let total = 0;
+    const validateNodes = (nodes: unknown[], depth: number): void => {
+      if (nodes.length > 30 || depth > 3) throw new ValidationError('Слишком много разделов или уровней вложенности');
+      for (const value of nodes) {
+        if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ValidationError('Неверный раздел');
+        const node = value as Record<string, unknown>;
+        if (Object.keys(node).some(key => !['id', 'title', 'description', 'children'].includes(key))) throw new ValidationError('Неизвестное поле раздела');
+        if (typeof node.id !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(node.id) || ids.has(node.id)) throw new ValidationError('Повторяющийся или неверный идентификатор раздела');
+        ids.add(node.id);
+        if (++total > 200) throw new ValidationError('Максимум 200 разделов и карточек');
+        if (typeof node.title !== 'string' || !node.title.trim() || node.title.length > 120) throw new ValidationError('Укажите название раздела до 120 символов');
+        if (typeof node.description !== 'string' || node.description.length > 4000) throw new ValidationError('Текст должен быть не длиннее 4000 символов');
+        if (!Array.isArray(node.children)) throw new ValidationError('Подразделы должны быть списком');
+        if (node.children.length) validateNodes(node.children, depth + 1);
+      }
+    };
+    validateNodes(patch.customGuide, 1);
+  }
+  if (patch.guestAppPackages !== undefined) {
+    if (!Array.isArray(patch.guestAppPackages) || patch.guestAppPackages.length > 80 ||
+        patch.guestAppPackages.some(x => typeof x !== 'string' || x.length > 255 || !/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(x)) ||
+        new Set(patch.guestAppPackages).size !== patch.guestAppPackages.length) {
+      throw new ValidationError('Неверный список пакетов приложений');
+    }
+    if (patch.guestAppPackages.some(pkg => !isAllowedGuestPackage(pkg))) {
+      throw new ValidationError('Системные приложения и настройки нельзя добавлять в гостевую витрину');
+    }
+  }
   if (patch.fontTheme !== undefined && !['heritage', 'editorial', 'modern'].includes(patch.fontTheme)) {
     throw new ValidationError('Unknown TV font theme');
   }

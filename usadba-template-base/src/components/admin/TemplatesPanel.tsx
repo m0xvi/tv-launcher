@@ -105,6 +105,7 @@ export function TemplatesPanel({
   }
 
   async function handleApplyTemplate(tpl: DisplayTemplate) {
+    if (!window.confirm(`Применить шаблон «${tpl.name}»? Он может заменить оформление, тексты и карточки объекта. Сохранённые собственные разделы не удаляются.`)) return;
     setBusy(true);
     try {
       // Keep the built-in Usadba preset current even if an earlier version was already saved.

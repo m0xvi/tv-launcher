@@ -1,0 +1,1046 @@
+diff --git a/usadba-template-base/db/migrations/008_custom_tv_guide.sql b/usadba-template-base/db/migrations/008_custom_tv_guide.sql
+new file mode 100644
+index 0000000..b5523a6
+--- /dev/null
++++ b/usadba-template-base/db/migrations/008_custom_tv_guide.sql
+@@ -0,0 +1,3 @@
++-- Additive: leave all existing guide cards and saved property settings untouched.
++ALTER TABLE properties ADD COLUMN custom_guide_json TEXT NOT NULL DEFAULT '[]';
++ALTER TABLE properties ADD COLUMN guest_app_packages_json TEXT DEFAULT NULL;
+diff --git a/usadba-template-base/server/db.ts b/usadba-template-base/server/db.ts
+index 0e6d7c3..d3a1123 100644
+--- a/usadba-template-base/server/db.ts
++++ b/usadba-template-base/server/db.ts
+@@ -1,3 +1,4 @@
++import { isAllowedGuestPackage } from './guestAppPolicy.js';
+ import crypto from 'node:crypto';
+ import fs from 'node:fs';
+ import path from 'node:path';
+@@ -621,6 +622,8 @@ function rowToProperty(r: Row): Property {
+       label: String(h.label ?? ''),
+     })),
+     quietHours: String(r.quiet_hours ?? ''),
++    customGuide: JSON.parse(String(r.custom_guide_json ?? '[]')),
++    ...(r.guest_app_packages_json == null ? {} : { guestAppPackages: JSON.parse(String(r.guest_app_packages_json)) }),
+     guestGuide: guide.map((g) => ({
+       id: localId(g.id),
+       category: String(g.category) as GuestGuideItem['category'],
+@@ -642,6 +645,8 @@ export function getPropertyById(propertyId: string): Property | null {
+ }
+ 
+ const PROPERTY_COLUMNS: Array<[column: string, value: (p: Property) => string | number | null]> = [
++  ['custom_guide_json', (p) => JSON.stringify(p.customGuide ?? [])],
++  ['guest_app_packages_json', (p) => p.guestAppPackages === undefined ? null : JSON.stringify(p.guestAppPackages)],
+   ['name', (p) => p.name],
+   ['subtitle', (p) => p.subtitle ?? ''],
+   ['location_label', (p) => p.locationLabel ?? ''],
+@@ -739,6 +744,37 @@ export function insertPropertyRecord(property: Property): Property {
+ 
+ /** Validate the settings a property patch may change; throws ValidationError. */
+ export function validatePropertyPatch(patch: Partial<Property>): void {
++  if (patch.customGuide !== undefined) {
++    if (!Array.isArray(patch.customGuide)) throw new ValidationError('Разделы должны быть списком');
++    const ids = new Set<string>();
++    let total = 0;
++    const validateNodes = (nodes: unknown[], depth: number): void => {
++      if (nodes.length > 30 || depth > 3) throw new ValidationError('Слишком много разделов или уровней вложенности');
++      for (const value of nodes) {
++        if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ValidationError('Неверный раздел');
++        const node = value as Record<string, unknown>;
++        if (Object.keys(node).some(key => !['id', 'title', 'description', 'children'].includes(key))) throw new ValidationError('Неизвестное поле раздела');
++        if (typeof node.id !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(node.id) || ids.has(node.id)) throw new ValidationError('Повторяющийся или неверный идентификатор раздела');
++        ids.add(node.id);
++        if (++total > 200) throw new ValidationError('Максимум 200 разделов и карточек');
++        if (typeof node.title !== 'string' || !node.title.trim() || node.title.length > 120) throw new ValidationError('Укажите название раздела до 120 символов');
++        if (typeof node.description !== 'string' || node.description.length > 4000) throw new ValidationError('Текст должен быть не длиннее 4000 символов');
++        if (!Array.isArray(node.children)) throw new ValidationError('Подразделы должны быть списком');
++        if (node.children.length) validateNodes(node.children, depth + 1);
++      }
++    };
++    validateNodes(patch.customGuide, 1);
++  }
++  if (patch.guestAppPackages !== undefined) {
++    if (!Array.isArray(patch.guestAppPackages) || patch.guestAppPackages.length > 80 ||
++        patch.guestAppPackages.some(x => typeof x !== 'string' || x.length > 255 || !/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(x)) ||
++        new Set(patch.guestAppPackages).size !== patch.guestAppPackages.length) {
++      throw new ValidationError('Неверный список пакетов приложений');
++    }
++    if (patch.guestAppPackages.some(pkg => !isAllowedGuestPackage(pkg))) {
++      throw new ValidationError('Системные приложения и настройки нельзя добавлять в гостевую витрину');
++    }
++  }
+   if (patch.fontTheme !== undefined && !['heritage', 'editorial', 'modern'].includes(patch.fontTheme)) {
+     throw new ValidationError('Unknown TV font theme');
+   }
+diff --git a/usadba-template-base/server/guestAppPolicy.ts b/usadba-template-base/server/guestAppPolicy.ts
+new file mode 100644
+index 0000000..18d340d
+--- /dev/null
++++ b/usadba-template-base/server/guestAppPolicy.ts
+@@ -0,0 +1,13 @@
++/** Prevent known platform/settings components from being added by mistake.
++ * This is display filtering, not Android kiosk or device security. */
++const BLOCKED_GUEST_PACKAGES = new Set([
++  'com.tcl.settings', 'com.tcl.dashboard', 'com.tcl.initsetup', 'com.tcl.usercenter',
++  'com.tcl.tcl_bt_rcu_service', 'com.tcl.copydatatotv', 'com.tcl.messagebox',
++  'com.google.android.tvlauncher', 'com.google.android.tv.remote.service',
++  'com.google.android.webview', 'com.google.android.gms', 'com.google.android.packageinstaller',
++  'com.android.vending', 'com.android.tv.settings',
++]);
++export function isAllowedGuestPackage(pkg: string): boolean {
++  const name = pkg.toLowerCase();
++  return !name.startsWith('com.android.') && !name.startsWith('android.') && !BLOCKED_GUEST_PACKAGES.has(name);
++}
+diff --git a/usadba-template-base/server/types.ts b/usadba-template-base/server/types.ts
+index 47c8a44..8dc1c3a 100644
+--- a/usadba-template-base/server/types.ts
++++ b/usadba-template-base/server/types.ts
+@@ -38,6 +38,14 @@ export interface GuestGuideItem {
+   highlight?: string;
+ }
+ 
++/** Hotel-defined guide sections, subsections and text cards (up to three levels). */
++export interface CustomGuideNode {
++  id: string;
++  title: string;
++  description: string;
++  children: CustomGuideNode[];
++}
++
+ export interface Property {
+   id: string;
+   name: string;
+@@ -75,6 +83,9 @@ export interface Property {
+   houseRules: HouseRuleItem[];
+   quietHours: string;
+   guestGuide: GuestGuideItem[];
++  customGuide?: CustomGuideNode[];
++  /** Undefined retains the built-in guest entertainment list; [] hides all app tiles. */
++  guestAppPackages?: string[];
+   /** Set when the property is archived (REQ-023); archived properties are read-only. */
+   archivedAt?: string;
+   archivedBy?: string;
+diff --git a/usadba-template-base/src/App.tsx b/usadba-template-base/src/App.tsx
+index bb7170f..61c0565 100644
+--- a/usadba-template-base/src/App.tsx
++++ b/usadba-template-base/src/App.tsx
+@@ -1,5 +1,7 @@
+ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+-import { AdminDashboard } from './components/admin/AdminDashboard';
++import { lazy, Suspense } from 'react';
++const AdminDashboard = lazy(() => import('./components/admin/AdminDashboard').then(module => ({ default: module.AdminDashboard })));
++
+ import { GuestConciergePage } from './components/guest/GuestConciergePage';
+ import { PairingScreen } from './components/tv/PairingScreen';
+ import { TvDisplay } from './components/tv/TvDisplay';
+@@ -7,6 +9,7 @@ import { TvDisplay } from './components/tv/TvDisplay';
+ export function App() {
+   return (
+     <BrowserRouter>
++      <Suspense fallback={<div className="flex h-screen items-center justify-center bg-neutral-950 text-white">Загрузка…</div>}>
+       <Routes>
+         <Route path="/" element={<Navigate to="/admin" replace />} />
+         <Route path="/admin" element={<AdminDashboard />} />
+@@ -15,6 +18,7 @@ export function App() {
+         <Route path="/pair" element={<PairingScreen />} />
+         <Route path="*" element={<Navigate to="/admin" replace />} />
+       </Routes>
++      </Suspense>
+     </BrowserRouter>
+   );
+ }
+diff --git a/usadba-template-base/src/components/admin/CustomGuideEditor.tsx b/usadba-template-base/src/components/admin/CustomGuideEditor.tsx
+new file mode 100644
+index 0000000..cc4f79e
+--- /dev/null
++++ b/usadba-template-base/src/components/admin/CustomGuideEditor.tsx
+@@ -0,0 +1,66 @@
++import type { CustomGuideNode } from '../../../server/types';
++import { ChevronDown, ChevronUp, Plus, Trash2 } from 'lucide-react';
++
++interface Props {
++  nodes: CustomGuideNode[];
++  onChange: (nodes: CustomGuideNode[]) => void;
++}
++
++function newNode(depth: number): CustomGuideNode {
++  return {
++    id: `custom-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
++    title: depth === 1 ? 'Новый раздел' : depth === 2 ? 'Новый подраздел' : 'Новая карточка',
++    description: '',
++    children: [],
++  };
++}
++
++function NodeList({ nodes, onChange, depth }: Props & { depth: number }) {
++  function update(index: number, node: CustomGuideNode) {
++    onChange(nodes.map((current, i) => i === index ? node : current));
++  }
++  function move(index: number, delta: number) {
++    const next = [...nodes];
++    const other = index + delta;
++    if (other < 0 || other >= next.length) return;
++    [next[index], next[other]] = [next[other], next[index]];
++    onChange(next);
++  }
++  return <div className="space-y-3">
++    {nodes.map((node, index) => <div key={node.id} className="space-y-2 rounded-xl border border-white/15 bg-black/25 p-3">
++      <div className="flex flex-wrap items-center gap-2">
++        <span className="text-xs font-semibold text-amber-200">{depth === 1 ? 'Раздел' : depth === 2 ? 'Подраздел' : 'Карточка'}</span>
++        <input aria-label={`Название: ${node.title}`} value={node.title} maxLength={120}
++          onChange={event => update(index, { ...node, title: event.target.value })}
++          className="min-w-[160px] flex-1 rounded-lg border border-white/15 bg-black/50 px-3 py-2 text-sm" />
++        <button type="button" aria-label={`Поднять: ${node.title}`} disabled={index === 0} onClick={() => move(index, -1)} className="rounded-lg border border-white/15 p-2 disabled:opacity-30"><ChevronUp className="h-4 w-4" /></button>
++        <button type="button" aria-label={`Опустить: ${node.title}`} disabled={index === nodes.length - 1} onClick={() => move(index, 1)} className="rounded-lg border border-white/15 p-2 disabled:opacity-30"><ChevronDown className="h-4 w-4" /></button>
++        <button type="button" aria-label={`Удалить: ${node.title}`} onClick={() => {
++          if (window.confirm(`Удалить «${node.title}»${node.children.length ? ' вместе со всеми подразделами' : ''}? Изменения вступят в силу после сохранения.`)) onChange(nodes.filter((_, i) => i !== index));
++        }} className="rounded-lg border border-rose-400/30 p-2 text-rose-300"><Trash2 className="h-4 w-4" /></button>
++      </div>
++      <textarea aria-label={`Описание: ${node.title}`} value={node.description} maxLength={4000} rows={2}
++        placeholder="Описание или текст для гостя (необязательно)"
++        onChange={event => update(index, { ...node, description: event.target.value })}
++        className="w-full rounded-lg border border-white/15 bg-black/50 px-3 py-2 text-sm" />
++      {depth < 3 && <div className="space-y-2 border-l border-amber-300/30 pl-3">
++        <NodeList nodes={node.children} depth={depth + 1} onChange={children => update(index, { ...node, children })} />
++        <button type="button" disabled={node.children.length >= 30} onClick={() => update(index, { ...node, children: [...node.children, newNode(depth + 1)] })}
++          className="inline-flex items-center gap-1 rounded-lg border border-white/15 px-3 py-1.5 text-xs text-amber-100 disabled:opacity-40"><Plus className="h-3 w-3" />{depth === 1 ? 'Добавить подраздел' : 'Добавить карточку'}</button>
++      </div>}
++    </div>)}
++  </div>;
++}
++
++export function CustomGuideEditor({ nodes, onChange }: Props) {
++  return <div className="space-y-3">
++    <div className="flex items-center justify-between gap-4">
++      <div><h3 className="text-sm font-semibold">Собственные разделы</h3>
++        <p className="mt-1 text-xs text-white/65">Раздел → подраздел → карточка. Текст и порядок можно менять; удаление сохраняется только после нажатия «Сохранить».</p></div>
++      <button type="button" disabled={nodes.length >= 30} onClick={() => onChange([...nodes, newNode(1)])}
++        className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white/10 px-3 py-2 text-xs disabled:opacity-40"><Plus className="h-4 w-4" /> Добавить раздел</button>
++    </div>
++    {nodes.length === 0 && <p className="rounded-lg border border-white/10 p-3 text-xs text-white/60">Пока нет собственных разделов. Существующие карточки гида сохраняются отдельно.</p>}
++    <NodeList nodes={nodes} onChange={onChange} depth={1} />
++  </div>;
++}
+diff --git a/usadba-template-base/src/components/admin/PropertySettingsModal.tsx b/usadba-template-base/src/components/admin/PropertySettingsModal.tsx
+index 248f274..4532ec1 100644
+--- a/usadba-template-base/src/components/admin/PropertySettingsModal.tsx
++++ b/usadba-template-base/src/components/admin/PropertySettingsModal.tsx
+@@ -1,7 +1,11 @@
++import { isAllowedGuestPackage } from '../../../server/guestAppPolicy';
+ import { useState } from 'react';
+ import { Plus, Save, Trash2, Upload, X } from 'lucide-react';
+ import type { AmenityItem, GuestGuideItem, HouseRuleItem, Property, WifiSecurity } from '../../../server/types';
+ import { updatePropertyApi, uploadImage } from '../../lib/api';
++import { changedSettings } from '../../lib/changedSettings';
++import { GUEST_ENTERTAINMENT_PACKAGES } from '../../lib/tvApps';
++import { CustomGuideEditor } from './CustomGuideEditor';
+ 
+ interface PropertySettingsModalProps {
+   property: Property;
+@@ -17,6 +21,18 @@ const ACCENT_PRESETS = [
+   { label: 'Тёплый камень', hex: '#8a765d' },
+ ];
+ 
++const APP_TITLES: Record<string, string> = {
++  'com.google.android.youtube.tv': 'YouTube',
++  'com.netflix.ninja': 'Netflix',
++  'com.amazon.amazonvideo.livingroom': 'Prime Video',
++  'ru.kinopoisk.tv': 'Кинопоиск',
++  'ru.ivi.client': 'Иви',
++  'ru.rt.video.app.tv': 'Wink',
++  'ru.rutube.app': 'RUTUBE',
++  'com.vk.tv': 'VK Видео',
++  'ru.more.play': 'ru.more.play',
++};
++
+ const CITY_PRESETS = [
+   { label: 'Орловка', lat: 54.77, lon: 20.60, timezone: 'Europe/Kaliningrad' },
+   { label: 'Калининград', lat: 54.71, lon: 20.51, timezone: 'Europe/Kaliningrad' },
+@@ -31,7 +47,7 @@ export function PropertySettingsModal({
+   onClose,
+   onSaved,
+ }: PropertySettingsModalProps) {
+-  const [tab, setTab] = useState<'general' | 'amenities' | 'guide'>('general');
++  const [tab, setTab] = useState<'general' | 'amenities' | 'guide' | 'sections' | 'apps'>('general');
+ 
+   const [name, setName] = useState(property.name);
+   const [subtitle, setSubtitle] = useState(property.subtitle);
+@@ -70,6 +86,10 @@ export function PropertySettingsModal({
+   const [houseRules, setHouseRules] = useState<HouseRuleItem[]>(property.houseRules);
+   const [guestGuide, setGuestGuide] = useState<GuestGuideItem[]>(property.guestGuide);
+ 
++  const [customGuide, setCustomGuide] = useState(property.customGuide ?? []);
++  const [guestApps, setGuestApps] = useState<string[]>(property.guestAppPackages ?? [...GUEST_ENTERTAINMENT_PACKAGES]);
++  const [newGuestApp, setNewGuestApp] = useState('');
++  const [formError, setFormError] = useState<string | null>(null);
+   const [saving, setSaving] = useState(false);
+ 
+   async function handleAssetUpload(
+@@ -79,6 +99,7 @@ export function PropertySettingsModal({
+     const file = e.target.files?.[0];
+     if (!file) return;
+     setUploadingField(field);
++    setFormError(null);
+     try {
+       const { url } = await uploadImage(file, {
+         propertyId: property.id,
+@@ -87,6 +108,8 @@ export function PropertySettingsModal({
+       if (field === 'logo') setLogoUrl(url);
+       if (field === 'welcome') setDefaultWelcomeImage(url);
+       if (field === 'checkout') setDefaultCheckoutImage(url);
++    } catch (error) {
++      setFormError(error instanceof Error ? error.message : 'Не удалось загрузить изображение.');
+     } finally {
+       setUploadingField(null);
+     }
+@@ -95,8 +118,9 @@ export function PropertySettingsModal({
+   async function handleSubmit(e: React.FormEvent) {
+     e.preventDefault();
+     setSaving(true);
++    setFormError(null);
+     try {
+-      await updatePropertyApi(property.id, {
++      const candidate: Partial<Property> = {
+         name: name.trim(),
+         subtitle: subtitle.trim(),
+         locationLabel: locationLabel.trim(),
+@@ -130,9 +154,29 @@ export function PropertySettingsModal({
+         amenities,
+         houseRules,
+         guestGuide,
+-      });
++        customGuide,
++        guestAppPackages: guestApps,
++      };
++      const baseline: Partial<Property> = {
++        ...property,
++        customGuide: property.customGuide ?? [],
++        guestAppPackages: property.guestAppPackages ?? [...GUEST_ENTERTAINMENT_PACKAGES],
++        wifiSecurity: property.wifiSecurity || (property.wifiPassword ? 'WPA' : 'nopass'),
++        wifiHidden: Boolean(property.wifiHidden),
++        guideInactivitySeconds: property.guideInactivitySeconds || 120,
++        fontTheme: property.fontTheme || 'heritage',
++        showWifi: property.showWifi !== false,
++        showWeather: property.showWeather !== false,
++        showAmenities: property.showAmenities !== false,
++        showHouseRules: property.showHouseRules !== false,
++        showContact: property.showContact !== false,
++      };
++      const patch = changedSettings(candidate, baseline);
++      if (Object.keys(patch).length) await updatePropertyApi(property.id, patch);
+       onSaved();
+       onClose();
++    } catch (error) {
++      setFormError(error instanceof Error ? error.message : 'Не удалось сохранить настройки.');
+     } finally {
+       setSaving(false);
+     }
+@@ -150,7 +194,7 @@ export function PropertySettingsModal({
+         <div className="flex items-center justify-between border-b border-white/10 pb-4">
+           <div>
+             <p className="text-xs font-semibold uppercase tracking-wider text-amber-300">
+-              {property.type === 'hotel' ? 'Hotel Branding' : 'Short-let Branding'}
++              {property.type === 'hotel' ? 'Оформление отеля' : 'Оформление объекта'}
+             </p>
+             <h2 className="text-xl font-bold">Настройки отеля и контент ТВ</h2>
+           </div>
+@@ -163,12 +207,14 @@ export function PropertySettingsModal({
+         </div>
+ 
+         {/* Sub-tabs */}
+-        <div className="mt-4 flex gap-2 border-b border-white/10 pb-3">
++        <div className="mt-4 flex flex-wrap gap-2 border-b border-white/10 pb-3">
+           {(
+             [
+               ['general', 'Бренд и Wi-Fi'],
+               ['amenities', 'Удобства и правила'],
+-              ['guide', 'Гид по отелю на ТВ'],
++              ['guide', 'Карточки гида'],
++              ['sections', 'Свои разделы'],
++              ['apps', 'Приложения'],
+             ] as const
+           ).map(([id, label]) => (
+             <button
+@@ -393,9 +439,7 @@ export function PropertySettingsModal({
+                   <div className="mt-2 grid grid-cols-2 gap-2 text-xs text-white/80">
+                     <label className="flex gap-2"><input type="checkbox" checked={showWifi} onChange={(e) => setShowWifi(e.target.checked)} /> Wi-Fi и QR</label>
+                     <label className="flex gap-2"><input type="checkbox" checked={showWeather} onChange={(e) => setShowWeather(e.target.checked)} /> Погода</label>
+-                    <label className="flex gap-2"><input type="checkbox" checked={showAmenities} onChange={(e) => setShowAmenities(e.target.checked)} /> Удобства</label>
+-                    <label className="flex gap-2"><input type="checkbox" checked={showHouseRules} onChange={(e) => setShowHouseRules(e.target.checked)} /> Правила</label>
+-                    <label className="flex gap-2"><input type="checkbox" checked={showContact} onChange={(e) => setShowContact(e.target.checked)} /> Контакт ресепшена</label>
++
+                   </div>
+                 </div>
+               </div>
+@@ -436,7 +480,7 @@ export function PropertySettingsModal({
+                   <label className="block text-[11px] font-medium text-white/70">Логотип отеля</label>
+                   <label className="mt-1.5 inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-white/10 px-3 py-2 text-xs hover:bg-white/20">
+                     <Upload className="h-3.5 w-3.5" />
+-                    <span>{uploadingField === 'logo' ? 'Uploading...' : 'Upload Logo'}</span>
++                    <span>{uploadingField === 'logo' ? 'Загрузка…' : 'Загрузить логотип'}</span>
+                     <input
+                       type="file"
+                       accept="image/*"
+@@ -449,7 +493,7 @@ export function PropertySettingsModal({
+                   <label className="block text-[11px] font-medium text-white/70">Фон приветствия</label>
+                   <label className="mt-1.5 inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-white/10 px-3 py-2 text-xs hover:bg-white/20">
+                     <Upload className="h-3.5 w-3.5" />
+-                    <span>{uploadingField === 'welcome' ? 'Uploading...' : 'Upload Welcome BG'}</span>
++                    <span>{uploadingField === 'welcome' ? 'Загрузка…' : 'Загрузить фон'}</span>
+                     <input
+                       type="file"
+                       accept="image/*"
+@@ -462,7 +506,7 @@ export function PropertySettingsModal({
+                   <label className="block text-[11px] font-medium text-white/70">Фон экрана выезда</label>
+                   <label className="mt-1.5 inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-white/10 px-3 py-2 text-xs hover:bg-white/20">
+                     <Upload className="h-3.5 w-3.5" />
+-                    <span>{uploadingField === 'checkout' ? 'Uploading...' : 'Upload Checkout BG'}</span>
++                    <span>{uploadingField === 'checkout' ? 'Загрузка…' : 'Загрузить фон'}</span>
+                     <input
+                       type="file"
+                       accept="image/*"
+@@ -479,7 +523,7 @@ export function PropertySettingsModal({
+             <div className="space-y-5">
+               <div>
+                 <div className="mb-2 flex items-center justify-between">
+-                  <h3 className="text-sm font-semibold">Удобства на экране ТВ (до 5)</h3>
++                  <h3 className="text-sm font-semibold">Удобства объекта (на главном экране «Усадьбы» скрыты)</h3>
+                   <button
+                     type="button"
+                     onClick={() =>
+@@ -548,7 +592,7 @@ export function PropertySettingsModal({
+ 
+               <div>
+                 <div className="mb-2 flex items-center justify-between">
+-                  <h3 className="text-sm font-semibold">Правила проживания</h3>
++                  <h3 className="text-sm font-semibold">Правила проживания (на главном экране «Усадьбы» скрыты)</h3>
+                   <button
+                     type="button"
+                     onClick={() =>
+@@ -694,21 +738,45 @@ export function PropertySettingsModal({
+             </div>
+           )}
+ 
++          {tab === 'sections' && <CustomGuideEditor nodes={customGuide} onChange={setCustomGuide} />}
++          {tab === 'apps' && <div className="space-y-3">
++            <h3 className="text-sm font-semibold">Приложения в гостевой витрине</h3>
++            <p className="text-xs text-white/65">Добавляйте только приложения для просмотра. На ТВ появятся только установленные и доступные к запуску приложения из списка. Это не установка и не блокировка системных настроек.</p>
++            <div className="grid gap-2 sm:grid-cols-2">{[...GUEST_ENTERTAINMENT_PACKAGES].map(pkg => <label key={pkg} className="flex items-center gap-3 rounded-lg border border-white/10 bg-black/30 px-3 py-2">
++              <input type="checkbox" checked={guestApps.includes(pkg)} onChange={event => setGuestApps(current => event.target.checked ? [...current, pkg] : current.filter(value => value !== pkg))} />
++              <span className="min-w-0"><span className="block text-sm">{APP_TITLES[pkg] || pkg}</span><span className="block break-all font-mono text-xs text-white/50">{pkg}</span></span>
++            </label>)}</div>
++            {guestApps.filter(pkg => !GUEST_ENTERTAINMENT_PACKAGES.has(pkg)).map(pkg => <div key={pkg} className="flex items-center gap-2 rounded-lg border border-white/10 bg-black/30 px-3 py-2">
++              <span className="min-w-0 flex-1 break-all font-mono text-xs">{pkg}</span>
++              <button type="button" aria-label={`Убрать ${pkg}`} onClick={() => setGuestApps(current => current.filter(value => value !== pkg))} className="rounded-lg p-1 text-rose-300"><Trash2 className="h-4 w-4" /></button>
++            </div>)}
++            <div className="flex gap-2"><input value={newGuestApp} onChange={event => setNewGuestApp(event.target.value)} placeholder="Например, com.example.tv" className="min-w-0 flex-1 rounded-lg border border-white/15 bg-black/50 px-3 py-2 text-sm" />
++              <button type="button" onClick={() => {
++                const pkg = newGuestApp.trim();
++                if (!/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(pkg) || pkg.length > 255) { setFormError('Укажите корректное имя пакета Android.'); return; }
++                if (!isAllowedGuestPackage(pkg)) { setFormError('Системные приложения и настройки нельзя добавить в гостевую витрину.'); return; }
++                if (guestApps.includes(pkg)) { setFormError('Это приложение уже добавлено.'); return; }
++                if (guestApps.length >= 80) { setFormError('Можно добавить не более 80 приложений.'); return; }
++                setGuestApps(current => [...current, pkg]); setNewGuestApp(''); setFormError(null);
++              }} className="rounded-lg bg-white/10 px-3 py-2 text-sm">Добавить</button></div>
++          </div>}
++          {formError && <p role="alert" className="rounded-lg border border-rose-400/30 bg-rose-400/10 p-3 text-sm text-rose-200">{formError}</p>}
++          <p className="text-xs text-white/60">После сохранения настройки отправляются на все экраны объекта. Устройства и приложения не устанавливаются и не изменяются.</p>
+           <div className="flex justify-end gap-2.5 border-t border-white/10 pt-4">
+             <button
+               type="button"
+               onClick={onClose}
+               className="rounded-xl border border-white/15 px-4 py-2 text-sm text-white/80 hover:bg-white/10"
+             >
+-              Cancel
++              Отмена
+             </button>
+             <button
+               type="submit"
+-              disabled={saving}
++              disabled={saving || uploadingField !== null}
+               className="inline-flex items-center gap-2 rounded-xl bg-amber-400 px-5 py-2 text-sm font-semibold text-neutral-950 hover:bg-amber-300"
+             >
+               <Save className="h-4 w-4" />
+-              {saving ? 'Updating TVs...' : 'Save & Broadcast to All Rooms'}
++              {saving ? 'Сохранение…' : 'Сохранить настройки'}
+             </button>
+           </div>
+         </form>
+diff --git a/usadba-template-base/src/components/admin/TemplatesPanel.tsx b/usadba-template-base/src/components/admin/TemplatesPanel.tsx
+index 4a8db9e..8c1a652 100644
+--- a/usadba-template-base/src/components/admin/TemplatesPanel.tsx
++++ b/usadba-template-base/src/components/admin/TemplatesPanel.tsx
+@@ -105,6 +105,7 @@ export function TemplatesPanel({
+   }
+ 
+   async function handleApplyTemplate(tpl: DisplayTemplate) {
++    if (!window.confirm(`Применить шаблон «${tpl.name}»? Он может заменить оформление, тексты и карточки объекта. Сохранённые собственные разделы не удаляются.`)) return;
+     setBusy(true);
+     try {
+       // Keep the built-in Usadba preset current even if an earlier version was already saved.
+diff --git a/usadba-template-base/src/components/tv/GuestGuideModal.tsx b/usadba-template-base/src/components/tv/GuestGuideModal.tsx
+index 31153e8..bc564ba 100644
+--- a/usadba-template-base/src/components/tv/GuestGuideModal.tsx
++++ b/usadba-template-base/src/components/tv/GuestGuideModal.tsx
+@@ -2,6 +2,7 @@ import { tvBackground } from '../../lib/tvBackground';
+ import { useEffect, useRef, useState } from 'react';
+ import { tvKey } from '../../lib/tvKeys';
+ import { moveGrid } from '../../lib/tvGrid';
++import { customGuideLevel } from '../../lib/customGuide';
+ import { parseLaunchableApps, guestEntertainmentApps, type LaunchableApp } from '../../lib/tvApps';
+ import {
+   BedDouble,
+@@ -15,7 +16,7 @@ import {
+   Wifi,
+ } from 'lucide-react';
+ import { QRCodeSVG } from 'qrcode.react';
+-import type { Property, TvPayload } from '../../../server/types';
++import type { CustomGuideNode, Property, TvPayload } from '../../../server/types';
+ import { WifiQrCard } from './WifiQrCard';
+ import { CornerOrnament } from './Ornament';
+ 
+@@ -59,6 +60,7 @@ const TABS = [
+   { id: 'local', label: 'Места', icon: MapPin },
+   { id: 'wifi', label: 'Wi-Fi', icon: Wifi },
+   { id: 'apps', label: 'Приложения', icon: Tv },
++  { id: 'custom', label: 'Разделы', icon: Sparkles },
+ ] as const;
+ 
+ type TabId = (typeof TABS)[number]['id'];
+@@ -89,6 +91,8 @@ export function GuestGuideModal({
+   const [appsStatus, setAppsStatus] = useState<'loading' | 'ready' | 'unavailable'>('loading');
+   /** Index (in the current tab) of the guide card opened with OK/Enter, or null. */
+   const [detailIdx, setDetailIdx] = useState<number | null>(null);
++  const [customPath, setCustomPath] = useState<number[]>([]);
++  const [customDetail, setCustomDetail] = useState<CustomGuideNode | null>(null);
+   const inactivityRef = useRef<number | null>(null);
+   const feedbackTimerRef = useRef<number | null>(null);
+   const itemRefs = useRef<Array<HTMLElement | null>>([]);
+@@ -114,6 +118,8 @@ export function GuestGuideModal({
+       setActiveTabIdx(idx);
+       setFocusZone('tabs');
+       setFocusedItemIdx(0);
++      setCustomPath([]);
++      setCustomDetail(null);
+       // The home screen's “Об отеле” entry opens the hotel story directly.
+       const hotelIndex = initialTab === 'local'
+         ? property.guestGuide.filter((item) => item.category === 'local').findIndex((item) => item.title.trim().toLocaleLowerCase('ru') === 'об отеле')
+@@ -129,7 +135,11 @@ export function GuestGuideModal({
+           (g) => g.category === activeTab
+         );
+ 
+-  const itemCount = activeTab === 'apps' ? apps.length : filteredItems.length;
++  const customRoots = property.customGuide ?? [];
++  const customLevel = customGuideLevel(customRoots, customPath);
++  const customParent = customLevel.parent;
++  const customItems = customLevel.items;
++  const itemCount = activeTab === 'apps' ? apps.length : activeTab === 'custom' ? customItems.length : filteredItems.length;
+ 
+   const pageSize = activeTab === 'apps' ? APP_PAGE_SIZE : GUIDE_PAGE_SIZE;
+   const page = Math.floor(focusedItemIdx / pageSize);
+@@ -139,7 +149,34 @@ export function GuestGuideModal({
+   const conciergeUrl = conciergePath ? `${window.location.origin}${conciergePath}` : '';
+ 
+   const columns = activeTab === 'apps' ? APP_COLUMNS : GUIDE_COLUMNS;
+-  const detailItem = detailIdx !== null && activeTab !== 'apps' ? filteredItems[detailIdx] ?? null : null;
++  const detailItem = customDetail
++    ? { ...customDetail, category: 'local' as const, highlight: undefined }
++    : detailIdx !== null && activeTab !== 'apps' && activeTab !== 'custom' ? filteredItems[detailIdx] ?? null : null;
++
++  function openCustomNode(index: number) {
++    const node = customItems[index];
++    if (!node) return;
++    if (node.children.length) {
++      setCustomPath(prev => [...prev, index - customLevel.offset]);
++      setFocusedItemIdx(0);
++    } else {
++      setFocusedItemIdx(index);
++      setCustomDetail(node);
++    }
++  }
++  function leaveCustomLevel() {
++    if (!customPath.length) return;
++    const previousPath = customPath.slice(0, -1);
++    const priorLevel = customGuideLevel(customRoots, previousPath);
++    const selection = customPath[customPath.length - 1] + priorLevel.offset;
++    setCustomPath(previousPath);
++    setFocusedItemIdx(selection);
++  }
++  function backCustom() {
++    if (customDetail) { setCustomDetail(null); return; }
++    if (customPath.length) { leaveCustomLevel(); return; }
++    onClose();
++  }
+ 
+   function showFeedback(message: string, ms: number) {
+     if (feedbackTimerRef.current) window.clearTimeout(feedbackTimerRef.current);
+@@ -154,7 +191,7 @@ export function GuestGuideModal({
+     const onApps = (event: Event) => {
+       try {
+         const json = (event as CustomEvent<string>).detail;
+-        setApps(guestEntertainmentApps(parseLaunchableApps(json)));
++        setApps(guestEntertainmentApps(parseLaunchableApps(json), property.guestAppPackages));
+         setAppsStatus('ready');
+       } catch { setApps([]); setAppsStatus('unavailable'); }
+     };
+@@ -164,7 +201,7 @@ export function GuestGuideModal({
+         if (window.AndroidBridge?.requestLaunchableApps) {
+           window.AndroidBridge.requestLaunchableApps();
+         } else if (window.AndroidBridge?.getLaunchableApps) {
+-          setApps(guestEntertainmentApps(parseLaunchableApps(window.AndroidBridge.getLaunchableApps())));
++          setApps(guestEntertainmentApps(parseLaunchableApps(window.AndroidBridge.getLaunchableApps()), property.guestAppPackages));
+           setAppsStatus('ready');
+         } else {
+           setApps([]); setAppsStatus('unavailable');
+@@ -172,7 +209,7 @@ export function GuestGuideModal({
+       } catch { setApps([]); setAppsStatus('unavailable'); }
+     }, 0);
+     return () => { window.clearTimeout(timer); window.removeEventListener('tv-apps-loaded', onApps); };
+-  }, [open, activeTab]);
++  }, [open, activeTab, property.guestAppPackages]);
+ 
+   function activateApp(app: LaunchableApp) {
+     if (!window.AndroidBridge?.launchApp) {
+@@ -203,7 +240,7 @@ export function GuestGuideModal({
+ 
+   useEffect(() => {
+     if (contentRef.current) contentRef.current.scrollTop = 0;
+-  }, [activeTabIdx, detailIdx]);
++  }, [activeTabIdx, detailIdx, customDetail, customPath]);
+ 
+   // Configurable inactivity auto-return timer (returns to main TV display)
+   useEffect(() => {
+@@ -233,6 +270,12 @@ export function GuestGuideModal({
+     const onKeyDown = (e: KeyboardEvent) => {
+       const k = tvKey(e);
+       if (e.repeat) { if (k) e.preventDefault(); return; }
++      if (activeTab === 'custom' && customDetail) {
++        if (k === 'down') { e.preventDefault(); contentRef.current?.scrollBy(0, 120); }
++        else if (k === 'up' && contentRef.current && contentRef.current.scrollTop > 0) { e.preventDefault(); contentRef.current.scrollBy(0, -120); }
++        else if (k === 'back' || k === 'ok' || k === 'up') { e.preventDefault(); setCustomDetail(null); }
++        return;
++      }
+       // An open card detail is the innermost layer: Back/OK/▲ return to the grid first.
+       if (detailIdx !== null) {
+         if (k === 'down') {
+@@ -260,17 +303,19 @@ export function GuestGuideModal({
+ 
+       if (k === 'back') {
+         e.preventDefault();
+-        onClose();
++        if (activeTab === 'custom') backCustom(); else onClose();
+         return;
+       }
+ 
+       if (focusZone === 'tabs') {
+         if (k === 'right') {
+           e.preventDefault();
++          setCustomPath([]); setCustomDetail(null);
+           setActiveTabIdx((prev) => Math.min(prev + 1, TABS.length - 1));
+           setFocusedItemIdx(0);
+         } else if (k === 'left') {
+           e.preventDefault();
++          setCustomPath([]); setCustomDetail(null);
+           setActiveTabIdx((prev) => Math.max(prev - 1, 0));
+           setFocusedItemIdx(0);
+         } else if ((k === 'down' || k === 'ok') && itemCount > 0 && activeTab !== 'wifi') {
+@@ -294,11 +339,14 @@ export function GuestGuideModal({
+         } else if (k === 'up') {
+           e.preventDefault();
+           if (focusedItemIdx - columns >= 0) setFocusedItemIdx((prev) => moveGrid(prev, itemCount, columns, 'up'));
++          else if (activeTab === 'custom' && customPath.length) { leaveCustomLevel(); }
+           else setFocusZone('tabs');
+         } else if (k === 'ok') {
+           e.preventDefault();
+           if (activeTab === 'apps') {
+             if (apps[focusedItemIdx]) activateApp(apps[focusedItemIdx]);
++          } else if (activeTab === 'custom') {
++            openCustomNode(focusedItemIdx);
+           } else if (filteredItems[focusedItemIdx]) {
+             setDetailIdx(focusedItemIdx);
+           }
+@@ -308,7 +356,7 @@ export function GuestGuideModal({
+ 
+     window.addEventListener('keydown', onKeyDown);
+     return () => window.removeEventListener('keydown', onKeyDown);
+-  }, [open, onClose, focusZone, itemCount, activeTab, focusedItemIdx, detailIdx, columns, filteredItems, apps]);
++  }, [open, onClose, focusZone, itemCount, activeTab, focusedItemIdx, detailIdx, columns, filteredItems, apps, customPath, customDetail, customItems]);
+ 
+   if (!present && !open) return null;
+ 
+@@ -347,7 +395,7 @@ export function GuestGuideModal({
+         </div>
+ 
+         {/* D-Pad Tab Bar with Visible Focus Rings */}
+-        <div ref={tabsRef} className="tv-guide-tabs mt-4 grid shrink-0 grid-cols-7 gap-1">
++        <div ref={tabsRef} className="tv-guide-tabs mt-4 grid shrink-0 grid-cols-8 gap-1">
+           {TABS.map((tab, idx) => {
+             const isSelected = idx === activeTabIdx;
+             const isFocused = focusZone === 'tabs' && isSelected;
+@@ -358,6 +406,7 @@ export function GuestGuideModal({
+                 onClick={() => {
+                   setActiveTabIdx(idx);
+                   setDetailIdx(null);
++                  setCustomPath([]); setCustomDetail(null);
+                   setFocusZone('tabs');
+                   setFocusedItemIdx(0);
+                 }}
+@@ -417,10 +466,10 @@ export function GuestGuideModal({
+                   {detailItem.description}
+                 </p>
+                 <div className="mt-6 flex flex-wrap items-center justify-between gap-4">
+-                  <button type="button" onClick={() => setDetailIdx(null)} className="min-h-[52px] rounded-md border border-[#d5b77e]/50 bg-[#d5b77e]/10 px-6 py-3 text-base font-semibold text-[#f4ecdf] hover:bg-[#d5b77e]/20">
++                  <button type="button" onClick={() => { setDetailIdx(null); setCustomDetail(null); }} className="min-h-[52px] rounded-md border border-[#d5b77e]/50 bg-[#d5b77e]/10 px-6 py-3 text-base font-semibold text-[#f4ecdf] hover:bg-[#d5b77e]/20">
+                     Вернуться к гиду
+                   </button>
+-                  <span className="text-base text-[#e5d6ba]/70">{(detailIdx ?? 0) + 1} / {itemCount}</span>
++                  {!customDetail && <span className="text-base text-[#e5d6ba]/70">{(detailIdx ?? 0) + 1} / {itemCount}</span>}
+                 </div>
+               </div>
+             </div>
+@@ -428,6 +477,23 @@ export function GuestGuideModal({
+             <div className="tv-guide-wifi mx-auto max-w-md" data-testid="guest-guide-wifi">
+               <WifiQrCard {...effectiveWifi} />
+             </div>
++          ) : activeTab === 'custom' ? (
++            <div className="flex h-full min-h-0 flex-col">
++              {customParent && <p className="mb-2 shrink-0 truncate text-sm text-[#e5d6ba]">{customParent.title}{customParent.description ? ` · ${customParent.description}` : ''}</p>}
++              {!customItems.length && <p className="text-sm text-[#f4ecdf]/75">Разделы пока не добавлены.</p>}
++              <div key={`custom-${customPath.join('-')}-${page}`} className="tv-showcase-page grid min-h-0 flex-1 grid-cols-2 grid-rows-2 gap-2">
++                {customItems.slice(pageStart, pageStart + pageSize).map((item, offset) => {
++                  const idx = pageStart + offset;
++                  const focused = focusZone === 'items' && focusedItemIdx === idx;
++                  return <button type="button" key={item.id} data-testid={`custom-guide-${idx}`}
++                    onClick={() => { setFocusZone('items'); openCustomNode(idx); }}
++                    className={`flex min-h-0 flex-col justify-center overflow-hidden rounded-md border p-4 text-left outline-none ${focused ? 'border-[#e0c997] bg-[#354a36] ring-2 ring-[#ead6a9]' : 'border-[#d5b77e]/25 bg-[#203325]'}`}>
++                    <span className="font-serif text-xl text-[#f4ecdf]">{item.title}</span>
++                    <span className="mt-1 line-clamp-2 text-sm text-[#f4ecdf]/75">{item.description || (item.children.length ? 'Открыть раздел' : '')}</span>
++                  </button>;
++                })}
++              </div>
++            </div>
+           ) : activeTab === 'apps' ? (
+             <div className="h-full">
+               {appsStatus === 'loading' && <p className="text-lg text-[#f4ecdf]">Загрузка приложений…</p>}
+diff --git a/usadba-template-base/src/components/tv/TvDisplay.tsx b/usadba-template-base/src/components/tv/TvDisplay.tsx
+index 1562b62..4344184 100644
+--- a/usadba-template-base/src/components/tv/TvDisplay.tsx
++++ b/usadba-template-base/src/components/tv/TvDisplay.tsx
+@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
+ import { tvKey } from '../../lib/tvKeys';
+ import { homeScreenAction } from '../../lib/tvHomeNavigation';
+ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+-import { ChevronDown, Home, Film, Grid2X2, Tv, Utensils, Cable } from 'lucide-react';
++import { ChevronDown, Home, Film, Grid2X2, Tv, Utensils, Cable, BookOpen } from 'lucide-react';
+ import type { TvPayload } from '../../../server/types';
+ import {
+   TvAccessError,
+@@ -52,6 +52,7 @@ const SIDE_NAV = [
+   { id: 'video', label: 'Видео на устройстве', icon: Film },
+   { id: 'sources', label: 'Источники', icon: Cable },
+   { id: 'dining', label: 'Меню ресторана', icon: Utensils },
++  { id: 'guide', label: 'Гид по отелю', icon: BookOpen },
+   { id: 'apps', label: 'Приложения', icon: Grid2X2 },
+ ] as const;
+ type GuideTab = 'all' | 'dining' | 'apps';
+@@ -116,7 +117,7 @@ export function TvDisplay() {
+     const item = SIDE_NAV[index];
+     setSideMessage(null);
+     if (item.id === 'home') { setHotelInfoOpen(false); setSideIndex(null); }
+-    else if (item.id === 'dining' || item.id === 'apps') { setHotelInfoOpen(false); openGuideAt(item.id); }
++    else if (item.id === 'dining' || item.id === 'apps' || item.id === 'guide') { setHotelInfoOpen(false); openGuideAt(item.id === 'guide' ? 'all' : item.id); }
+     else if (item.id === 'sources') {
+       setSideMessage('Источники пока не подключены. Можно выбрать вход штатной кнопкой пульта.');
+     } else {
+@@ -485,7 +486,7 @@ export function TvDisplay() {
+       </div>
+ 
+       {resolvedMode !== 'checkout' && (!hotelInfoOpen || sideIndex !== null) && (
+-        <nav aria-label="Основные разделы" className="absolute left-[0.6vw] top-1/2 z-20 flex -translate-y-1/2 flex-col gap-2">
++        <nav aria-label="Основные разделы" className="tv-side-nav absolute left-[0.6vw] top-1/2 z-20 flex -translate-y-1/2 flex-col gap-2">
+           {SIDE_NAV.map((item, index) => {
+             const Icon = item.icon;
+             const focused = sideIndex === index;
+diff --git a/usadba-template-base/src/index.css b/usadba-template-base/src/index.css
+index f000d1a..49c78ff 100644
+--- a/usadba-template-base/src/index.css
++++ b/usadba-template-base/src/index.css
+@@ -143,3 +143,9 @@
+   .tv-home-scene, .tv-hotel-story { transition-duration: 1ms !important; }
+   .tv-about-arrow svg { animation: none; }
+ }
++
++/* Keep all sidebar entries reachable on smaller TV viewports. */
++@media (max-height: 600px) {
++  .tv-side-nav button { height: min(56px, 8vh); }
++  .tv-side-nav { gap: min(8px, 1vh); }
++}
+diff --git a/usadba-template-base/src/lib/changedSettings.ts b/usadba-template-base/src/lib/changedSettings.ts
+new file mode 100644
+index 0000000..7235b53
+--- /dev/null
++++ b/usadba-template-base/src/lib/changedSettings.ts
+@@ -0,0 +1,8 @@
++/** Only submit edited settings so opening an old form does not overwrite unrelated live updates. */
++export function changedSettings<T extends object>(candidate: Partial<T>, baseline: Partial<T>): Partial<T> {
++  const result: Partial<T> = {};
++  for (const key of Object.keys(candidate) as Array<keyof T>) {
++    if (JSON.stringify(candidate[key]) !== JSON.stringify(baseline[key])) result[key] = candidate[key];
++  }
++  return result;
++}
+diff --git a/usadba-template-base/src/lib/customGuide.ts b/usadba-template-base/src/lib/customGuide.ts
+new file mode 100644
+index 0000000..b460fa9
+--- /dev/null
++++ b/usadba-template-base/src/lib/customGuide.ts
+@@ -0,0 +1,23 @@
++import type { CustomGuideNode } from '../../server/types';
++
++/** Real child indexes are used in path; an optional synthetic card exposes the full section text. */
++export function customGuideLevel(roots: CustomGuideNode[], path: number[]): {
++  parent: CustomGuideNode | null; items: CustomGuideNode[]; offset: number;
++} {
++  let parent: CustomGuideNode | null = null;
++  let children = roots;
++  for (const index of path) {
++    const next: CustomGuideNode | undefined = children[index];
++    if (!next) return { parent: null, items: roots, offset: 0 };
++    parent = next;
++    children = next.children;
++  }
++  if (parent?.description.trim()) {
++    return {
++      parent,
++      offset: 1,
++      items: [{ id: `overview-${parent.id}`, title: `О разделе «${parent.title}»`, description: parent.description, children: [] }, ...children],
++    };
++  }
++  return { parent, items: children, offset: 0 };
++}
+diff --git a/usadba-template-base/src/lib/tvApps.ts b/usadba-template-base/src/lib/tvApps.ts
+index 83d7e05..052b6ad 100644
+--- a/usadba-template-base/src/lib/tvApps.ts
++++ b/usadba-template-base/src/lib/tvApps.ts
+@@ -1,3 +1,4 @@
++import { isAllowedGuestPackage } from '../../server/guestAppPolicy';
+ export type LaunchableApp = { name: string; packageName: string; icon?: string };
+ 
+ /** Accept only app names and Android package identifiers from the native bridge. */
+@@ -29,6 +30,7 @@ export const GUEST_ENTERTAINMENT_PACKAGES = new Set([
+   'ru.more.play',
+ ]);
+ 
+-export function guestEntertainmentApps(apps: LaunchableApp[]): LaunchableApp[] {
+-  return apps.filter(app => GUEST_ENTERTAINMENT_PACKAGES.has(app.packageName));
++export function guestEntertainmentApps(apps: LaunchableApp[], allowed?: readonly string[]): LaunchableApp[] {
++  const packages = allowed === undefined ? GUEST_ENTERTAINMENT_PACKAGES : new Set(allowed);
++  return apps.filter(app => packages.has(app.packageName) && isAllowedGuestPackage(app.packageName));
+ }
+diff --git a/usadba-template-base/tests/backup_restore.test.ts b/usadba-template-base/tests/backup_restore.test.ts
+index 6b06c1d..b46b2a0 100644
+--- a/usadba-template-base/tests/backup_restore.test.ts
++++ b/usadba-template-base/tests/backup_restore.test.ts
+@@ -76,6 +76,9 @@ describe('backup and restore', () => {
+     await start();
+     const prop = (await api('POST', '/api/admin/properties', { name: 'Backup Hotel', type: 'hotel' })).body;
+     const room = (await api('POST', '/api/admin/rooms', { propertyId: prop.id, name: 'Backup Suite', roomNumber: 'B-1' })).body;
++    const customGuide = [{ id: 'backed-section', title: 'Усадьба', description: 'История', children: [] }];
++    assert.equal((await api('PUT', `/api/admin/properties/${prop.id}`, { customGuide, guestAppPackages: ['com.google.android.youtube.tv'] })).status, 200);
++    saved.customGuide = customGuide;
+     const init = await api('POST', '/api/pairing/init');
+     const claim = await api('POST', '/api/admin/pairing/claim', { code: init.body.code, roomId: room.id });
+     const form = new FormData();
+@@ -124,6 +127,9 @@ describe('backup and restore', () => {
+ 
+     await start();
+     const state = (await api('GET', '/api/state')).body;
++    const restoredProperty = state.properties.find((p: Json) => p.id === saved.propId);
++    assert.deepEqual(restoredProperty.customGuide, saved.customGuide);
++    assert.deepEqual(restoredProperty.guestAppPackages, ['com.google.android.youtube.tv']);
+     const rooms = state.rooms.filter((r: Json) => r.propertyId === saved.propId);
+     assert.equal(state.rooms.length, saved.roomsInBackup);
+     assert.ok(rooms.some((r: Json) => r.id === saved.roomId));
+diff --git a/usadba-template-base/tests/changed_settings.test.ts b/usadba-template-base/tests/changed_settings.test.ts
+new file mode 100644
+index 0000000..2fd49e9
+--- /dev/null
++++ b/usadba-template-base/tests/changed_settings.test.ts
+@@ -0,0 +1,9 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { changedSettings } from '../src/lib/changedSettings';
++
++test('only locally edited fields are submitted and unchanged nested data is not overwritten', () => {
++  const before = { title: 'Отель', customGuide: [{ id: 'one' }], wifi: true };
++  assert.deepEqual(changedSettings({ title: 'Усадьба', customGuide: [{ id: 'one' }], wifi: true }, before), { title: 'Усадьба' });
++  assert.deepEqual(changedSettings({ customGuide: [] }, before), { customGuide: [] });
++});
+diff --git a/usadba-template-base/tests/custom_guide.test.ts b/usadba-template-base/tests/custom_guide.test.ts
+new file mode 100644
+index 0000000..cbaab81
+--- /dev/null
++++ b/usadba-template-base/tests/custom_guide.test.ts
+@@ -0,0 +1,16 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { customGuideLevel } from '../src/lib/customGuide';
++import type { CustomGuideNode } from '../server/types';
++
++test('custom guide preserves hierarchical navigation and exposes parent descriptions', () => {
++  const roots: CustomGuideNode[] = [{ id: 'pool', title: 'Бассейн', description: 'Полный текст', children: [
++    { id: 'hours', title: 'Время работы', description: 'Уточните', children: [] },
++  ] }];
++  assert.equal(customGuideLevel(roots, []).items[0].id, 'pool');
++  const inside = customGuideLevel(roots, [0]);
++  assert.equal(inside.offset, 1);
++  assert.equal(inside.items[0].description, 'Полный текст');
++  assert.equal(inside.items[1].id, 'hours');
++  assert.equal(customGuideLevel(roots, [5]).items[0].id, 'pool');
++});
+diff --git a/usadba-template-base/tests/custom_guide_ui.test.ts b/usadba-template-base/tests/custom_guide_ui.test.ts
+new file mode 100644
+index 0000000..dc62c56
+--- /dev/null
++++ b/usadba-template-base/tests/custom_guide_ui.test.ts
+@@ -0,0 +1,31 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { createElement } from 'react';
++import { renderToStaticMarkup } from 'react-dom/server';
++import { CustomGuideEditor } from '../src/components/admin/CustomGuideEditor';
++import { GuestGuideModal } from '../src/components/tv/GuestGuideModal';
++import type { Property } from '../server/types';
++
++test('admin editor renders sections, subsections and cards without replacing existing data', () => {
++  const markup = renderToStaticMarkup(createElement(CustomGuideEditor, {
++    nodes: [{ id: 's', title: 'Отдых', description: 'Текст', children: [
++      { id: 'n', title: 'Парк', description: '', children: [
++        { id: 'c', title: 'Часы', description: 'Спросите', children: [] },
++      ] },
++    ] }],
++    onChange: () => {},
++  }));
++  assert.match(markup, /Отдых/);
++  assert.match(markup, /Парк/);
++  assert.match(markup, /Часы/);
++  assert.match(markup, /Добавить раздел/);
++});
++
++test('guest guide exposes the custom sections entry alongside existing tabs', () => {
++  const property = { name: 'Отель', guestGuide: [], customGuide: [], defaultWelcomeImage: '' } as unknown as Property;
++  const markup = renderToStaticMarkup(createElement(GuestGuideModal, {
++    open: true, onClose: () => {}, property, roomId: 'r', effectiveWifi: { ssid: '', password: '', security: 'nopass', hidden: false },
++  }));
++  assert.match(markup, /Разделы/);
++  assert.match(markup, /Ресторан/);
++});
+diff --git a/usadba-template-base/tests/p1_lifecycle.test.ts b/usadba-template-base/tests/p1_lifecycle.test.ts
+index f048532..97cd6d5 100644
+--- a/usadba-template-base/tests/p1_lifecycle.test.ts
++++ b/usadba-template-base/tests/p1_lifecycle.test.ts
+@@ -146,6 +146,51 @@ describe('P1 lifecycle correctness', () => {
+     fs.rmSync(tmpDir, { recursive: true, force: true });
+   });
+ 
++  it('custom guest sections and app selection persist without replacing the existing guide', async () => {
++    const created = await api('POST', '/api/admin/properties', {
++      token: superToken, body: { name: 'Custom guide test', type: 'hotel' },
++    });
++    assert.equal(created.status, 201);
++    const id = created.body.id;
++    const originalGuide = created.body.guestGuide;
++    const customGuide = [{ id: 'one', title: 'Отдых', description: 'Для гостей', children: [
++      { id: 'two', title: 'Бассейн', description: '', children: [
++        { id: 'three', title: 'Часы работы', description: 'Спросите на ресепшене', children: [] },
++      ] },
++    ] }];
++    const saved = await api('PUT', `/api/admin/properties/${id}`, {
++      token: superToken, body: { customGuide, guestAppPackages: ['com.google.android.youtube.tv'] },
++    });
++    assert.equal(saved.status, 200, JSON.stringify(saved.body));
++    assert.deepEqual(saved.body.customGuide, customGuide);
++    assert.deepEqual(saved.body.guestGuide, originalGuide);
++    assert.deepEqual(saved.body.guestAppPackages, ['com.google.android.youtube.tv']);
++    assert.equal((await api('PUT', `/api/admin/properties/${id}`, {
++      token: otherMgrToken, body: { customGuide: [] },
++    })).status, 403);
++    assert.equal((await api('PUT', `/api/admin/properties/${id}`, {
++      token: superToken, body: { customGuide: [{ id: 'bad', title: '', description: '', children: [] }] },
++    })).status, 400);
++    assert.equal((await api('PUT', `/api/admin/properties/${id}`, {
++      token: superToken, body: { guestAppPackages: ['not a package'] },
++    })).status, 400);
++    assert.equal((await api('PUT', `/api/admin/properties/${id}`, {
++      token: superToken, body: { guestAppPackages: ['com.tcl.settings'] },
++    })).status, 400);
++    const room = await newRoom(created.body);
++    const tv = await api('GET', `/api/tv/${room.id}`, { token: superToken });
++    assert.equal(tv.status, 200);
++    assert.deepEqual(tv.body.property.customGuide, customGuide);
++    assert.deepEqual(tv.body.property.guestAppPackages, ['com.google.android.youtube.tv']);
++    db.resetDbConnection();
++    assert.deepEqual(db.getPropertyById(id)!.customGuide, customGuide);
++    assert.deepEqual(db.getPropertyById(id)!.guestAppPackages, ['com.google.android.youtube.tv']);
++    const unrelated = await api('PUT', `/api/admin/properties/${id}`, { token: superToken, body: { subtitle: 'Новое описание' } });
++    assert.equal(unrelated.status, 200);
++    assert.deepEqual(unrelated.body.customGuide, customGuide);
++    assert.deepEqual(unrelated.body.guestGuide, originalGuide);
++  });
++
+   // ---------- Item 9: reservation state machine ----------
+ 
+   it('P1-9a: created → cancelled allowed; cancelled cannot be checked in or cancelled again', async () => {
+@@ -271,6 +316,24 @@ describe('P1 lifecycle correctness', () => {
+     );
+   });
+ 
++  it('migration 008 keeps existing property and guide data untouched', () => {
++    const raw = new DatabaseSync(':memory:');
++    try {
++      for (const name of fs.readdirSync(path.join(process.cwd(), 'db', 'migrations')).filter(n => n.endsWith('.sql') && n < '008').sort()) {
++        raw.exec(fs.readFileSync(path.join(process.cwd(), 'db', 'migrations', name), 'utf8'));
++      }
++      raw.prepare('INSERT INTO properties (id, slug, updated_at, name) VALUES (?, ?, ?, ?)').run('legacy', 'legacy', 'x', 'Существующий отель');
++      raw.prepare('INSERT INTO guest_guide_content (id, property_id, category, title, description, sort_order) VALUES (?, ?, ?, ?, ?, ?)')
++        .run('legacy-card', 'legacy', 'dining', 'Меню', 'Сохранённый текст', 0);
++      raw.exec(fs.readFileSync(path.join(process.cwd(), 'db', 'migrations', '008_custom_tv_guide.sql'), 'utf8'));
++      const property = raw.prepare('SELECT name, custom_guide_json, guest_app_packages_json FROM properties WHERE id = ?').get('legacy') as Json;
++      assert.equal(property.name, 'Существующий отель');
++      assert.equal(property.custom_guide_json, '[]');
++      assert.equal(property.guest_app_packages_json, null);
++      assert.equal((raw.prepare('SELECT description FROM guest_guide_content WHERE id = ?').get('legacy-card') as Json).description, 'Сохранённый текст');
++    } finally { raw.close(); }
++  });
++
+   it('P1-10c: migration 003 de-duplicates legacy room numbers before adding the unique index', () => {
+     const legacyPath = path.join(tmpDir, 'legacy.db');
+     const raw = new DatabaseSync(legacyPath);
+diff --git a/usadba-template-base/tests/phase2_3.test.ts b/usadba-template-base/tests/phase2_3.test.ts
+index 958aae8..88c29c8 100644
+--- a/usadba-template-base/tests/phase2_3.test.ts
++++ b/usadba-template-base/tests/phase2_3.test.ts
+@@ -26,6 +26,7 @@ import {
+   resolveRoomMode,
+   setRoomMaintenance,
+ } from '../server/db.js';
++import { localDateInZone } from '../server/time.js';
+ import { __resetWeatherCache, __setWeatherFetch, getWeatherForecast } from '../server/weather.js';
+ 
+ describe('Phase 2 & 3 — Lifecycle Replacement, Restart Recovery, Maintenance & Android TV', () => {
+@@ -74,12 +75,13 @@ describe('Phase 2 & 3 — Lifecycle Replacement, Restart Recovery, Maintenance &
+     const prop = addProperty({ name: 'Maintenance Hotel', type: 'hotel' });
+     const room = addRoom(prop.id, 'Room 205', '205')!;
+     const guest = createGuest({ propertyId: prop.id, firstName: 'Seyi' });
++    const day = (offset: number) => localDateInZone(new Date(Date.now() + offset * 86_400_000), prop.timezone);
+     const res = createReservation({
+       propertyId: prop.id,
+       roomId: room.id,
+       guestId: guest.id,
+-      checkInDate: '2026-12-12',
+-      checkOutDate: '2026-12-16',
++      checkInDate: day(-2),
++      checkOutDate: day(2),
+     });
+     checkInReservation(res.id, 'desk');
+ 

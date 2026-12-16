@@ -26,6 +26,7 @@ import {
   resolveRoomMode,
   setRoomMaintenance,
 } from '../server/db.js';
+import { localDateInZone } from '../server/time.js';
 import { __resetWeatherCache, __setWeatherFetch, getWeatherForecast } from '../server/weather.js';
 
 describe('Phase 2 & 3 — Lifecycle Replacement, Restart Recovery, Maintenance & Android TV', () => {
@@ -74,12 +75,13 @@ describe('Phase 2 & 3 — Lifecycle Replacement, Restart Recovery, Maintenance &
     const prop = addProperty({ name: 'Maintenance Hotel', type: 'hotel' });
     const room = addRoom(prop.id, 'Room 205', '205')!;
     const guest = createGuest({ propertyId: prop.id, firstName: 'Seyi' });
+    const day = (offset: number) => localDateInZone(new Date(Date.now() + offset * 86_400_000), prop.timezone);
     const res = createReservation({
       propertyId: prop.id,
       roomId: room.id,
       guestId: guest.id,
-      checkInDate: '2026-12-12',
-      checkOutDate: '2026-12-16',
+      checkInDate: day(-2),
+      checkOutDate: day(2),
     });
     checkInReservation(res.id, 'desk');
 

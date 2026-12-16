@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { tvKey } from '../../lib/tvKeys';
 import { homeScreenAction } from '../../lib/tvHomeNavigation';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ChevronDown, Home, Film, Grid2X2, Tv, Utensils, Cable } from 'lucide-react';
+import { ChevronDown, Home, Film, Grid2X2, Tv, Utensils, Cable, BookOpen } from 'lucide-react';
 import type { TvPayload } from '../../../server/types';
 import {
   TvAccessError,
@@ -52,6 +52,7 @@ const SIDE_NAV = [
   { id: 'video', label: 'Видео на устройстве', icon: Film },
   { id: 'sources', label: 'Источники', icon: Cable },
   { id: 'dining', label: 'Меню ресторана', icon: Utensils },
+  { id: 'guide', label: 'Гид по отелю', icon: BookOpen },
   { id: 'apps', label: 'Приложения', icon: Grid2X2 },
 ] as const;
 type GuideTab = 'all' | 'dining' | 'apps';
@@ -116,7 +117,7 @@ export function TvDisplay() {
     const item = SIDE_NAV[index];
     setSideMessage(null);
     if (item.id === 'home') { setHotelInfoOpen(false); setSideIndex(null); }
-    else if (item.id === 'dining' || item.id === 'apps') { setHotelInfoOpen(false); openGuideAt(item.id); }
+    else if (item.id === 'dining' || item.id === 'apps' || item.id === 'guide') { setHotelInfoOpen(false); openGuideAt(item.id === 'guide' ? 'all' : item.id); }
     else if (item.id === 'sources') {
       setSideMessage('Источники пока не подключены. Можно выбрать вход штатной кнопкой пульта.');
     } else {
@@ -485,7 +486,7 @@ export function TvDisplay() {
       </div>
 
       {resolvedMode !== 'checkout' && (!hotelInfoOpen || sideIndex !== null) && (
-        <nav aria-label="Основные разделы" className="absolute left-[0.6vw] top-1/2 z-20 flex -translate-y-1/2 flex-col gap-2">
+        <nav aria-label="Основные разделы" className="tv-side-nav absolute left-[0.6vw] top-1/2 z-20 flex -translate-y-1/2 flex-col gap-2">
           {SIDE_NAV.map((item, index) => {
             const Icon = item.icon;
             const focused = sideIndex === index;

@@ -38,6 +38,14 @@ export interface GuestGuideItem {
   highlight?: string;
 }
 
+/** Hotel-defined guide sections, subsections and text cards (up to three levels). */
+export interface CustomGuideNode {
+  id: string;
+  title: string;
+  description: string;
+  children: CustomGuideNode[];
+}
+
 export interface Property {
   id: string;
   name: string;
@@ -75,6 +83,9 @@ export interface Property {
   houseRules: HouseRuleItem[];
   quietHours: string;
   guestGuide: GuestGuideItem[];
+  customGuide?: CustomGuideNode[];
+  /** Undefined retains the built-in guest entertainment list; [] hides all app tiles. */
+  guestAppPackages?: string[];
   /** Set when the property is archived (REQ-023); archived properties are read-only. */
   archivedAt?: string;
   archivedBy?: string;

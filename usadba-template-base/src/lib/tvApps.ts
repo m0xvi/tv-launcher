@@ -1,3 +1,4 @@
+import { isAllowedGuestPackage } from '../../server/guestAppPolicy';
 export type LaunchableApp = { name: string; packageName: string; icon?: string };
 
 /** Accept only app names and Android package identifiers from the native bridge. */
@@ -29,6 +30,7 @@ export const GUEST_ENTERTAINMENT_PACKAGES = new Set([
   'ru.more.play',
 ]);
 
-export function guestEntertainmentApps(apps: LaunchableApp[]): LaunchableApp[] {
-  return apps.filter(app => GUEST_ENTERTAINMENT_PACKAGES.has(app.packageName));
+export function guestEntertainmentApps(apps: LaunchableApp[], allowed?: readonly string[]): LaunchableApp[] {
+  const packages = allowed === undefined ? GUEST_ENTERTAINMENT_PACKAGES : new Set(allowed);
+  return apps.filter(app => packages.has(app.packageName) && isAllowedGuestPackage(app.packageName));
 }

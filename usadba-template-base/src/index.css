@@ -143,3 +143,9 @@
   .tv-home-scene, .tv-hotel-story { transition-duration: 1ms !important; }
   .tv-about-arrow svg { animation: none; }
 }
+
+/* Keep all sidebar entries reachable on smaller TV viewports. */
+@media (max-height: 600px) {
+  .tv-side-nav button { height: min(56px, 8vh); }
+  .tv-side-nav { gap: min(8px, 1vh); }
+}
