@@ -51,6 +51,21 @@ class KioskPolicyTest {
     }
 
     @Test
+    fun offlineBundleIsConfinedToPilotAndPublicFrontendPaths() {
+        assertEquals("tv-offline/index.html", KioskPolicy.bundledAssetPath("https://tv.hotel.example/tv/room-1", server, "GET", true))
+        assertEquals("tv-offline/index.html", KioskPolicy.bundledAssetPath("https://tv.hotel.example/pair?platform=smart-tv", server, "GET", true))
+        assertEquals("tv-offline/assets/app.js", KioskPolicy.bundledAssetPath("https://tv.hotel.example/assets/app.js", server, "GET", true))
+        assertNull(KioskPolicy.bundledAssetPath("https://tv.hotel.example/assets/../secret", server, "GET", true))
+        assertNull(KioskPolicy.bundledAssetPath("https://tv.hotel.example/assets/%2e%2e/secret", server, "GET", true))
+        assertNull(KioskPolicy.bundledAssetPath("https://tv.hotel.example/api/tv/room-1", server, "GET", true))
+        assertNull(KioskPolicy.bundledAssetPath("https://tv.hotel.example/api/media/id", server, "GET", true))
+        assertNull(KioskPolicy.bundledAssetPath("https://tv.hotel.example/admin", server, "GET", true))
+        assertNull(KioskPolicy.bundledAssetPath("https://evil.example/assets/app.js", server, "GET", true))
+        assertNull(KioskPolicy.bundledAssetPath("https://tv.hotel.example/assets/app.js", server, "POST", true))
+        assertNull(KioskPolicy.bundledAssetPath("https://tv.hotel.example/tv/room-1", server, "GET", false))
+    }
+
+    @Test
     fun packageNamesAreValidated() {
         assertTrue(KioskPolicy.isValidPackageName("com.netflix.ninja"))
         assertTrue(KioskPolicy.isValidPackageName("com.google.android.youtube.tv"))

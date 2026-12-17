@@ -17,6 +17,7 @@ import android.view.View
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceError
+import android.webkit.WebResourceResponse
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -64,6 +65,26 @@ class MainActivity : Activity() {
         val prefs = getSharedPreferences(prefsName, MODE_PRIVATE)
 
         webView.webViewClient = object : WebViewClient() {
+            // Only the pilot serves its immutable bundled frontend at the same trusted origin.
+            // API/media requests remain network requests; no private media is cached here.
+            override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                val path = KioskPolicy.bundledAssetPath(request?.url?.toString(), serverUrl, request?.method ?: "", KioskPolicy.isPilotApplication(BuildConfig.APPLICATION_ID)) ?: return null
+                val stream = try { assets.open(path) } catch (_: java.io.IOException) { return null }
+                val mime = when (path.substringAfterLast('.', "").lowercase()) {
+                    "html" -> "text/html"
+                    "js" -> "application/javascript"
+                    "css" -> "text/css"
+                    "svg" -> "image/svg+xml"
+                    "png" -> "image/png"
+                    "jpg", "jpeg" -> "image/jpeg"
+                    "webp" -> "image/webp"
+                    "woff" -> "font/woff"
+                    "woff2" -> "font/woff2"
+                    else -> "application/octet-stream"
+                }
+                return WebResourceResponse(mime, if (mime.startsWith("text/") || mime == "application/javascript") "UTF-8" else null, stream)
+            }
+
             // Stay on the configured server: other sites never load inside the kiosk.
             override fun shouldOverrideUrlLoading(
                 view: WebView?,
@@ -122,6 +143,9 @@ class MainActivity : Activity() {
      * or clear the pairing (AUD-041).
      */
     inner class AndroidBridge {
+        @JavascriptInterface
+        fun hasBundledFrontend(): Boolean = isTrusted(currentUrl) && KioskPolicy.isPilotApplication(BuildConfig.APPLICATION_ID)
+
         // Enables explicitly pilot-only features; production remains unaffected.
         @JavascriptInterface
         fun isPilotBuild(): Boolean = isTrusted(currentUrl) && KioskPolicy.isPilotApplication(BuildConfig.APPLICATION_ID)

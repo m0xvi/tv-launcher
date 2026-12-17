@@ -73,3 +73,17 @@ tasks.configureEach {
         }
     }
 }
+
+// The pilot bundles a tested frontend, not fetched executable code, for offline start.
+// Build it first with `npm ci && npm run build` in the application directory.
+val offlineFrontend = layout.buildDirectory.dir("generated/tvOfflineAssets")
+val copyPilotFrontend by tasks.registering(Sync::class) {
+    val source = rootProject.projectDir.parentFile.resolve("dist")
+    from(source) { into("tv-offline") }
+    into(offlineFrontend)
+    doFirst {
+        check(source.resolve("index.html").isFile) { "Pilot frontend missing: run npm ci && npm run build in usadba-template-base first" }
+    }
+}
+android.sourceSets.getByName("pilot").assets.srcDir(offlineFrontend)
+tasks.configureEach { if (name == "prePilotBuild") dependsOn(copyPilotFrontend) }

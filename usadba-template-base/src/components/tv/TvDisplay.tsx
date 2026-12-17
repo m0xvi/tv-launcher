@@ -78,7 +78,7 @@ export function TvDisplay() {
   // Reload a newly deployed build only while the guest is idle on the home screen.
   // The entry script has a content hash; failures (including offline mode) are harmless.
   useEffect(() => {
-    if (guideOpen || previewToken) return;
+    if (guideOpen || previewToken || window.AndroidBridge?.hasBundledFrontend?.()) return;
     const loaded = document.querySelector<HTMLScriptElement>('script[type="module"][src]')?.getAttribute('src');
     if (!loaded || !loaded.includes('/assets/')) return;
     let lastInput = Date.now();

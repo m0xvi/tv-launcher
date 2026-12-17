@@ -60,6 +60,16 @@ object KioskPolicy {
     fun startUrl(savedUrl: String?, serverUrl: String): String =
         savedUrl?.takeIf { isPairedTvPage(it, serverUrl) } ?: "${serverUrl.trimEnd('/')}/pair?platform=smart-tv"
 
+    /** Pilot-only immutable bundle, served under the original origin to preserve pairing storage. */
+    fun bundledAssetPath(url: String?, serverUrl: String, method: String, pilot: Boolean): String? {
+        if (!pilot || method != "GET" || !isTrusted(url, serverUrl)) return null
+        val path = try { URI(url!!).rawPath ?: return null } catch (_: Exception) { return null }
+        if (path == "/pair" || path == "/pair/" || Regex("^/tv/[A-Za-z0-9_-]+/?$").matches(path)) return "tv-offline/index.html"
+        if (!Regex("^/(assets|backgrounds|logos|icons)/[A-Za-z0-9_./-]+$").matches(path)) return null
+        if (path.drop(1).split('/').any { it == "." || it == ".." || it.isEmpty() }) return null
+        return "tv-offline" + path
+    }
+
     fun isValidPackageName(name: String?): Boolean = name != null && name.length <= 255 && packageNamePattern.matches(name)
 
     fun shouldForwardKeyDown(repeatCount: Int): Boolean = repeatCount == 0

@@ -60,3 +60,6 @@
 - **BLOCKED:** 2 (REQ-038 the property's own Airbnb/Booking.com/PMS feeds and credentials, REQ-044 physical TV remote / HDMI-CEC)
 - **NOT STARTED:** 0
 - **The application is not complete.** Two requirements are blocked on owner-supplied credentials or hardware.
+
+### Pilot offline frontend preparation
+Pilot-only frontend bundling and same-origin interception are described in `docs/PILOT_OFFLINE_PLAN.md`; local unit checks do not establish physical TCL offline startup or safe app upgrade. **Hardware and full offline operation: NOT VERIFIED.** Custom server-hosted images and 7-day cache expiry remain limitations.

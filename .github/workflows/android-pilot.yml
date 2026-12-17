@@ -37,6 +37,18 @@ jobs:
           if url != 'http://10.11.99.142:3001' or p.username or p.password or p.query or p.fragment or p.path:
               raise SystemExit('Unexpected pilot server; stop and review before building.')
           PY
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: usadba-template-base/package-lock.json
+      - name: Build bundled pilot frontend
+        working-directory: usadba-template-base
+        run: |
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm test
+          npm run build
       - name: Android unit tests and pilot APK
         working-directory: usadba-template-base/android-tv-app
         run: gradle --no-daemon :app:testDebugUnitTest :app:assemblePilot "-PkioskServerUrl=$KIOSK_SERVER_URL"

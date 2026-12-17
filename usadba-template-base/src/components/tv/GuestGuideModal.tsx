@@ -23,6 +23,7 @@ import { CornerOrnament } from './Ornament';
 declare global {
   interface Window {
     AndroidBridge?: {
+      hasBundledFrontend?: () => boolean;
       launchApp?: (packageName: string) => void;
       isPilotBuild?: () => boolean;
       getLaunchableApps?: () => string;

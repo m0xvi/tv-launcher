@@ -41,3 +41,6 @@
 
 **Overall Verified Mandatory Requirements:** `41 / 45` (**91.1%**)  
 *Remaining 4 requirements: 1 `IMPLEMENTED — NOT VERIFIED` (`REQ-045` Docker daemon runtime) and 3 `BLOCKED` by external network/credentials/physical TV hardware (`REQ-009`, `REQ-038` live 3P, `REQ-044`).*
+
+## Pilot offline frontend — preparation (2026-12)
+A pilot-only APK now embeds the built frontend for offline startup under the existing origin; details and limitations in `docs/PILOT_OFFLINE_PLAN.md`. Hardware, app upgrade, private media availability, logout/cleanup, TV Manager integration and fleet use remain **not verified**. No deployment or device changes were performed.
