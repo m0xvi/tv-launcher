@@ -44,3 +44,6 @@
 
 ## Pilot offline frontend — preparation (2026-12)
 A pilot-only APK now embeds the built frontend for offline startup under the existing origin; details and limitations in `docs/PILOT_OFFLINE_PLAN.md`. Hardware, app upgrade, private media availability, logout/cleanup, TV Manager integration and fleet use remain **not verified**. No deployment or device changes were performed.
+
+## Sidebar and pairing retry (pilot preparation)
+The sources placeholder was removed and sidebar controls enlarged; the unpaired TV retries initial pairing after a temporary network failure and requests a fresh code if the old one expires. Tested with automated tests, not yet deployed or checked on physical TCL. External-TV Back, standby/WoL and multicast/IPTV remain separate unresolved work; no launcher, device or network settings are changed by this update.

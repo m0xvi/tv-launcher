@@ -146,6 +146,6 @@
 
 /* Keep all sidebar entries reachable on smaller TV viewports. */
 @media (max-height: 600px) {
-  .tv-side-nav button { height: min(56px, 8vh); }
-  .tv-side-nav { gap: min(8px, 1vh); }
+  .tv-side-nav button { height: min(64px, 9vh); }
+  .tv-side-nav { gap: min(12px, 1.5vh); }
 }

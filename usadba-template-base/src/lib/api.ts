@@ -600,7 +600,7 @@ export async function initPairingApi(): Promise<PairingSession> {
 
 export async function checkPairingApi(code: string): Promise<PairingSession> {
   const res = await fetch(`/api/pairing/${encodeURIComponent(code)}`);
-  if (!res.ok) throw new Error('Pairing code not found');
+  if (!res.ok) throw new TvAccessError(res.status, 'Pairing request failed');
   return (await res.json()) as PairingSession;
 }
 

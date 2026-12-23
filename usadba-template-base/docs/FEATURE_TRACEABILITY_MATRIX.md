@@ -63,3 +63,6 @@
 
 ### Pilot offline frontend preparation
 Pilot-only frontend bundling and same-origin interception are described in `docs/PILOT_OFFLINE_PLAN.md`; local unit checks do not establish physical TCL offline startup or safe app upgrade. **Hardware and full offline operation: NOT VERIFIED.** Custom server-hosted images and 7-day cache expiry remain limitations.
+
+### Sidebar and pairing retry preparation
+`tests/tv_sidebar_layout.test.ts` covers sidebar entries/order and focus boundary; `tests/pairing_flow.test.ts` covers retry, cancellation and expired-code handling. Actual D-pad layout and network restoration on TCL remain NOT VERIFIED. This does not implement multicast or solve Back in the external TV application.

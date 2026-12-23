@@ -101,7 +101,7 @@ jobs:
           Manually launched app, no HOME registration or boot receiver. Debug-signed, not for production.
           HTTP is restricted to tv.agroup.local on the trusted LAN. This is a new WebView origin: pairing and cached content from the previous IP origin will not transfer automatically. Pair again after confirming DNS/server connectivity.
           Verify the signing certificate against the installed pilot before considering an update; debug signing keys may differ between runners. Do not uninstall to work around a mismatch.
-          The new domain build has not been verified on the real TCL. Custom server images and operation beyond the existing cache TTL are not guaranteed. Test only after owner approval on the pilot, with a rollback plan.
+          This build removes the Sources placeholder, enlarges sidebar controls, and retries pairing after connectivity returns. The new build has not been verified on the real TCL. IPTV/multicast, external-TV Back and power management are not implemented by this release. Custom server images and operation beyond the existing cache TTL are not guaranteed. Test only after owner approval on the pilot, with a rollback plan.
           EOF
           gh release create "pilot-offline-${GITHUB_RUN_ID}" pilot-artifact/*.apk pilot-artifact/SHA256SUMS.txt pilot-artifact/READ-ME.txt \
             --target "$GITHUB_SHA" --title "Offline TV pilot ${GITHUB_RUN_NUMBER}" --notes-file pilot-artifact/RELEASE-NOTES.md --prerelease --latest=false

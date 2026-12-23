@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { tvKey } from '../../lib/tvKeys';
 import { homeScreenAction } from '../../lib/tvHomeNavigation';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ChevronDown, Home, Film, Grid2X2, Tv, Utensils, Cable, BookOpen } from 'lucide-react';
+import { ChevronDown, Home, Film, Grid2X2, Tv, Utensils, BookOpen } from 'lucide-react';
 import type { TvPayload } from '../../../server/types';
 import {
   TvAccessError,
@@ -50,7 +50,6 @@ const SIDE_NAV = [
   { id: 'home', label: 'Главный экран', icon: Home },
   { id: 'tv', label: 'ТВ-каналы', icon: Tv },
   { id: 'video', label: 'Видео на устройстве', icon: Film },
-  { id: 'sources', label: 'Источники', icon: Cable },
   { id: 'dining', label: 'Меню ресторана', icon: Utensils },
   { id: 'guide', label: 'Гид по отелю', icon: BookOpen },
   { id: 'apps', label: 'Приложения', icon: Grid2X2 },
@@ -118,9 +117,7 @@ export function TvDisplay() {
     setSideMessage(null);
     if (item.id === 'home') { setHotelInfoOpen(false); setSideIndex(null); }
     else if (item.id === 'dining' || item.id === 'apps' || item.id === 'guide') { setHotelInfoOpen(false); openGuideAt(item.id === 'guide' ? 'all' : item.id); }
-    else if (item.id === 'sources') {
-      setSideMessage('Источники пока не подключены. Можно выбрать вход штатной кнопкой пульта.');
-    } else {
+    else {
       try {
         const bridge = window.AndroidBridge;
         if (previewToken || !bridge?.isPilotBuild?.() || !bridge.getLaunchableApps || !bridge.launchApp) {
@@ -486,7 +483,7 @@ export function TvDisplay() {
       </div>
 
       {resolvedMode !== 'checkout' && (!hotelInfoOpen || sideIndex !== null) && (
-        <nav aria-label="Основные разделы" className="tv-side-nav absolute left-[0.6vw] top-1/2 z-20 flex -translate-y-1/2 flex-col gap-2">
+        <nav aria-label="Основные разделы" className="tv-side-nav absolute left-[0.6vw] top-1/2 z-20 flex -translate-y-1/2 flex-col gap-3">
           {SIDE_NAV.map((item, index) => {
             const Icon = item.icon;
             const focused = sideIndex === index;
@@ -495,15 +492,15 @@ export function TvDisplay() {
                 aria-pressed={focused} data-testid={`side-nav-${item.id}`}
                 onMouseEnter={() => setSideIndex(index)} onFocus={() => setSideIndex(index)}
                 onClick={() => { setSideIndex(index); activateSide(index); }}
-                className={`flex h-14 w-[4vw] min-w-[42px] items-center justify-center rounded-md border transition ${focused ? 'border-[#d5b77e] bg-[#d5b77e]/25 text-[#f1d8a6]' : 'border-[#d5b77e]/35 bg-[#172019]/80 text-[#f4ecdf] hover:bg-[#d5b77e]/15'}`}>
-                <Icon className="h-6 w-6" strokeWidth={1.5} />
+                className={`flex h-16 w-[4.8vw] min-w-[50px] items-center justify-center rounded-xl border transition ${focused ? 'border-[#d5b77e] bg-[#d5b77e]/25 text-[#f1d8a6]' : 'border-[#d5b77e]/35 bg-[#172019]/80 text-[#f4ecdf] hover:bg-[#d5b77e]/15'}`}>
+                <Icon className="h-7 w-7" strokeWidth={1.5} />
                 {focused && <span className="absolute left-full ml-2 whitespace-nowrap rounded-md border border-[#d5b77e]/50 bg-[#172019] px-3 py-2 text-sm font-semibold text-[#f4ecdf]">{item.label}</span>}
               </button>
             );
           })}
         </nav>
       )}
-      {sideMessage && <div role="status" className="absolute left-[6vw] top-1/2 z-30 max-w-lg -translate-y-1/2 rounded-md border border-[#d5b77e]/50 bg-[#172019]/95 px-6 py-4 text-lg text-[#f4ecdf] shadow-xl">{sideMessage}</div>}
+      {sideMessage && <div role="status" className="absolute left-[8vw] top-1/2 z-30 max-w-lg -translate-y-1/2 rounded-md border border-[#d5b77e]/50 bg-[#172019]/95 px-6 py-4 text-lg text-[#f4ecdf] shadow-xl">{sideMessage}</div>}
 
       <main className={`tv-home-scene tv-home-main relative z-10 flex h-full flex-col justify-between pl-[8vw] pr-[5.2vw] py-[4.2vh] transition-opacity duration-300 ${guideOpen ? 'opacity-70' : 'opacity-100'}`}>
         <header className="flex items-start justify-between">

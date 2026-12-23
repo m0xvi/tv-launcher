@@ -1,56 +1,29 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { MonitorSmartphone, RefreshCw } from 'lucide-react';
-import { checkPairingApi, findPairedRoom, initPairingApi, saveDeviceToken } from '../../lib/api';
+import { checkPairingApi, findPairedRoom, initPairingApi, saveDeviceToken, TvAccessError } from '../../lib/api';
+import { startPairingFlow } from '../../lib/pairingFlow';
 
 export function PairingScreen() {
   const navigate = useNavigate();
   const [code, setCode] = useState<string>('');
   const [status, setStatus] = useState('Generating pairing code...');
 
-  useEffect(() => {
-    let active = true;
-    let pollTimer: number | undefined;
-
-    // A screen that is still paired (e.g. restarted on this page) returns to its room.
-    findPairedRoom()
-      .then((pairedRoom) => {
-        if (!active) return null;
-        if (pairedRoom) {
-          navigate(`/tv/${encodeURIComponent(pairedRoom)}`, { replace: true });
-          return null;
-        }
-        return initPairingApi();
-      })
-      .then((session) => {
-        if (!active || !session) return;
-        setCode(session.code);
-        setStatus('Waiting for front-desk staff to assign this screen to a room...');
-
-        pollTimer = window.setInterval(async () => {
-          try {
-            const updated = await checkPairingApi(session.code);
-            if (updated.roomId) {
-              window.clearInterval(pollTimer);
-              if (updated.deviceToken) {
-                saveDeviceToken(updated.roomId, updated.deviceToken);
-              }
-              navigate(`/tv/${updated.roomId}?wake=1`, { replace: true });
-            }
-          } catch {
-            // keep polling
-          }
-        }, 2500);
-      })
-      .catch(() => {
-        if (active) setStatus('Unable to reach hotel server. Retrying...');
-      });
-
-    return () => {
-      active = false;
-      if (pollTimer) window.clearInterval(pollTimer);
-    };
-  }, [navigate]);
+  useEffect(() => startPairingFlow({
+    findRoom: findPairedRoom,
+    init: initPairingApi,
+    poll: checkPairingApi,
+    onCode: setCode,
+    onRoom: (roomId, token) => {
+      if (token) saveDeviceToken(roomId, token);
+      navigate(`/tv/${encodeURIComponent(roomId)}`, { replace: true });
+    },
+    onRetry: () => setStatus('Нет связи с сервером. Повторяем попытку…'),
+    onWaiting: () => setStatus('Ожидание привязки номера в админке…'),
+    isExpired: (error) => error instanceof TvAccessError && error.status === 404,
+    schedule: (fn, ms) => setTimeout(fn, ms),
+    cancel: (timer) => clearTimeout(timer),
+  }), [navigate]);
 
   return (
     <div className="flex h-screen w-screen flex-col items-center justify-center bg-[#172019] p-8 text-center text-white">
