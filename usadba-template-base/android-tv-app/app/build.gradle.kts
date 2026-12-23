@@ -66,7 +66,7 @@ tasks.configureEach {
         doFirst {
             val url = (project.findProperty("kioskServerUrl") as String?)?.trimEnd('/')
                 ?: throw GradleException("A kioskServerUrl is required")
-            val pilotHttp = name == "prePilotBuild" && url == "http://10.11.99.142:3001"
+            val pilotHttp = name == "prePilotBuild" && url == "http://tv.agroup.local:3001"
             if (!url.startsWith("https://") && !pilotHttp) {
                 throw GradleException("Release requires HTTPS; pilot HTTP is restricted to the agreed LAN origin")
             }

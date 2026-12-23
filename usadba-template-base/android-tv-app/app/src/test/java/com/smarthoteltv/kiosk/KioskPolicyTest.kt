@@ -32,6 +32,17 @@ class KioskPolicyTest {
     }
 
     @Test
+    fun domainPilotUsesExactOriginAndDoesNotTrustOldIp() {
+        val pilot = "http://tv.agroup.local:3001"
+        assertTrue(KioskPolicy.isTrusted("http://tv.agroup.local:3001/tv/room-1", pilot))
+        assertFalse(KioskPolicy.isTrusted("http://10.11.99.142:3001/tv/room-1", pilot))
+        assertFalse(KioskPolicy.isTrusted("http://tv.agroup.local:3002/tv/room-1", pilot))
+        assertFalse(KioskPolicy.isTrusted("http://evil.tv.agroup.local:3001/tv/room-1", pilot))
+        assertEquals("http://tv.agroup.local:3001/pair?platform=smart-tv", KioskPolicy.startUrl("http://10.11.99.142:3001/tv/room-1", pilot))
+        assertEquals("tv-offline/index.html", KioskPolicy.bundledAssetPath("http://tv.agroup.local:3001/tv/room-1", pilot, "GET", true))
+    }
+
+    @Test
     fun onlyTvPagesOnTheServerAreSavedForReboot() {
         assertTrue(KioskPolicy.isPairedTvPage("https://tv.hotel.example/tv/mini-duplex-101", server))
         assertFalse(KioskPolicy.isPairedTvPage("https://tv.hotel.example/admin", server))
