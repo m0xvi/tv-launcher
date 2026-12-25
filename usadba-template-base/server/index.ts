@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import multer from 'multer';
 import { productionConfigWarnings, trustProxySetting } from './config-check.js';
 import { reencodeUploadedImage } from './images.js';
-import { listPropertyFonts, storeSanitizedFont } from './fontStorage.js';
+import { deleteUnusedPropertyFont, listPropertyFonts, storeSanitizedFont } from './fontStorage.js';
 import { fontWorkerConfigured, requestSanitizedFont } from './fontSanitizer/client.js';
 import { MAX_FONT_INPUT_BYTES } from './fontSanitizer/sanitize.js';
 import crypto from 'node:crypto';
@@ -1768,6 +1768,23 @@ export function createApp() {
     if (!getPropertyById(req.params.propertyId) || !canAccessProperty(req, req.params.propertyId)) { res.status(404).json({ error: 'Property not found or unauthorized' }); return; }
     res.setHeader('Cache-Control', 'no-store');
     res.json({ fonts: listPropertyFonts(req.params.propertyId) });
+  });
+  app.delete('/api/admin/properties/:propertyId/fonts/:fontId', requireAuth(['super_admin', 'manager']), (req: AuthedRequest, res) => {
+    const propertyId = req.params.propertyId;
+    if (!getPropertyById(propertyId) || !canAccessProperty(req, propertyId)) { res.status(404).json({ error: 'Property not found or unauthorized' }); return; }
+    const database = getDb();
+    try {
+      database.exec('BEGIN IMMEDIATE');
+      try {
+        if (!deleteUnusedPropertyFont(propertyId, req.params.fontId)) { database.exec('ROLLBACK'); res.status(404).json({ error: 'Font not found' }); return; }
+        logAudit({ actor: req.user!.email, action: 'DELETE_TV_FONT', propertyId, details: `Deleted unused TV font ${req.params.fontId}` });
+        database.exec('COMMIT');
+      } catch (error) { database.exec('ROLLBACK'); throw error; }
+      res.setHeader('Cache-Control', 'no-store'); res.json({ ok: true });
+    } catch (error) {
+      if (error instanceof ConflictError) sendError(res, error, 'Font cannot be deleted');
+      else res.status(500).json({ error: 'Font deletion failed' });
+    }
   });
   app.post('/api/admin/properties/:propertyId/fonts', requireAuth(['super_admin', 'manager']), async (req: AuthedRequest, res) => {
     const propertyId = req.params.propertyId;

@@ -1,4 +1,4 @@
-import { compactTvAppearance, ORNAMENT_CORNERS, BUILTIN_TV_FONTS, type BuiltinTvFont, type AppearanceElement, type AppearanceGeometry, type OrnamentCorner, type OrnamentCornerSettings, type TvAppearance } from '../../server/tvAppearance';
+import { compactTvAppearance, ORNAMENT_CORNERS, BUILTIN_TV_FONTS, TV_FONT_ID, type BuiltinTvFont, type AppearanceElement, type AppearanceGeometry, type OrnamentCorner, type OrnamentCornerSettings, type TvAppearance } from '../../server/tvAppearance';
 
 /** Explicit supported size controls: percent geometry and CSS-pixel typography. */
 export const HOME_SIZE_CONTROLS = [
@@ -94,6 +94,16 @@ export function setBuiltinTvFont(appearance: TvAppearance | null, group: 'body' 
   const fonts = { ...next.fonts };
   if (font === null) delete fonts[group]; else fonts[group] = font;
   if (Object.keys(fonts).length) next.fonts = fonts; else delete next.fonts;
+  return compactTvAppearance(next);
+}
+
+/** The built-in choice remains a fallback when a custom font is selected. */
+export function setCustomTvFont(appearance: TvAppearance | null, group: 'body' | 'display', id: string | null): TvAppearance | null {
+  if (!['body', 'display'].includes(group) || (id !== null && !TV_FONT_ID.test(id))) throw new Error('Invalid custom font');
+  const next: TvAppearance = { ...(appearance ?? { version: 1, elements: {} }) };
+  const fonts = { ...next.customFonts };
+  if (id === null) delete fonts[group]; else fonts[group] = id;
+  if (Object.keys(fonts).length) next.customFonts = fonts; else delete next.customFonts;
   return compactTvAppearance(next);
 }
 

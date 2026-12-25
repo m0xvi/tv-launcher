@@ -829,6 +829,13 @@ export function updateProperty(propertyId: string, patch: Partial<Property>): Pr
   const updated: Property = { ...current, ...safePatch, id: propertyId };
   if (patch.guideInactivitySeconds !== undefined) updated.guideInactivitySeconds = Number(patch.guideInactivitySeconds);
   return inTransaction(() => {
+    // Validate references under the same transaction as the property update. An
+    // atomic delete must never race a saved appearance into a dangling reference.
+    for (const id of Object.values(updated.tvAppearance?.customFonts ?? {})) {
+      if (!getDb().prepare('SELECT 1 FROM tv_fonts WHERE id = ? AND property_id = ?').get(id, propertyId)) {
+        throw new ValidationError('Invalid or unauthorized custom font');
+      }
+    }
     getDb()
       .prepare(`UPDATE properties SET updated_at = ?, ${PROPERTY_COLUMNS.map(([c]) => `${c} = ?`).join(', ')} WHERE id = ?`)
       .run(new Date().toISOString(), ...PROPERTY_COLUMNS.map(([, v]) => v(updated)), propertyId);

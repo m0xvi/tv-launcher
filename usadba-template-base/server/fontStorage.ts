@@ -45,3 +45,22 @@ export function getPropertyFont(propertyId: string, id: string): (StoredFontInfo
   if (!row) return null;
   return { id: row.id, propertyId: row.property_id, mime: row.mime_type, size: row.data.byteLength, createdAt: row.created_at, data: Buffer.from(row.data) };
 }
+
+/** Delete only an unused font belonging to this active property. The check and deletion are atomic. */
+export function deleteUnusedPropertyFont(propertyId: string, id: string): boolean {
+  const db = getDb();
+  const result = db.prepare(`
+    DELETE FROM tv_fonts
+    WHERE property_id = ? AND id = ? AND EXISTS (
+      SELECT 1 FROM properties p WHERE p.id = ? AND p.archived_at IS NULL
+      AND CASE WHEN p.tv_appearance_json IS NULL THEN 1
+        WHEN json_valid(p.tv_appearance_json) = 0 THEN 0
+        WHEN json_extract(p.tv_appearance_json, '$.customFonts.body') = ?
+          OR json_extract(p.tv_appearance_json, '$.customFonts.display') = ? THEN 0
+        ELSE 1 END
+    )
+  `).run(propertyId, id, propertyId, id, id);
+  if (Number(result.changes) === 1) return true;
+  if (!db.prepare('SELECT 1 FROM tv_fonts WHERE property_id = ? AND id = ?').get(propertyId, id)) return false;
+  throw new ConflictError('Font is in use or property is archived');
+}
