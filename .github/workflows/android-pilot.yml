@@ -85,12 +85,38 @@ jobs:
               raise SystemExit('Unexpected pilot HTTP allowlist')
           print('Pilot source network policy: HTTP restricted to the agreed LAN host.')
           PY
-      - name: Mark build configuration
+      - name: Sign and verify pilot APK
+        env:
+          PILOT_KEYSTORE_BASE64: ${{ secrets.PILOT_KEYSTORE_BASE64 }}
+          PILOT_KEYSTORE_PASSWORD: ${{ secrets.PILOT_KEYSTORE_PASSWORD }}
+          EXPECTED_CERT: aac79c77aa349cdca0fc63c51330cb6da8e6cd2ee365030ef77663a78ff182e0
+        shell: bash
         run: |
+          set -euo pipefail
+          test -n "$PILOT_KEYSTORE_BASE64" && test -n "$PILOT_KEYSTORE_PASSWORD" || { echo 'Pilot signing secrets are missing.' >&2; exit 1; }
+          export PILOT_KEYSTORE_BASE64 PILOT_KEYSTORE_PASSWORD
+          KEYSTORE="$RUNNER_TEMP/hotel-tv-pilot.p12"
+          trap 'rm -f "$KEYSTORE"' EXIT
+          umask 077
+          python3 - "$KEYSTORE" <<'PYKEY'
+          import base64, os, pathlib, sys
+          pathlib.Path(sys.argv[1]).write_bytes(base64.b64decode(os.environ['PILOT_KEYSTORE_BASE64'], validate=True))
+          PYKEY
+          unset PILOT_KEYSTORE_BASE64
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
+          test -x "$APKSIGNER" || { echo 'apksigner not found' >&2; exit 1; }
           mkdir -p pilot-artifact
-          cp usadba-template-base/android-tv-app/app/build/outputs/apk/pilot/*.apk pilot-artifact/
-          printf '%s\n' 'PILOT ONLY: manually launched app, not a launcher and not production-signed.' 'The WebView origin is http://tv.agroup.local:3001; cleartext is permitted for this host on any port by Android network policy. Trusted isolated LAN only.' 'Not production-signed; do not use as fleet deployment.' > pilot-artifact/READ-ME.txt
-          (cd pilot-artifact && sha256sum ./*.apk > SHA256SUMS.txt)
+          shopt -s nullglob
+          apks=(usadba-template-base/android-tv-app/app/build/outputs/apk/pilot/*.apk)
+          [ "${#apks[@]}" -eq 1 ] || { echo 'Unexpected pilot APK count' >&2; exit 1; }
+          "$APKSIGNER" sign --ks "$KEYSTORE" --ks-type PKCS12 --ks-key-alias hotel-tv-pilot \
+            --ks-pass env:PILOT_KEYSTORE_PASSWORD --key-pass env:PILOT_KEYSTORE_PASSWORD \
+            --out pilot-artifact/app-pilot.apk "${apks[0]}"
+          "$APKSIGNER" verify --verbose --print-certs pilot-artifact/app-pilot.apk | tee "$RUNNER_TEMP/pilot-cert.txt"
+          grep -Fx "Signer #1 certificate SHA-256 digest: $EXPECTED_CERT" "$RUNNER_TEMP/pilot-cert.txt"
+          grep -Fx 'Number of signers: 1' "$RUNNER_TEMP/pilot-cert.txt"
+          printf '%s\n' 'PILOT ONLY: manually launched app; not a launcher or a production deployment.' 'Signed with the persistent pilot key. Verify the certificate before installation.' 'The WebView origin is http://tv.agroup.local:3001; cleartext is permitted for this host on any port by Android network policy. Trusted isolated LAN only.' > pilot-artifact/READ-ME.txt
+          (cd pilot-artifact && sha256sum app-pilot.apk > SHA256SUMS.txt)
       - name: Publish pilot prerelease
         if: github.ref == 'refs/heads/arena/a8134875-tv-launcher' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[publish-pilot]')) || (github.event_name == 'workflow_dispatch' && inputs.publish))
         env:
@@ -98,9 +124,9 @@ jobs:
         run: |
           cat > pilot-artifact/RELEASE-NOTES.md <<'EOF'
           Experimental pilot only: built from this release's target commit. No deployment was performed.
-          Manually launched app, no HOME registration or boot receiver. Debug-signed, not for production.
+          Manually launched app, no HOME registration or boot receiver. Signed with the persistent pilot key; not for production.
           HTTP is restricted to tv.agroup.local on the trusted LAN. This is a new WebView origin: pairing and cached content from the previous IP origin will not transfer automatically. Pair again after confirming DNS/server connectivity.
-          Verify the signing certificate against the installed pilot before considering an update; debug signing keys may differ between runners. Do not uninstall to work around a mismatch.
+          Verify the signing certificate and APK checksum before installation. The first transition from the previous debug-signed pilot requires separate approval and removal of its local data; later updates require this same signing key.
           This build removes the Sources placeholder, enlarges sidebar controls, and retries pairing after connectivity returns. The new build has not been verified on the real TCL. IPTV/multicast, external-TV Back and power management are not implemented by this release. Custom server images and operation beyond the existing cache TTL are not guaranteed. Test only after owner approval on the pilot, with a rollback plan.
           EOF
           gh release create "pilot-offline-${GITHUB_RUN_ID}" pilot-artifact/*.apk pilot-artifact/SHA256SUMS.txt pilot-artifact/READ-ME.txt \
