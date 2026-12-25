@@ -1,5 +1,5 @@
 /** Bounded, data-only appearance schema. Rendering/editing will be introduced separately. */
-export const APPEARANCE_ELEMENTS = ['logo', 'heading', 'text', 'wifi', 'clock', 'sidebar', 'buttons', 'ornaments', 'storyHeading', 'storyText', 'guideHeading', 'guideTab', 'guideCardTitle', 'guideCardText', 'guideDetailHeading', 'guideDetailText', 'guideAppsText', 'guideCard', 'guideAppTile'] as const;
+export const APPEARANCE_ELEMENTS = ['logo', 'heading', 'text', 'wifi', 'clock', 'sidebar', 'buttons', 'ornaments', 'storyHeading', 'storyText', 'guideHeading', 'guideTab', 'guideCardTitle', 'guideCardText', 'guideDetailHeading', 'guideDetailText', 'guideAppsText', 'guideCard', 'guideAppTile', 'guidePanel'] as const;
 export type AppearanceElement = typeof APPEARANCE_ELEMENTS[number];
 export interface AppearanceGeometry {
   x?: number;

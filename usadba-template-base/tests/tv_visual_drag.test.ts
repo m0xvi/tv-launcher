@@ -122,6 +122,22 @@ test('preview drag and resize change only unsaved local appearance', async () =>
     assert.equal(last?.elements.guideCard?.width, 90);
     assert.equal(last?.elements.guideCard?.height, 90);
     assert.equal(last?.elements.guideCardTitle?.offsetX, 10);
+    inside.body.insertAdjacentHTML('beforeend', '<div data-design-element="guidePanel"></div>');
+    inside.querySelector('[data-design-element="guidePanel"]')!.getBoundingClientRect = () => ({ x: 140, y: 60, left: 140, top: 60, right: 1140, bottom: 660, width: 1000, height: 600, toJSON: () => ({}) });
+    await act(async () => {
+      win.dispatchEvent(new win.MessageEvent('message', { origin: win.location.origin, source: frame.contentWindow, data: { type: 'hotel-tv-design-preview-updated' } }));
+      await new Promise(resolve => setTimeout(resolve, 80));
+    });
+    const panel = win.document.querySelector('button[aria-label="Выбрать: Окно гида"]');
+    assert.ok(panel);
+    await act(async () => { pointer(panel, 'pointerdown', 100, 100); pointer(panel, 'pointerup', 100, 100); });
+    assert.equal(win.document.querySelector<HTMLInputElement>('input[aria-label="Сдвиг по горизонтали"]'), null);
+    const panelHandle = win.document.querySelector('button[aria-label="Изменить размер выбранного элемента"]');
+    assert.ok(panelHandle);
+    await act(async () => { pointer(panelHandle, 'pointerdown', 100, 100); pointer(panelHandle, 'pointermove', 50, 70); pointer(panelHandle, 'pointerup', 50, 70); });
+    assert.equal(last?.elements.guidePanel?.width, 90);
+    assert.equal(last?.elements.guidePanel?.height, 90);
+    assert.equal(last?.elements.guideCard?.width, 90);
     for (const name of ['guide-detail', 'apps', 'home']) {
       await act(async () => { screen.value = name; screen.dispatchEvent(new win.Event('change', { bubbles: true })); });
       assert.equal((messages.at(-1) as { screen: string }).screen, name);

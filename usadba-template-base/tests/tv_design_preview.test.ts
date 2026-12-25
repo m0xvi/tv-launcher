@@ -148,3 +148,22 @@ test('guide and app tile sizes apply to every sample without changing default si
   const apps = render('apps', appearance);
   assert.equal((apps.match(/data-design-element="guideAppTile" style="width:75%;height:70%;justify-self:start;align-self:start;min-width:0"/g) || []).length, 2);
 });
+
+
+test('guide panel dimensions apply independently and preserve default layout', async () => {
+  const { HOME_SIZE_CONTROLS, setHomeSize, homeSize } = await import('../src/lib/tvAppearanceControls');
+  const { validateTvAppearance } = await import('../server/tvAppearance');
+  const width = HOME_SIZE_CONTROLS.find(c => c.id === 'guide-panel-width')!;
+  const height = HOME_SIZE_CONTROLS.find(c => c.id === 'guide-panel-height')!;
+  let value = setHomeSize(null, width, 85);
+  value = setHomeSize(value, height, 75);
+  assert.equal(validateTvAppearance(value), true);
+  assert.equal(homeSize(value, 'guide-panel-width'), 85);
+  assert.equal(homeSize(value, 'guide-panel-height'), 75);
+  assert.throws(() => setHomeSize(value, width, 69));
+  assert.throws(() => setHomeSize(value, height, 101));
+  value = setHomeSize(value, width, null);
+  assert.equal(homeSize(value, 'guide-panel-width'), undefined);
+  assert.equal(homeSize(value, 'guide-panel-height'), 75);
+  assert.equal(setHomeSize(value, height, null), null);
+});

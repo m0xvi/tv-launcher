@@ -16,6 +16,7 @@ const TEXT_SIZE_CONTROL: Partial<Record<MovableHomeElement, HomeSizeControl['id'
   guideHeading: 'guide-heading-size', guideTab: 'guide-tab-size', guideCardTitle: 'guide-card-title-size', guideCardText: 'guide-card-text-size',
   guideDetailHeading: 'guide-detail-heading-size', guideDetailText: 'guide-detail-text-size', guideAppsText: 'guide-apps-text-size',
 };
+const sizeOnly = (id: MovableHomeElement) => id === 'guideCard' || id === 'guideAppTile' || id === 'guidePanel';
 const roundSize = (value: number, c: HomeSizeControl) => Math.max(c.min, Math.min(c.max, Math.round((value - c.min) / c.step) * c.step + c.min));
 
 function PositionInput({ id, axis, value, onChange }: { id: MovableHomeElement; axis: 'x' | 'y'; value: TvAppearance | null; onChange: (next: TvAppearance | null) => void }) {
@@ -88,13 +89,13 @@ export function AppearancePreview({ property, value, onChange }: { property: Pro
     if (event.button !== 0 || !boxes[id] || !scale) return;
     event.preventDefault();
     setSelected(id);
-    if (kind === 'move' && (id === 'guideCard' || id === 'guideAppTile')) return;
+    if (kind === 'move' && sizeOnly(id)) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     const rect = boxes[id]!;
     const record: Drag = { id, kind, startX: event.clientX, startY: event.clientY, scale, rect, appearance: latest.current.value };
-    if (kind === 'resize' && (id === 'guideCard' || id === 'guideAppTile')) {
-      const width = homeSize(record.appearance, id === 'guideCard' ? 'guide-card-width' : 'guide-app-width') ?? 100;
-      const height = homeSize(record.appearance, id === 'guideCard' ? 'guide-card-height' : 'guide-app-height') ?? 100;
+    if (kind === 'resize' && sizeOnly(id)) {
+      const width = homeSize(record.appearance, id === 'guideCard' ? 'guide-card-width' : id === 'guidePanel' ? 'guide-panel-width' : 'guide-app-width') ?? 100;
+      const height = homeSize(record.appearance, id === 'guideCard' ? 'guide-card-height' : id === 'guidePanel' ? 'guide-panel-height' : 'guide-app-height') ?? 100;
       record.baseWidth = rect.width / (width / 100);
       record.baseHeight = rect.height / (height / 100);
     }
@@ -135,9 +136,9 @@ export function AppearancePreview({ property, value, onChange }: { property: Pro
       next = setHomeSize(next, control('button-height'), roundSize((d.firstHeight + dy / 6) * 100 / PREVIEW_HEIGHT, control('button-height')));
     } else if (d.id === 'wifi' && d.wifiBase) {
       next = setHomeSize(next, control('wifi-width'), roundSize((d.rect.width + dx) * 100 / d.wifiBase, control('wifi-width')));
-    } else if ((d.id === 'guideCard' || d.id === 'guideAppTile') && d.baseWidth && d.baseHeight) {
-      const width = control(d.id === 'guideCard' ? 'guide-card-width' : 'guide-app-width');
-      const height = control(d.id === 'guideCard' ? 'guide-card-height' : 'guide-app-height');
+    } else if (sizeOnly(d.id) && d.baseWidth && d.baseHeight) {
+      const width = control(d.id === 'guideCard' ? 'guide-card-width' : d.id === 'guidePanel' ? 'guide-panel-width' : 'guide-app-width');
+      const height = control(d.id === 'guideCard' ? 'guide-card-height' : d.id === 'guidePanel' ? 'guide-panel-height' : 'guide-app-height');
       next = setHomeSize(next, width, roundSize((d.rect.width + dx) * 100 / d.baseWidth, width));
       next = setHomeSize(next, height, roundSize((d.rect.height + dy) * 100 / d.baseHeight, height));
     } else if (TEXT_SIZE_CONTROL[d.id] && d.firstFont) {
@@ -150,7 +151,7 @@ export function AppearancePreview({ property, value, onChange }: { property: Pro
   const elements = screen === 'home' ? MOVABLE_HOME_ELEMENTS : screen === 'story' ? MOVABLE_STORY_ELEMENTS : screen === 'guide' ? [...MOVABLE_GUIDE_SHARED, ...MOVABLE_GUIDE_CARDS] : screen === 'guide-detail' ? [...MOVABLE_GUIDE_SHARED, ...MOVABLE_GUIDE_DETAIL] : [...MOVABLE_GUIDE_SHARED, ...MOVABLE_GUIDE_APPS];
   const canResize = MOVABLE_ELEMENTS.some(item => item.id === selected);
   const selectedBox = boxes[selected];
-  const isTile = selected === 'guideCard' || selected === 'guideAppTile';
+  const isTile = sizeOnly(selected);
   return <section aria-label="Предпросмотр оформления" className="space-y-2">
     <h4 className="font-semibold">Предпросмотр экранов ТВ</h4>
     <label className="block text-sm">Экран <select aria-label="Экран предпросмотра" value={screen} className="ml-2 rounded bg-neutral-950 px-2 py-1" onChange={e => { const next = designPreviewScreen(e.target.value) ?? 'home'; setScreen(next); setSelected(next === 'home' ? 'heading' : next === 'story' ? 'storyHeading' : 'guideHeading'); setBoxes({}); drag.current = null; }}><option value="home">Главный экран</option><option value="story">Страница об отеле</option><option value="guide">Гид: карточки</option><option value="guide-detail">Гид: подробности</option><option value="apps">Приложения</option></select></label>
@@ -161,8 +162,8 @@ export function AppearancePreview({ property, value, onChange }: { property: Pro
       {elements.map(item => {
         const r = boxes[item.id];
         if (!r) return null;
-        return <button key={item.id} type="button" aria-label={`${item.id === 'guideCard' || item.id === 'guideAppTile' ? 'Выбрать' : 'Переместить'}: ${item.label}`} title={`${item.id === 'guideCard' || item.id === 'guideAppTile' ? 'Выбрать' : 'Переместить'}: ${item.label}`} onPointerDown={e => begin(e, item.id, 'move')} onPointerMove={move} onPointerUp={finish} onPointerCancel={finish} onClick={() => setSelected(item.id)}
-          className={`absolute ${item.id === 'guideCard' || item.id === 'guideAppTile' ? 'cursor-pointer' : 'cursor-move'} border-2 focus:outline-none focus:ring-2 focus:ring-white ${selected === item.id ? 'border-amber-300 bg-amber-300/10' : 'border-transparent hover:border-white/70'}`}
+        return <button key={item.id} type="button" aria-label={`${sizeOnly(item.id) ? 'Выбрать' : 'Переместить'}: ${item.label}`} title={`${sizeOnly(item.id) ? 'Выбрать' : 'Переместить'}: ${item.label}`} onPointerDown={e => begin(e, item.id, 'move')} onPointerMove={move} onPointerUp={finish} onPointerCancel={finish} onClick={() => setSelected(item.id)}
+          className={`absolute ${sizeOnly(item.id) ? 'cursor-pointer' : 'cursor-move'} border-2 focus:outline-none focus:ring-2 focus:ring-white ${selected === item.id ? 'border-amber-300 bg-amber-300/10' : 'border-transparent hover:border-white/70'}`}
           style={{ left: `${r.left / PREVIEW_WIDTH * 100}%`, top: `${r.top / PREVIEW_HEIGHT * 100}%`, width: `${r.width / PREVIEW_WIDTH * 100}%`, height: `${r.height / PREVIEW_HEIGHT * 100}%`, touchAction: 'none' }} />;
       })}
       {elements.length > 0 && canResize && selectedBox && <button type="button" aria-label="Изменить размер выбранного элемента" title="Изменить размер" onPointerDown={e => begin(e, selected, 'resize')} onPointerMove={move} onPointerUp={finish} onPointerCancel={finish}
@@ -171,7 +172,7 @@ export function AppearancePreview({ property, value, onChange }: { property: Pro
     </div>
     {elements.length > 0 && <div className="flex flex-wrap items-center gap-3 rounded-xl border border-white/15 p-3">
       <label className="text-xs">Элемент <select aria-label="Выбранный элемент" value={selected} onChange={e => setSelected(e.target.value as MovableHomeElement)} className="ml-1 rounded bg-neutral-950 px-2 py-1">{elements.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
-      {isTile ? <span className="text-xs text-white/70">Для карточек меняется размер, но не положение в сетке.</span> : <>
+      {isTile ? <span className="text-xs text-white/70">Меняется размер, но не положение элемента.</span> : <>
         <PositionInput id={selected} axis="x" value={value} onChange={onChange} />
         <PositionInput id={selected} axis="y" value={value} onChange={onChange} />
         <button type="button" onClick={() => onChange(setHomeOffset(value, selected, { x: 0, y: 0 }))} className="rounded border border-white/20 px-2 py-1 text-xs">Сбросить положение</button>

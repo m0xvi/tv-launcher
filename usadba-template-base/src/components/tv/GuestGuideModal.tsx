@@ -95,6 +95,8 @@ export function GuestGuideModal({
   const guideDetailHeadingSize = homeSize(property.tvAppearance, 'guide-detail-heading-size');
   const guideDetailTextSize = homeSize(property.tvAppearance, 'guide-detail-text-size');
   const guideAppsTextSize = homeSize(property.tvAppearance, 'guide-apps-text-size');
+  const guidePanelWidth = homeSize(property.tvAppearance, 'guide-panel-width');
+  const guidePanelHeight = homeSize(property.tvAppearance, 'guide-panel-height');
   const guideCardWidth = homeSize(property.tvAppearance, 'guide-card-width');
   const guideCardHeight = homeSize(property.tvAppearance, 'guide-card-height');
   const guideAppWidth = homeSize(property.tvAppearance, 'guide-app-width');
@@ -389,6 +391,8 @@ export function GuestGuideModal({
       onClick={onClose}
     >
       <div
+        data-design-element="guidePanel"
+        style={{ ...(guidePanelWidth === undefined ? {} : { width: `${guidePanelWidth}%` }), ...(guidePanelHeight === undefined ? {} : { height: `${guidePanelHeight}%` }) }}
         className={`tv-guide-panel relative flex h-full max-h-full w-full max-w-[1600px] flex-col overflow-hidden rounded-lg border border-[#d5b77e]/45 bg-[#101b14] px-6 py-4 shadow-2xl ${open ? 'tv-panel-enter' : 'tv-panel-exit'}`}
         onClick={(e) => e.stopPropagation()}
       >
