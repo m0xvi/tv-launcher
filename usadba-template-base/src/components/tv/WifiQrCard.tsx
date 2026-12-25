@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { Wifi } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import type { WifiSecurity } from '../../../server/types';
@@ -15,7 +16,8 @@ const SECURITY_LABEL: Record<WifiSecurity, string> = {
   WPA: 'WPA/WPA2', WPA3: 'WPA3', WEP: 'WEP', nopass: 'Без пароля',
 };
 
-export function WifiQrCard({ ssid, password, security, hidden = false }: WifiQrCardProps) {
+// The parent clock and navigation update often; unchanged credentials do not need a new QR render.
+export const WifiQrCard = memo(function WifiQrCard({ ssid, password, security, hidden = false }: WifiQrCardProps) {
   const qrValue = formatWifiQrString(ssid, password, security, hidden);
   const sec: WifiSecurity = security || (password ? 'WPA' : 'nopass');
 
@@ -48,4 +50,4 @@ export function WifiQrCard({ ssid, password, security, hidden = false }: WifiQrC
       <p className="mt-4 text-sm text-[#f4ecdf]/75">Наведите камеру телефона на QR-код</p>
     </div>
   );
-}
+});

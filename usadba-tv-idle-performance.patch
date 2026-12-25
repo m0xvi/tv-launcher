@@ -1,0 +1,66 @@
+diff --git a/usadba-template-base/src/components/tv/WifiQrCard.tsx b/usadba-template-base/src/components/tv/WifiQrCard.tsx
+index 6f17ff9..052fea1 100644
+--- a/usadba-template-base/src/components/tv/WifiQrCard.tsx
++++ b/usadba-template-base/src/components/tv/WifiQrCard.tsx
+@@ -1,3 +1,4 @@
++import { memo } from 'react';
+ import { Wifi } from 'lucide-react';
+ import { QRCodeSVG } from 'qrcode.react';
+ import type { WifiSecurity } from '../../../server/types';
+@@ -15,7 +16,8 @@ const SECURITY_LABEL: Record<WifiSecurity, string> = {
+   WPA: 'WPA/WPA2', WPA3: 'WPA3', WEP: 'WEP', nopass: 'Без пароля',
+ };
+ 
+-export function WifiQrCard({ ssid, password, security, hidden = false }: WifiQrCardProps) {
++// The parent clock and navigation update often; unchanged credentials do not need a new QR render.
++export const WifiQrCard = memo(function WifiQrCard({ ssid, password, security, hidden = false }: WifiQrCardProps) {
+   const qrValue = formatWifiQrString(ssid, password, security, hidden);
+   const sec: WifiSecurity = security || (password ? 'WPA' : 'nopass');
+ 
+@@ -48,4 +50,4 @@ export function WifiQrCard({ ssid, password, security, hidden = false }: WifiQrC
+       <p className="mt-4 text-sm text-[#f4ecdf]/75">Наведите камеру телефона на QR-код</p>
+     </div>
+   );
+-}
++});
+diff --git a/usadba-template-base/src/index.css b/usadba-template-base/src/index.css
+index ba82463..b937efa 100644
+--- a/usadba-template-base/src/index.css
++++ b/usadba-template-base/src/index.css
+@@ -138,7 +138,8 @@
+ .tv-hotel-story { transform: translateY(100%); visibility: hidden; transition: transform 420ms cubic-bezier(.22, 1, .36, 1), visibility 0s linear 420ms; }
+ .tv-hotel-story.is-open { transform: translateY(0); visibility: visible; transition: transform 420ms cubic-bezier(.22, 1, .36, 1), visibility 0s; }
+ @keyframes tvArrowHint { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(5px); } }
+-.tv-about-arrow svg { animation: tvArrowHint 2.4s ease-in-out infinite; }
++/* Give a brief navigation hint, then keep the idle home screen still. */
++.tv-about-arrow svg { animation: tvArrowHint 2.4s ease-in-out 3; }
+ @media (prefers-reduced-motion: reduce) {
+   .tv-home-scene, .tv-hotel-story { transition-duration: 1ms !important; }
+   .tv-about-arrow svg { animation: none; }
+diff --git a/usadba-template-base/tests/tv_idle_performance.test.ts b/usadba-template-base/tests/tv_idle_performance.test.ts
+new file mode 100644
+index 0000000..afa19c7
+--- /dev/null
++++ b/usadba-template-base/tests/tv_idle_performance.test.ts
+@@ -0,0 +1,21 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { readFileSync } from 'node:fs';
++import { createElement } from 'react';
++import { renderToStaticMarkup } from 'react-dom/server';
++import { WifiQrCard } from '../src/components/tv/WifiQrCard';
++
++test('home hint settles while home and story transition remains animated', () => {
++  const css = readFileSync(new URL('../src/index.css', import.meta.url), 'utf8');
++  assert.match(css, /\.tv-about-arrow svg\s*\{\s*animation:\s*tvArrowHint 2\.4s ease-in-out 3;/);
++  assert.match(css, /\.tv-home-scene\s*\{\s*transition:\s*transform 420ms/);
++  assert.match(css, /\.tv-hotel-story\.is-open/);
++});
++
++test('Wi-Fi card is memoized and still renders its credentials and QR', () => {
++  assert.equal((WifiQrCard as unknown as { $$typeof: symbol }).$$typeof, Symbol.for('react.memo'));
++  const html = renderToStaticMarkup(createElement(WifiQrCard, { ssid: 'TestNetwork', password: 'sample-password' }));
++  assert.match(html, /TestNetwork/);
++  assert.match(html, /sample-password/);
++  assert.match(html, /<svg/);
++});
