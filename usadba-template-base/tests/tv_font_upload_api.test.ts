@@ -44,6 +44,8 @@ test('experimental font upload is disabled by default, scoped, bounded and saves
   const upload = (id: string, token: string, bytes: Uint8Array = input, type = 'application/octet-stream') => original(url(id), { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': type }, body: new Uint8Array(bytes) });
   try {
     assert.equal((await upload(a.id, managerToken)).status, 503); assert.equal(calls, 0);
+    const disabledList = await original(url(a.id), { headers: { Authorization: `Bearer ${managerToken}` } });
+    assert.equal((await disabledList.json() as { uploadConfigured: boolean }).uploadConfigured, false);
     process.env.FONT_UPLOADS_ENABLED = '1'; process.env.FONT_WORKER_TOKEN = workerToken;
     assert.equal((await original(url(a.id), { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: input })).status, 401);
     assert.equal((await upload(a.id, deskToken)).status, 403);
@@ -65,7 +67,9 @@ test('experimental font upload is disabled by default, scoped, bounded and saves
     assert.equal(saved.getPropertyFont(b.id, json.font.id), null);
     assert.equal((await original(url(a.id), { headers: { Authorization: `Bearer ${otherToken}` } })).status, 404);
     const listed = await original(url(a.id), { headers: { Authorization: `Bearer ${managerToken}` } });
-    assert.equal(listed.status, 200); assert.equal((await listed.json() as { fonts: unknown[] }).fonts.length, 1);
+    assert.equal(listed.status, 200);
+    const listing = await listed.json() as { fonts: unknown[]; uploadConfigured: boolean };
+    assert.equal(listing.fonts.length, 1); assert.equal(listing.uploadConfigured, true);
     let workerStarted!: () => void; let finishWorker!: (response: Response) => void;
     const started = new Promise<void>(resolve => { workerStarted = resolve; });
     worker = () => { workerStarted(); return new Promise<Response>(resolve => { finishWorker = resolve; }); };

@@ -1793,7 +1793,7 @@ export function createApp() {
   app.get('/api/admin/properties/:propertyId/fonts', requireAuth(['super_admin', 'manager']), (req: AuthedRequest, res) => {
     if (!getPropertyById(req.params.propertyId) || !canAccessProperty(req, req.params.propertyId)) { res.status(404).json({ error: 'Property not found or unauthorized' }); return; }
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ fonts: listPropertyFonts(req.params.propertyId) });
+    res.json({ fonts: listPropertyFonts(req.params.propertyId), uploadConfigured: fontWorkerConfigured() });
   });
   // Admin-only bytes support a future unsaved preview without exposing private links.
   app.get('/api/admin/properties/:propertyId/fonts/:fontId', requireAuth(['super_admin', 'manager']), (req: AuthedRequest, res) => {

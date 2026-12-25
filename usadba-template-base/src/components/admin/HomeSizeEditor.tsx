@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState } from 'react';
 import { BUILTIN_TV_FONTS, type BuiltinTvFont, type OrnamentCorner, type TvAppearance } from '../../../server/tvAppearance';
 import type { Property } from '../../../server/types';
 import { AppearancePreview } from './AppearancePreview';
+import { FontEditor } from './FontEditor';
 import { HOME_SIZE_CONTROLS, ORNAMENT_CONTROLS, homeSize, setHomeSize, setOrnamentStyle, setOrnamentCorner, setOrnamentImage, setBuiltinTvFont, type HomeSizeControl } from '../../lib/tvAppearanceControls';
 
 function SizeField({ control, value, onChange }: { control: HomeSizeControl; value: TvAppearance | null; onChange: (next: TvAppearance | null) => void }) {
@@ -56,7 +57,7 @@ function CornerEditor({ value, onChange }: { value: TvAppearance | null; onChang
   </fieldset>;
 }
 
-export function HomeSizeEditor({ property, value, onChange, onUploadOrnament, uploadingOrnament = false }: { property: Property; value: TvAppearance | null; onChange: (next: TvAppearance | null) => void; onUploadOrnament?: (file: File) => void; uploadingOrnament?: boolean }) {
+export function HomeSizeEditor({ property, value, onChange, onUploadOrnament, uploadingOrnament = false, onFontBusyChange }: { property: Property; value: TvAppearance | null; onChange: (next: TvAppearance | null) => void; onUploadOrnament?: (file: File) => void; uploadingOrnament?: boolean; onFontBusyChange?: (busy: boolean) => void }) {
   const [pendingReset, setPendingReset] = useState<'default' | 'saved' | null>(null);
   return <section aria-label="Размеры экранов ТВ" className="space-y-4">
     <div>
@@ -66,7 +67,7 @@ export function HomeSizeEditor({ property, value, onChange, onUploadOrnament, up
     <AppearancePreview property={property} value={value} onChange={onChange} />
     <div className="space-y-2 rounded-xl border border-white/15 bg-black/20 p-3">
       <h4 className="text-sm font-semibold">Сброс настроек редактора</h4>
-      <p className="text-xs text-white/70">Сброс затрагивает размеры, расположение, встроенные шрифты и настройки завитков в этом редакторе. Тема бренда, текст, Wi-Fi и другие настройки не меняются; загруженные файлы не удаляются с сервера.</p>
+      <p className="text-xs text-white/70">Сброс затрагивает размеры, расположение, встроенные и собственные шрифты и настройки завитков в этом редакторе. Тема бренда, текст, Wi-Fi и другие настройки не меняются; загруженные файлы не удаляются с сервера.</p>
       {pendingReset === null ? <div className="flex flex-wrap gap-2">
         <button type="button" disabled={uploadingOrnament} onClick={() => setPendingReset('default')} className="rounded border border-white/20 px-3 py-2 text-sm disabled:opacity-50">Сбросить настройки редактора</button>
         <button type="button" disabled={uploadingOrnament} onClick={() => setPendingReset('saved')} className="rounded border border-white/20 px-3 py-2 text-sm disabled:opacity-50">Вернуть сохранённые настройки редактора</button>
@@ -86,6 +87,7 @@ export function HomeSizeEditor({ property, value, onChange, onUploadOrnament, up
         <option value="default">По теме (исходный)</option><option value="inter">Inter</option><option value="jakarta">Plus Jakarta Sans / Inter</option><option value="georgia">Georgia / системный с засечками</option><option value="system">Системный без засечек</option>
       </select>
     </label>)}
+    <FontEditor property={property} value={value} onChange={onChange} busy={uploadingOrnament} onBusyChange={onFontBusyChange} />
     {HOME_SIZE_CONTROLS.map((control, index) => <Fragment key={control.id}>
       {index === 0 && <h4 className="border-b border-white/10 pb-2 font-semibold text-amber-200">Главный экран</h4>}
       {index === 8 && <h4 className="border-b border-white/10 pb-2 font-semibold text-amber-200">Страница об отеле</h4>}

@@ -1,3 +1,5 @@
+import { readFontResponse } from './fontBytes';
+import { TV_FONT_ID } from '../../server/tvAppearance';
 import type {
   AnalyticsSummary,
   AuditLogEntry,
@@ -983,4 +985,39 @@ export function effectiveTvMode(payload: TvPayload, now: Date = new Date()): Res
     else break;
   }
   return mode;
+}
+
+/** Admin-only custom-font metadata. IDs are opaque; original filenames are never trusted/stored. */
+export interface AdminFontInfo { id: string; propertyId: string; mime: 'font/ttf' | 'font/otf'; size: number; createdAt: string }
+const adminFontPath = (propertyId: string) => `/api/admin/properties/${encodeURIComponent(propertyId)}/fonts`;
+export async function listAdminFonts(propertyId: string, signal?: AbortSignal): Promise<{ fonts: AdminFontInfo[]; uploadConfigured: boolean }> {
+  const res = await authedFetch(adminFontPath(propertyId), { signal, cache: 'no-store', credentials: 'omit', redirect: 'error' });
+  if (!res.ok) throw new Error('Не удалось получить список шрифтов отеля.');
+  return await res.json() as { fonts: AdminFontInfo[]; uploadConfigured: boolean };
+}
+export async function uploadAdminFont(propertyId: string, file: File): Promise<AdminFontInfo> {
+  if (file.size < 12 || file.size > 4 * 1024 * 1024) throw new Error('Размер файла должен быть от 12 байт до 4 МиБ.');
+  const res = await authedFetch(adminFontPath(propertyId), { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file, credentials: 'omit', redirect: 'error' });
+  if (!res.ok) {
+    if (res.status === 409) throw new Error('Достигнута квота шрифтов или отель находится в архиве.');
+    if (res.status === 503) throw new Error('Обработка шрифтов недоступна или занята. Попробуйте позже.');
+    throw new Error('Не удалось обработать шрифт. Проверьте файл и права доступа.');
+  }
+  return (await res.json() as { font: AdminFontInfo }).font;
+}
+export async function deleteAdminFont(propertyId: string, id: string): Promise<void> {
+  const res = await authedFetch(`${adminFontPath(propertyId)}/${encodeURIComponent(id)}`, { method: 'DELETE', credentials: 'omit', redirect: 'error' });
+  if (!res.ok) {
+    if (res.status === 409) throw new Error('Шрифт используется или отель в архиве. Сначала сохраните оформление без него.');
+    throw new Error('Не удалось удалить шрифт.');
+  }
+}
+
+/** Fetch bytes in the parent admin window; never pass the authorization token to the preview frame. */
+export async function fetchAdminFontBytes(propertyId: string, id: string, signal: AbortSignal): Promise<ArrayBuffer | null> {
+  if (!TV_FONT_ID.test(id) || !getAuthToken()) return null;
+  try {
+    const res = await authedFetch(`${adminFontPath(propertyId)}/${id}`, { signal, cache: 'no-store', credentials: 'omit', mode: 'same-origin', redirect: 'error' });
+    return await readFontResponse(res, signal);
+  } catch { return null; }
 }

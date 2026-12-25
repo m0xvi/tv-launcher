@@ -252,7 +252,7 @@ export function PropertySettingsModal({
         </div>
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-          {tab === 'appearance' && <HomeSizeEditor property={previewProperty} value={tvAppearance} onChange={setTvAppearance} onUploadOrnament={handleOrnamentUpload} uploadingOrnament={uploadingField !== null} />}
+          {tab === 'appearance' && <HomeSizeEditor property={previewProperty} value={tvAppearance} onChange={setTvAppearance} onUploadOrnament={handleOrnamentUpload} uploadingOrnament={uploadingField !== null} onFontBusyChange={busy => setUploadingField(busy ? 'font' : null)} />}
           {tab === 'general' && (
             <>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

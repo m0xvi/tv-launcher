@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Property } from '../../../server/types';
-import type { TvAppearance } from '../../../server/tvAppearance';
+import { TV_FONT_ID, type TvAppearance } from '../../../server/tvAppearance';
+import { fetchAdminFontBytes } from '../../lib/api';
 import { designPreviewScreen, previewMessage, type DesignPreviewScreen } from '../../lib/designPreview';
-import { HOME_SIZE_CONTROLS, homeSize, setHomeSize, type HomeSizeControl } from '../../lib/tvAppearanceControls';
+import { HOME_SIZE_CONTROLS, homeSize, setHomeSize, tvBodyFont, tvDisplayFontFallback, type HomeSizeControl } from '../../lib/tvAppearanceControls';
 import { dragHomeOffset, getHomeOffset, MOVABLE_HOME_ELEMENTS, MOVABLE_STORY_ELEMENTS, MOVABLE_GUIDE_SHARED, MOVABLE_GUIDE_CARDS, MOVABLE_GUIDE_DETAIL, MOVABLE_GUIDE_APPS, MOVABLE_ELEMENTS, OFFSET_LIMIT, setHomeOffset, type MovableHomeElement } from '../../lib/tvAppearancePosition';
 
 const PREVIEW_WIDTH = 1280;
@@ -41,6 +42,9 @@ export function AppearancePreview({ property, value, onChange }: { property: Pro
   const [boxes, setBoxes] = useState<Boxes>({});
   const [screen, setScreen] = useState<DesignPreviewScreen>('home');
   const [selected, setSelected] = useState<MovableHomeElement>('heading');
+  const [frameVersion, setFrameVersion] = useState(0);
+  const [fontPreviewError, setFontPreviewError] = useState(false);
+  const previewFaces = useRef(new Map<string, FontFace>());
   const drag = useRef<Drag | null>(null);
   const remeasureTimer = useRef<number | null>(null);
   const latest = useRef({ property, value, onChange, screen });
@@ -58,6 +62,57 @@ export function AppearancePreview({ property, value, onChange }: { property: Pro
     }
     setBoxes(next);
   }, []);
+  // The parent fetches authorized bytes and installs faces only inside its own same-origin
+  // preview document; no admin token, device token or guest data is sent to the frame.
+  const applyPreviewFonts = useCallback(() => {
+    const node = frame.current?.contentDocument?.querySelector<HTMLElement>('.usadba-tv');
+    if (!node) return;
+    const { value: current, property: currentProperty } = latest.current;
+    const bodyId = current?.customFonts?.body;
+    const displayId = current?.customFonts?.display;
+    const body = bodyId && previewFaces.current.has(bodyId) ? `HotelFont-${bodyId}` : undefined;
+    const display = displayId && previewFaces.current.has(displayId) ? `HotelFont-${displayId}` : undefined;
+    node.style.fontFamily = body ? `"${body}", ${tvBodyFont(current)}` : tvBodyFont(current);
+    if (display) {
+      node.dataset.customDisplay = 'true';
+      node.style.setProperty('--tv-custom-display-font', `"${display}", ${tvDisplayFontFallback(current, currentProperty.fontTheme)}`);
+    } else {
+      delete node.dataset.customDisplay;
+      node.style.removeProperty('--tv-custom-display-font');
+    }
+  }, []);
+  useEffect(() => {
+    const doc = frame.current?.contentDocument;
+    const view = frame.current?.contentWindow;
+    const ids = [...new Set([value?.customFonts?.body, value?.customFonts?.display].filter((id): id is string => typeof id === 'string' && TV_FONT_ID.test(id)))];
+    setFontPreviewError(false);
+    applyPreviewFonts();
+    if (!ids.length || !doc || !view) return;
+    const PreviewFontFace = (view as Window & typeof globalThis).FontFace;
+    if (typeof PreviewFontFace !== 'function' || !doc.fonts?.add) { setFontPreviewError(true); return; }
+    const controller = new AbortController();
+    let active = true;
+    const installed: FontFace[] = [];
+    const timer = window.setTimeout(() => { controller.abort(); if (active) setFontPreviewError(true); }, 10_000);
+    void Promise.all(ids.map(async id => {
+      const data = await fetchAdminFontBytes(property.id, id, controller.signal);
+      if (!active || controller.signal.aborted) return;
+      if (!data) { setFontPreviewError(true); return; }
+      try {
+        const font = new PreviewFontFace(`HotelFont-${id}`, data);
+        await font.load();
+        if (!active || controller.signal.aborted || frame.current?.contentDocument !== doc) return;
+        doc.fonts.add(font); installed.push(font); previewFaces.current.set(id, font);
+        applyPreviewFonts();
+        window.requestAnimationFrame(() => window.requestAnimationFrame(measure));
+      } catch { if (active) setFontPreviewError(true); }
+    })).finally(() => window.clearTimeout(timer));
+    return () => {
+      active = false; controller.abort(); window.clearTimeout(timer);
+      for (const font of installed) doc.fonts.delete(font);
+      previewFaces.current.clear(); applyPreviewFonts();
+    };
+  }, [property.id, value?.customFonts?.body, value?.customFonts?.display, frameVersion, applyPreviewFonts, measure]);
   useEffect(() => {
     const element = container.current;
     if (!element) return;
@@ -73,14 +128,14 @@ export function AppearancePreview({ property, value, onChange }: { property: Pro
       if (event.origin !== window.location.origin || event.source !== frame.current?.contentWindow) return;
       if (event.data?.type === 'hotel-tv-design-preview-ready') frame.current?.contentWindow?.postMessage(previewMessage(latest.current.property, latest.current.value, latest.current.screen), window.location.origin);
       if (event.data?.type === 'hotel-tv-design-preview-updated') {
-        window.requestAnimationFrame(() => window.requestAnimationFrame(measure));
+        window.requestAnimationFrame(() => { applyPreviewFonts(); window.requestAnimationFrame(measure); });
         if (remeasureTimer.current !== null) window.clearTimeout(remeasureTimer.current);
         remeasureTimer.current = window.setTimeout(measure, 1000);
       }
     };
     window.addEventListener('message', receive);
     return () => { window.removeEventListener('message', receive); if (remeasureTimer.current !== null) window.clearTimeout(remeasureTimer.current); };
-  }, [measure]);
+  }, [measure, applyPreviewFonts]);
   useEffect(() => {
     frame.current?.contentWindow?.postMessage(previewMessage(property, value, screen), window.location.origin);
   }, [property, value, screen]);
@@ -157,7 +212,7 @@ export function AppearancePreview({ property, value, onChange }: { property: Pro
     <label className="block text-sm">Экран <select aria-label="Экран предпросмотра" value={screen} className="ml-2 rounded bg-neutral-950 px-2 py-1" onChange={e => { const next = designPreviewScreen(e.target.value) ?? 'home'; setScreen(next); setSelected(next === 'home' ? 'heading' : next === 'story' ? 'storyHeading' : 'guideHeading'); setBoxes({}); drag.current = null; }}><option value="home">Главный экран</option><option value="story">Страница об отеле</option><option value="guide">Гид: карточки</option><option value="guide-detail">Гид: подробности</option><option value="apps">Приложения</option></select></label>
     <p className="text-xs text-white/70">{screen === 'home' ? 'Вид 1280×720. Перетаскивайте рамки и тяните угол для изменения размера. У текста и часов угол меняет размер шрифта. Данные Wi-Fi и погоды примерные.' : screen === 'story' ? 'Вид 1280×720. Перетаскивайте рамки; угол меняет размер шрифта. Текст — пример на основе приветственного сообщения.' : 'Вид 1280×720. Тяните угол для размера; текст также можно перемещать. Размер карточек ограничен ячейками сетки. Изменения общие для однотипных элементов. Данные демонстрационные.'}</p>
     <div ref={container} className="relative w-full overflow-hidden rounded-md border border-white/20 bg-[#172019]" style={{ aspectRatio: '16 / 9' }}>
-      <iframe ref={frame} title="Предпросмотр оформления экрана ТВ" src="/admin/design-preview" onLoad={() => frame.current?.contentWindow?.postMessage({ type: 'hotel-tv-design-preview-hello' }, window.location.origin)} tabIndex={-1} aria-hidden="true"
+      <iframe ref={frame} title="Предпросмотр оформления экрана ТВ" src="/admin/design-preview" onLoad={() => { setFrameVersion(n => n + 1); frame.current?.contentWindow?.postMessage({ type: 'hotel-tv-design-preview-hello' }, window.location.origin); }} tabIndex={-1} aria-hidden="true"
         className="pointer-events-none absolute left-0 top-0 border-0" style={{ width: PREVIEW_WIDTH, height: PREVIEW_HEIGHT, transform: `scale(${scale})`, transformOrigin: 'top left' }} />
       {elements.map(item => {
         const r = boxes[item.id];
@@ -170,6 +225,7 @@ export function AppearancePreview({ property, value, onChange }: { property: Pro
         className="absolute z-10 h-4 w-4 -translate-x-1/2 -translate-y-1/2 cursor-nwse-resize rounded-sm border border-black bg-amber-300 focus:ring-2 focus:ring-white"
         style={{ left: `${selectedBox.right / PREVIEW_WIDTH * 100}%`, top: `${selectedBox.bottom / PREVIEW_HEIGHT * 100}%`, touchAction: 'none' }} />}
     </div>
+    {fontPreviewError && <p role="status" className="text-xs text-amber-200">Собственный шрифт не удалось показать в предпросмотре; используется встроенный запасной.</p>}
     {elements.length > 0 && <div className="flex flex-wrap items-center gap-3 rounded-xl border border-white/15 p-3">
       <label className="text-xs">Элемент <select aria-label="Выбранный элемент" value={selected} onChange={e => setSelected(e.target.value as MovableHomeElement)} className="ml-1 rounded bg-neutral-950 px-2 py-1">{elements.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
       {isTile ? <span className="text-xs text-white/70">Меняется размер, но не положение элемента.</span> : <>

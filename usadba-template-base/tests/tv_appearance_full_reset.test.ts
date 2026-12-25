@@ -16,7 +16,7 @@ test('full editor reset is confirmed, reversible before save, and does not chang
   const property = makeDesignPayload(previewMessage({ name: 'Hotel', fontTheme: 'editorial', defaultWelcomeNote: 'Hello' } as Property, appearance))!.property;
   let saves = 0; let fetches = 0; let sent: Record<string, unknown> | null = null;
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = async (input, init) => { fetches++; assert.equal(input, '/api/admin/properties/design-preview'); sent = JSON.parse(String(init?.body)) as Record<string, unknown>; return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }); };
+  globalThis.fetch = async (input, init) => { if (!init?.method || init.method === 'GET') { assert.equal(input, '/api/admin/properties/design-preview/fonts'); return Response.json({ fonts: [], uploadConfigured: false }); } fetches++; assert.equal(input, '/api/admin/properties/design-preview'); sent = JSON.parse(String(init?.body)) as Record<string, unknown>; return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }); };
   const { createRoot } = await import('react-dom/client');
   const root = createRoot(win.document.getElementById('root')!);
   const button = (text: string) => [...win.document.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent === text)!;
