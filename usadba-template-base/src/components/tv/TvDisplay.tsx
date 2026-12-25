@@ -1,3 +1,4 @@
+import { homeSize } from '../../lib/tvAppearanceControls';
 import { tvBackground, tvLogo } from '../../lib/tvBackground';
 import { parseLaunchableApps } from '../../lib/tvApps';
 import { findPilotSystemApp } from '../../lib/tvSystemApps';
@@ -435,6 +436,12 @@ export function TvDisplay() {
   const preferredLogo = property.logoUrl ? tvLogo(property.logoUrl) : '';
   const logoUrl = failedImages.has(preferredLogo) ? property.logoUrl : preferredLogo;
   const accent = property.accentColor || '#9f1239';
+  const headingSize = homeSize(property.tvAppearance, 'heading-size');
+  const textSize = homeSize(property.tvAppearance, 'text-size');
+  const clockSize = homeSize(property.tvAppearance, 'clock-size');
+  const buttonHeight = homeSize(property.tvAppearance, 'button-height');
+  const buttonWidth = homeSize(property.tvAppearance, 'button-width');
+  const wifiWidth = homeSize(property.tvAppearance, 'wifi-width');
 
   return (
     <div
@@ -492,6 +499,7 @@ export function TvDisplay() {
                 aria-pressed={focused} data-testid={`side-nav-${item.id}`}
                 onMouseEnter={() => setSideIndex(index)} onFocus={() => setSideIndex(index)}
                 onClick={() => { setSideIndex(index); activateSide(index); }}
+                style={{ ...(buttonHeight !== undefined ? { height: `${buttonHeight}vh` } : {}), ...(buttonWidth !== undefined ? { width: `${buttonWidth}vw` } : {}) }}
                 className={`flex h-16 w-[4.8vw] min-w-[50px] items-center justify-center rounded-xl border transition ${focused ? 'border-[#d5b77e] bg-[#d5b77e]/25 text-[#f1d8a6]' : 'border-[#d5b77e]/35 bg-[#172019]/80 text-[#f4ecdf] hover:bg-[#d5b77e]/15'}`}>
                 <Icon className="h-7 w-7" strokeWidth={1.5} />
                 {focused && <span className="absolute left-full ml-2 whitespace-nowrap rounded-md border border-[#d5b77e]/50 bg-[#172019] px-3 py-2 text-sm font-semibold text-[#f4ecdf]">{item.label}</span>}
@@ -516,7 +524,7 @@ export function TvDisplay() {
             </div>
           </div>
           <div className="text-right text-stone-100/90">
-            <div className="font-serif text-4xl leading-none tracking-wide lg:text-5xl">{timeFormatted.timeStr}</div>
+            <div style={clockSize === undefined ? undefined : { fontSize: `${clockSize}px` }} className="font-serif text-4xl leading-none tracking-wide lg:text-5xl">{timeFormatted.timeStr}</div>
             <div className="mt-2 text-base font-medium uppercase tracking-[.16em] lg:text-lg">{timeFormatted.dateStr}</div>
             {property.showWeather !== false && <WeatherCard weather={weather} compact />}
           </div>
@@ -530,10 +538,10 @@ export function TvDisplay() {
             </div>
             {resolvedMode === 'checkout' && stay ? (
               <div key="checkout" className="animate-tv-fade">
-                <h1 className="mt-7 max-w-4xl font-serif text-5xl font-normal leading-[1.04] tracking-tight text-[#f4ecdf] lg:text-7xl">
+                <h1 style={headingSize === undefined ? undefined : { fontSize: `${headingSize}px` }} className="mt-7 max-w-4xl font-serif text-5xl font-normal leading-[1.04] tracking-tight text-[#f4ecdf] lg:text-7xl">
                   До встречи, {stay.guestName}
                 </h1>
-                <p className="mt-5 max-w-3xl font-serif text-2xl italic leading-relaxed text-[#e2d3b9]">
+                <p style={textSize === undefined ? undefined : { fontSize: `${textSize}px` }} className="mt-5 max-w-3xl font-serif text-2xl italic leading-relaxed text-[#e2d3b9]">
                   Выезд сегодня до {stay.checkoutTime || property.defaultCheckoutTime}
                 </p>
                 <p className="mt-5 max-w-2xl text-lg leading-relaxed text-stone-100/85">{property.farewellMessage}</p>
@@ -543,14 +551,14 @@ export function TvDisplay() {
               </div>
             ) : (
               <div key={resolvedMode} className="animate-tv-fade">
-                <h1 className="mt-7 max-w-4xl font-serif text-5xl font-normal leading-[1.04] tracking-tight text-[#f4ecdf] lg:text-7xl">
+                <h1 style={headingSize === undefined ? undefined : { fontSize: `${headingSize}px` }} className="mt-7 max-w-4xl font-serif text-5xl font-normal leading-[1.04] tracking-tight text-[#f4ecdf] lg:text-7xl">
                   {resolvedMode === 'occasion' && stay?.occasion?.headline
                     ? stay.occasion.headline
                     : resolvedMode === 'welcome' && stay?.guestName
                       ? `Добро пожаловать, ${stay.guestName}`
                       : `Добро пожаловать в «${property.name}»`}
                 </h1>
-                <p className="mt-5 max-w-3xl font-serif text-xl italic leading-relaxed text-[#e2d3b9] lg:text-2xl">
+                <p style={textSize === undefined ? undefined : { fontSize: `${textSize}px` }} className="mt-5 max-w-3xl font-serif text-xl italic leading-relaxed text-[#e2d3b9] lg:text-2xl">
                   {resolvedMode === 'occasion' && stay?.occasion?.message
                     ? stay.occasion.message
                     : (resolvedMode !== 'vacant' && stay?.customWelcomeNote) || property.defaultWelcomeNote}
@@ -566,7 +574,7 @@ export function TvDisplay() {
             )}
           </div>
 
-          {property.showWifi !== false && <aside className="col-span-5 flex max-h-[70vh] flex-col justify-center">
+          {property.showWifi !== false && <aside style={wifiWidth === undefined ? undefined : { width: `${wifiWidth}%` }} className="col-span-5 flex max-h-[70vh] flex-col justify-center">
             <WifiQrCard ssid={effectiveWifi.ssid} password={effectiveWifi.password} security={effectiveWifi.security} hidden={effectiveWifi.hidden} />
           </aside>}
         </section>

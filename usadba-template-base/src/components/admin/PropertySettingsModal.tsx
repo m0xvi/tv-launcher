@@ -6,6 +6,7 @@ import { updatePropertyApi, uploadImage } from '../../lib/api';
 import { changedSettings } from '../../lib/changedSettings';
 import { GUEST_ENTERTAINMENT_PACKAGES } from '../../lib/tvApps';
 import { CustomGuideEditor } from './CustomGuideEditor';
+import { HomeSizeEditor } from './HomeSizeEditor';
 
 interface PropertySettingsModalProps {
   property: Property;
@@ -47,8 +48,9 @@ export function PropertySettingsModal({
   onClose,
   onSaved,
 }: PropertySettingsModalProps) {
-  const [tab, setTab] = useState<'general' | 'amenities' | 'guide' | 'sections' | 'apps'>('general');
+  const [tab, setTab] = useState<'general' | 'appearance' | 'amenities' | 'guide' | 'sections' | 'apps'>('general');
 
+  const [tvAppearance, setTvAppearance] = useState(property.tvAppearance ?? null);
   const [name, setName] = useState(property.name);
   const [subtitle, setSubtitle] = useState(property.subtitle);
   const [locationLabel, setLocationLabel] = useState(property.locationLabel);
@@ -138,6 +140,7 @@ export function PropertySettingsModal({
         whatsappContact: whatsappContact.trim(),
         accentColor,
         fontTheme,
+        tvAppearance,
         showWifi,
         showWeather,
         showAmenities,
@@ -165,6 +168,7 @@ export function PropertySettingsModal({
         wifiHidden: Boolean(property.wifiHidden),
         guideInactivitySeconds: property.guideInactivitySeconds || 120,
         fontTheme: property.fontTheme || 'heritage',
+        tvAppearance: property.tvAppearance ?? null,
         showWifi: property.showWifi !== false,
         showWeather: property.showWeather !== false,
         showAmenities: property.showAmenities !== false,
@@ -211,6 +215,7 @@ export function PropertySettingsModal({
           {(
             [
               ['general', 'Бренд и Wi-Fi'],
+              ['appearance', 'Размеры ТВ'],
               ['amenities', 'Удобства и правила'],
               ['guide', 'Карточки гида'],
               ['sections', 'Свои разделы'],
@@ -233,6 +238,7 @@ export function PropertySettingsModal({
         </div>
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+          {tab === 'appearance' && <HomeSizeEditor value={tvAppearance} onChange={setTvAppearance} />}
           {tab === 'general' && (
             <>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

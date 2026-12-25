@@ -1,0 +1,43 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { addProperty, resetDbConnection } from '../server/db';
+import { TvDisplay } from '../src/components/tv/TvDisplay';
+
+test('offline-cached home renders saved dimensions and falls back when absent', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tv-appearance-render-'));
+  process.env.DB_PATH = path.join(tmp, 'db.sqlite');
+  process.env.DEFAULT_ADMIN_PASSWORD = 'temporary-test-password-not-used-by-hotel';
+  const originalStorage = globalThis.localStorage;
+  try {
+    const property = addProperty({ name: 'Hotel', type: 'hotel', wifiSsid: 'Guest WiFi' });
+    const payload = { property, room: { id: 'test', stay: null }, resolvedMode: 'vacant', modeTimeline: [], weather: { status: 'unavailable', currentTemp: null }, effectiveWifi: { ssid: 'Guest WiFi', password: '', security: 'nopass' }, conciergePath: null, checkoutDeadline: null };
+    const cache = new Map<string, string>();
+    globalThis.localStorage = { getItem: (k: string) => cache.get(k) ?? null, setItem: (k: string, v: string) => { cache.set(k, v); }, removeItem: (k: string) => { cache.delete(k); }, clear: () => cache.clear(), key: () => null, get length() { return cache.size; } };
+    const render = () => {
+      cache.set('smart_hotel_tv_cache_v2_test', JSON.stringify({ savedAt: Date.now(), payload }));
+      return renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: ['/tv/test'] }, createElement(Routes, null, createElement(Route, { path: '/tv/:roomId', element: createElement(TvDisplay) }))));
+    };
+    const defaults = render();
+    assert.doesNotMatch(defaults, /font-size:55px/);
+    property.tvAppearance = { version: 1, elements: { heading: { fontSize: 55 }, text: { fontSize: 28 }, clock: { fontSize: 38 }, buttons: { height: 7, width: 6 }, wifi: { width: 80 } } };
+    const changed = render();
+    assert.match(changed, /font-size:55px/);
+    assert.match(changed, /font-size:28px/);
+    assert.match(changed, /font-size:38px/);
+    assert.match(changed, /height:7vh;width:6vw/);
+    assert.match(changed, /width:80%/);
+    assert.match(changed, /Guest WiFi/);
+  } finally {
+    globalThis.localStorage = originalStorage;
+    resetDbConnection();
+    fs.rmSync(tmp, { recursive: true, force: true });
+    delete process.env.DB_PATH;
+    delete process.env.DEFAULT_ADMIN_PASSWORD;
+  }
+});
