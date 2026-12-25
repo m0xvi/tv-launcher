@@ -11,7 +11,7 @@ test('home size editor exposes precise values, sliders and a separate reset for 
   const html = renderToStaticMarkup(createElement(HomeSizeEditor, { property: {} as import('../server/types').Property, value: null, onChange: () => {} }));
   for (const control of HOME_SIZE_CONTROLS) assert.match(html, new RegExp(control.label));
   assert.equal((html.match(/type="range"/g) || []).length, HOME_SIZE_CONTROLS.length);
-  assert.equal((html.match(/type="number"/g) || []).length, HOME_SIZE_CONTROLS.length);
+  assert.equal((html.match(/type="number"/g) || []).length, HOME_SIZE_CONTROLS.length + 2);
   assert.equal((html.match(/>Сброс<\/button>/g) || []).length, HOME_SIZE_CONTROLS.length);
 });
 

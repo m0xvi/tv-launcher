@@ -7,6 +7,9 @@ export interface AppearanceGeometry {
   width?: number;
   height?: number;
   fontSize?: number;
+  /** Offset from default layout as percent of screen dimensions. */
+  offsetX?: number;
+  offsetY?: number;
 }
 export interface TvAppearance {
   version: 1;
@@ -24,8 +27,8 @@ export function validateTvAppearance(input: unknown): input is TvAppearance | nu
   for (const [name, value] of Object.entries(input.elements)) {
     if (!APPEARANCE_ELEMENTS.includes(name as AppearanceElement) || !record(value)) return false;
     for (const [key, number] of Object.entries(value)) {
-      if (!['x', 'y', 'width', 'height', 'fontSize'].includes(key) || typeof number !== 'number' || !Number.isFinite(number)) return false;
-      const [min, max] = key === 'fontSize' ? [8, 144] : key === 'width' || key === 'height' ? [1, 100] : [0, 100];
+      if (!['x', 'y', 'width', 'height', 'fontSize', 'offsetX', 'offsetY'].includes(key) || typeof number !== 'number' || !Number.isFinite(number)) return false;
+      const [min, max] = key === 'offsetX' || key === 'offsetY' ? [-40, 40] : key === 'fontSize' ? [8, 144] : key === 'width' || key === 'height' ? [1, 100] : [0, 100];
       if (number < min || number > max) return false;
     }
     if (typeof value.x === 'number' && typeof value.width === 'number' && value.x + value.width > 100) return false;

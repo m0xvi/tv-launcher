@@ -1,3 +1,4 @@
+import { homeOffsetStyle } from '../../lib/tvAppearancePosition';
 import { homeSize } from '../../lib/tvAppearanceControls';
 import { tvBackground, tvLogo } from '../../lib/tvBackground';
 import { parseLaunchableApps } from '../../lib/tvApps';
@@ -499,7 +500,7 @@ export function TvDisplay({ designPreview }: { designPreview?: TvPayload } = {})
       </div>
 
       {resolvedMode !== 'checkout' && (!hotelInfoOpen || sideIndex !== null) && (
-        <nav aria-label="Основные разделы" className="tv-side-nav absolute left-[0.6vw] top-1/2 z-20 flex -translate-y-1/2 flex-col gap-3">
+        <nav data-design-element="sidebar" style={homeOffsetStyle(property.tvAppearance, 'sidebar')} aria-label="Основные разделы" className="tv-side-nav absolute left-[0.6vw] top-1/2 z-20 flex -translate-y-1/2 flex-col gap-3">
           {SIDE_NAV.map((item, index) => {
             const Icon = item.icon;
             const focused = sideIndex === index;
@@ -522,7 +523,7 @@ export function TvDisplay({ designPreview }: { designPreview?: TvPayload } = {})
       <main className={`tv-home-scene tv-home-main relative z-10 flex h-full flex-col justify-between pl-[8vw] pr-[5.2vw] py-[4.2vh] transition-opacity duration-300 ${guideOpen ? 'opacity-70' : 'opacity-100'}`}>
         <header className="flex items-start justify-between">
           <div className="flex items-center gap-5">
-            <div style={{ ...(logoWidth !== undefined ? { width: `${logoWidth}vw` } : {}), ...(logoHeight !== undefined ? { height: `${logoHeight}vh` } : {}) }} className="tv-home-logo grid h-[88px] w-[112px] shrink-0 place-items-center">
+            <div data-design-element="logo" style={{ ...homeOffsetStyle(property.tvAppearance, 'logo'), ...(logoWidth !== undefined ? { width: `${logoWidth}vw` } : {}), ...(logoHeight !== undefined ? { height: `${logoHeight}vh` } : {}) }} className="tv-home-logo grid h-[88px] w-[112px] shrink-0 place-items-center">
               {logoUrl && !failedImages.has(logoUrl) ? (
                 <img data-testid="tv-property-logo" src={logoUrl} alt={property.name} onError={() => markImageFailed(logoUrl)} className="block h-full w-full object-contain" />
               ) : <span className="font-serif text-2xl text-[#f4ecdf]">{property.logoText}</span>}
@@ -532,7 +533,7 @@ export function TvDisplay({ designPreview }: { designPreview?: TvPayload } = {})
               <p className="mt-1 text-sm tracking-[.12em] text-stone-200/85">{property.locationLabel}</p>
             </div>
           </div>
-          <div className="text-right text-stone-100/90">
+          <div data-design-element="clock" style={homeOffsetStyle(property.tvAppearance, 'clock')} className="text-right text-stone-100/90">
             <div style={clockSize === undefined ? undefined : { fontSize: `${clockSize}px` }} className="font-serif text-4xl leading-none tracking-wide lg:text-5xl">{timeFormatted.timeStr}</div>
             <div className="mt-2 text-base font-medium uppercase tracking-[.16em] lg:text-lg">{timeFormatted.dateStr}</div>
             {property.showWeather !== false && <WeatherCard weather={weather} compact />}
@@ -547,10 +548,10 @@ export function TvDisplay({ designPreview }: { designPreview?: TvPayload } = {})
             </div>
             {resolvedMode === 'checkout' && stay ? (
               <div key="checkout" className="animate-tv-fade">
-                <h1 style={headingSize === undefined ? undefined : { fontSize: `${headingSize}px` }} className="mt-7 max-w-4xl font-serif text-5xl font-normal leading-[1.04] tracking-tight text-[#f4ecdf] lg:text-7xl">
+                <h1 data-design-element="heading" style={{ ...homeOffsetStyle(property.tvAppearance, 'heading'), ...(headingSize === undefined ? {} : { fontSize: `${headingSize}px` }) }} className="mt-7 max-w-4xl font-serif text-5xl font-normal leading-[1.04] tracking-tight text-[#f4ecdf] lg:text-7xl">
                   До встречи, {stay.guestName}
                 </h1>
-                <p style={textSize === undefined ? undefined : { fontSize: `${textSize}px` }} className="mt-5 max-w-3xl font-serif text-2xl italic leading-relaxed text-[#e2d3b9]">
+                <p data-design-element="text" style={{ ...homeOffsetStyle(property.tvAppearance, 'text'), ...(textSize === undefined ? {} : { fontSize: `${textSize}px` }) }} className="mt-5 max-w-3xl font-serif text-2xl italic leading-relaxed text-[#e2d3b9]">
                   Выезд сегодня до {stay.checkoutTime || property.defaultCheckoutTime}
                 </p>
                 <p className="mt-5 max-w-2xl text-lg leading-relaxed text-stone-100/85">{property.farewellMessage}</p>
@@ -560,14 +561,14 @@ export function TvDisplay({ designPreview }: { designPreview?: TvPayload } = {})
               </div>
             ) : (
               <div key={resolvedMode} className="animate-tv-fade">
-                <h1 style={headingSize === undefined ? undefined : { fontSize: `${headingSize}px` }} className="mt-7 max-w-4xl font-serif text-5xl font-normal leading-[1.04] tracking-tight text-[#f4ecdf] lg:text-7xl">
+                <h1 data-design-element="heading" style={{ ...homeOffsetStyle(property.tvAppearance, 'heading'), ...(headingSize === undefined ? {} : { fontSize: `${headingSize}px` }) }} className="mt-7 max-w-4xl font-serif text-5xl font-normal leading-[1.04] tracking-tight text-[#f4ecdf] lg:text-7xl">
                   {resolvedMode === 'occasion' && stay?.occasion?.headline
                     ? stay.occasion.headline
                     : resolvedMode === 'welcome' && stay?.guestName
                       ? `Добро пожаловать, ${stay.guestName}`
                       : `Добро пожаловать в «${property.name}»`}
                 </h1>
-                <p style={textSize === undefined ? undefined : { fontSize: `${textSize}px` }} className="mt-5 max-w-3xl font-serif text-xl italic leading-relaxed text-[#e2d3b9] lg:text-2xl">
+                <p data-design-element="text" style={{ ...homeOffsetStyle(property.tvAppearance, 'text'), ...(textSize === undefined ? {} : { fontSize: `${textSize}px` }) }} className="mt-5 max-w-3xl font-serif text-xl italic leading-relaxed text-[#e2d3b9] lg:text-2xl">
                   {resolvedMode === 'occasion' && stay?.occasion?.message
                     ? stay.occasion.message
                     : (resolvedMode !== 'vacant' && stay?.customWelcomeNote) || property.defaultWelcomeNote}
@@ -583,7 +584,7 @@ export function TvDisplay({ designPreview }: { designPreview?: TvPayload } = {})
             )}
           </div>
 
-          {property.showWifi !== false && <aside style={wifiWidth === undefined ? undefined : { width: `${wifiWidth}%` }} className="col-span-5 flex max-h-[70vh] flex-col justify-center">
+          {property.showWifi !== false && <aside data-design-element="wifi" style={{ ...homeOffsetStyle(property.tvAppearance, 'wifi'), ...(wifiWidth === undefined ? {} : { width: `${wifiWidth}%` }) }} className="col-span-5 flex max-h-[70vh] flex-col justify-center">
             <WifiQrCard ssid={effectiveWifi.ssid} password={effectiveWifi.password} security={effectiveWifi.security} hidden={effectiveWifi.hidden} />
           </aside>}
         </section>

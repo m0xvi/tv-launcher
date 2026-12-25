@@ -13,7 +13,7 @@ test('appearance persists per hotel, rejects unsafe updates, and can reset to de
     const a = addProperty({ name: 'Hotel Alpha', type: 'hotel' });
     const b = addProperty({ name: 'Hotel Beta', type: 'hotel' });
     assert.equal(a.tvAppearance, null);
-    const design = { version: 1 as const, elements: { heading: { x: 5, width: 55, fontSize: 42 } }, ornamentStyle: 'classic' as const };
+    const design = { version: 1 as const, elements: { heading: { x: 5, width: 55, fontSize: 42, offsetX: -3, offsetY: 2 } }, ornamentStyle: 'classic' as const };
     assert.deepEqual(updateProperty(a.id, { tvAppearance: design })?.tvAppearance, design);
     assert.equal(getPropertyById(b.id)?.tvAppearance, null);
     assert.throws(() => updateProperty(a.id, { tvAppearance: { ...design, css: 'bad' } as never }));

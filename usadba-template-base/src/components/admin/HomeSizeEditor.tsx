@@ -29,13 +29,13 @@ export function HomeSizeEditor({ property, value, onChange }: { property: Proper
       <h3 className="text-lg font-semibold">Размеры экранов ТВ</h3>
       <p className="mt-1 text-sm text-white/70">Изменения применяются ко всем ТВ отеля после сохранения. Существующий вид сохраняется, пока вы не изменили настройку. Поддерживаются перечисленные элементы главного экрана, гида и страницы об отеле.</p>
     </div>
-    <AppearancePreview property={property} value={value} />
+    <AppearancePreview property={property} value={value} onChange={onChange} />
     {HOME_SIZE_CONTROLS.map((control, index) => <Fragment key={control.id}>
       {index === 0 && <h4 className="border-b border-white/10 pb-2 font-semibold text-amber-200">Главный экран</h4>}
       {index === 8 && <h4 className="border-b border-white/10 pb-2 font-semibold text-amber-200">Страница об отеле</h4>}
       {index === 10 && <h4 className="border-b border-white/10 pb-2 font-semibold text-amber-200">Гид и приложения</h4>}
       <SizeField control={control} value={value} onChange={onChange} />
     </Fragment>)}
-    <p className="text-xs text-amber-200/80">Перемещение элементов и настройки остальных элементов разрабатываются. После сохранения проверьте читаемость и навигацию на пилотном ТВ.</p>
+    <p className="text-xs text-amber-200/80">Предпросмотр остальных экранов и настройки остальных элементов разрабатываются. После сохранения проверьте читаемость и навигацию на пилотном ТВ.</p>
   </section>;
 }

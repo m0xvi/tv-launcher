@@ -31,7 +31,7 @@ test('isolated preview reuses real TV component with unsaved sizes and sample da
   assert.match(html, /font-size:53px/);
   assert.match(html, /Пример сети/);
   assert.doesNotMatch(html, /PRIVATE-WIFI-PASSWORD/);
-  const adminHtml = renderToStaticMarkup(createElement(AppearancePreview, { property, value: null }));
+  const adminHtml = renderToStaticMarkup(createElement(AppearancePreview, { property, value: null, onChange: () => {} }));
   assert.match(adminHtml, /Предпросмотр главного экрана/);
   assert.match(adminHtml, /\/admin\/design-preview/);
 });

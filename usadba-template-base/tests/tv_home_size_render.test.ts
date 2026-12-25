@@ -25,9 +25,10 @@ test('offline-cached home renders saved dimensions and falls back when absent', 
     };
     const defaults = render();
     assert.doesNotMatch(defaults, /font-size:55px/);
-    property.tvAppearance = { version: 1, elements: { heading: { fontSize: 55 }, text: { fontSize: 28 }, clock: { fontSize: 38 }, buttons: { height: 7, width: 6 }, wifi: { width: 80 } } };
+    property.tvAppearance = { version: 1, elements: { heading: { fontSize: 55, offsetX: -3, offsetY: 5 }, text: { fontSize: 28 }, clock: { fontSize: 38 }, buttons: { height: 7, width: 6 }, wifi: { width: 80 }, sidebar: { offsetX: 2, offsetY: -1 } } };
     const changed = render();
-    assert.match(changed, /font-size:55px/);
+    assert.match(changed, /position:relative;left:-3vw;top:5vh;font-size:55px/);
+    assert.match(changed, /margin-left:2vw;margin-top:-1vh/);
     assert.match(changed, /font-size:28px/);
     assert.match(changed, /font-size:38px/);
     assert.match(changed, /height:7vh;width:6vw/);

@@ -1,0 +1,71 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { JSDOM } from 'jsdom';
+import { act, createElement, useState } from 'react';
+import type { Property } from '../server/types';
+import type { TvAppearance } from '../server/tvAppearance';
+import { AppearancePreview } from '../src/components/admin/AppearancePreview';
+
+test('preview drag and resize change only unsaved local appearance', async () => {
+  const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: 'http://localhost/', pretendToBeVisual: true });
+  const win = dom.window;
+  const names = ['window', 'document', 'navigator', 'HTMLElement', 'IS_REACT_ACT_ENVIRONMENT'] as const;
+  const old = new Map(names.map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
+  Object.defineProperties(globalThis, {
+    window: { value: win, configurable: true }, document: { value: win.document, configurable: true },
+    navigator: { value: win.navigator, configurable: true }, HTMLElement: { value: win.HTMLElement, configurable: true },
+    IS_REACT_ACT_ENVIRONMENT: { value: true, configurable: true },
+  });
+  Object.defineProperty(win.HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 640 });
+  Object.defineProperty(win.HTMLElement.prototype, 'setPointerCapture', { configurable: true, value: () => {} });
+  const { createRoot } = await import('react-dom/client');
+  const root = createRoot(win.document.getElementById('root')!);
+  let last: TvAppearance | null = null;
+  const property = { name: 'Demo', subtitle: '', locationLabel: '', defaultWelcomeImage: '', defaultWelcomeNote: '', logoText: '' } as Property;
+  function Harness() {
+    const [value, setValue] = useState<TvAppearance | null>(null);
+    return createElement(AppearancePreview, { property, value, onChange: next => { last = next; setValue(next); } });
+  }
+  function pointer(target: Element, type: string, x: number, y: number) {
+    const event = new win.MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: y });
+    Object.defineProperty(event, 'pointerId', { value: 1 });
+    target.dispatchEvent(event);
+  }
+  try {
+    await act(async () => { root.render(createElement(Harness)); });
+    const frame = win.document.querySelector('iframe')!;
+    const inside = frame.contentDocument!;
+    inside.open(); inside.write('<!doctype html><html><body><div data-design-element="logo"></div><h1 data-design-element="heading" style="font-size:40px">Title</h1></body></html>'); inside.close();
+    const logo = inside.querySelector('[data-design-element="logo"]')!;
+    logo.getBoundingClientRect = () => ({ x: 128, y: 72, left: 128, top: 72, right: 192, bottom: 130, width: 64, height: 58, toJSON: () => ({}) });
+    inside.querySelector('[data-design-element="heading"]')!.getBoundingClientRect = () => ({ x: 300, y: 200, left: 300, top: 200, right: 700, bottom: 260, width: 400, height: 60, toJSON: () => ({}) });
+    await act(async () => {
+      win.dispatchEvent(new win.Event('resize'));
+      win.dispatchEvent(new win.MessageEvent('message', { origin: win.location.origin, source: frame.contentWindow, data: { type: 'hotel-tv-design-preview-updated' } }));
+      await new Promise(resolve => setTimeout(resolve, 80));
+    });
+    const drag = win.document.querySelector('button[aria-label="Переместить: Логотип"]');
+    assert.ok(drag, 'frame produced a draggable logo outline');
+    await act(async () => { pointer(drag, 'pointerdown', 100, 100); pointer(drag, 'pointermove', 164, 118); pointer(drag, 'pointerup', 164, 118); });
+    assert.equal(last?.elements.logo?.offsetX, 10);
+    assert.equal(last?.elements.logo?.offsetY, 5);
+    const handle = win.document.querySelector('button[aria-label="Изменить размер выбранного элемента"]');
+    assert.ok(handle, 'selected logo has a resize handle');
+    await act(async () => { pointer(handle, 'pointerdown', 100, 100); pointer(handle, 'pointermove', 164, 136); pointer(handle, 'pointerup', 164, 136); });
+    assert.equal(last?.elements.logo?.width, 12);
+    assert.equal(last?.elements.logo?.height, 15);
+    assert.equal(last?.elements.logo?.offsetX, 10);
+    const heading = win.document.querySelector('button[aria-label="Переместить: Заголовок"]');
+    assert.ok(heading);
+    await act(async () => { pointer(heading, 'pointerdown', 100, 100); pointer(heading, 'pointerup', 100, 100); });
+    const fontHandle = win.document.querySelector('button[aria-label="Изменить размер выбранного элемента"]');
+    assert.ok(fontHandle);
+    await act(async () => { pointer(fontHandle, 'pointerdown', 100, 100); pointer(fontHandle, 'pointermove', 100, 110); pointer(fontHandle, 'pointerup', 100, 110); });
+    assert.equal(last?.elements.heading?.fontSize, 60);
+    assert.equal(last?.elements.logo?.offsetX, 10);
+  } finally {
+    await act(async () => root.unmount());
+    dom.window.close();
+    for (const name of names) { const desc = old.get(name); if (desc) Object.defineProperty(globalThis, name, desc); else Reflect.deleteProperty(globalThis, name); }
+  }
+});

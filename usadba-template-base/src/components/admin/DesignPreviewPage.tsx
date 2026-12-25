@@ -20,5 +20,8 @@ export function DesignPreviewPage() {
     if (window.parent !== window) window.parent.postMessage({ type: 'hotel-tv-design-preview-ready' }, window.location.origin);
     return () => window.removeEventListener('message', receive);
   }, []);
+  useEffect(() => {
+    if (payload && window.parent !== window) window.parent.postMessage({ type: 'hotel-tv-design-preview-updated' }, window.location.origin);
+  }, [payload]);
   return payload ? <TvDisplay designPreview={payload} /> : <div className="h-screen bg-[#172019]" />;
 }

@@ -1,17 +1,56 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Property } from '../../../server/types';
 import type { TvAppearance } from '../../../server/tvAppearance';
 import { previewMessage } from '../../lib/designPreview';
+import { HOME_SIZE_CONTROLS, homeSize, setHomeSize, type HomeSizeControl } from '../../lib/tvAppearanceControls';
+import { dragHomeOffset, getHomeOffset, MOVABLE_HOME_ELEMENTS, OFFSET_LIMIT, setHomeOffset, type MovableHomeElement } from '../../lib/tvAppearancePosition';
 
 const PREVIEW_WIDTH = 1280;
 const PREVIEW_HEIGHT = 720;
+type Box = { left: number; top: number; right: number; bottom: number; width: number; height: number };
+type Boxes = Partial<Record<MovableHomeElement, Box>>;
+type Drag = { id: MovableHomeElement; kind: 'move' | 'resize'; startX: number; startY: number; scale: number; rect: Box; appearance: TvAppearance | null; firstWidth?: number; firstHeight?: number; wifiBase?: number; firstFont?: number };
+const control = (id: HomeSizeControl['id']) => HOME_SIZE_CONTROLS.find(item => item.id === id)!;
+const roundSize = (value: number, c: HomeSizeControl) => Math.max(c.min, Math.min(c.max, Math.round((value - c.min) / c.step) * c.step + c.min));
 
-export function AppearancePreview({ property, value }: { property: Property; value: TvAppearance | null }) {
+function PositionInput({ id, axis, value, onChange }: { id: MovableHomeElement; axis: 'x' | 'y'; value: TvAppearance | null; onChange: (next: TvAppearance | null) => void }) {
+  const offset = getHomeOffset(value, id);
+  const number = offset[axis];
+  const [draft, setDraft] = useState(String(number));
+  useEffect(() => setDraft(String(number)), [number, id]);
+  return <label className="flex items-center gap-2 text-xs">
+    {axis === 'x' ? 'Сдвиг по горизонтали' : 'Сдвиг по вертикали'}
+    <input type="number" aria-label={axis === 'x' ? 'Сдвиг по горизонтали' : 'Сдвиг по вертикали'} className="w-20 rounded border border-white/20 bg-neutral-950 px-2 py-1" min={-OFFSET_LIMIT} max={OFFSET_LIMIT} step="0.1" required value={draft} onChange={e => {
+      setDraft(e.target.value);
+      if (e.target.validity.valid && Number.isFinite(e.target.valueAsNumber)) onChange(setHomeOffset(value, id, { ...offset, [axis]: e.target.valueAsNumber }));
+    }} />
+    <span>% экрана</span>
+  </label>;
+}
+
+export function AppearancePreview({ property, value, onChange }: { property: Property; value: TvAppearance | null; onChange: (next: TvAppearance | null) => void }) {
   const container = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const [scale, setScale] = useState(0);
-  const latest = useRef({ property, value });
-  latest.current = { property, value };
+  const [boxes, setBoxes] = useState<Boxes>({});
+  const [selected, setSelected] = useState<MovableHomeElement>('heading');
+  const drag = useRef<Drag | null>(null);
+  const remeasureTimer = useRef<number | null>(null);
+  const latest = useRef({ property, value, onChange });
+  latest.current = { property, value, onChange };
+
+  const measure = useCallback(() => {
+    const doc = frame.current?.contentDocument;
+    if (!doc) return;
+    const next: Boxes = {};
+    for (const element of MOVABLE_HOME_ELEMENTS) {
+      const node = doc.querySelector(`[data-design-element="${element.id}"]`);
+      if (!node) continue;
+      const r = node.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) next[element.id] = { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+    }
+    setBoxes(next);
+  }, []);
   useEffect(() => {
     const element = container.current;
     if (!element) return;
@@ -24,21 +63,97 @@ export function AppearancePreview({ property, value }: { property: Property; val
   }, []);
   useLayoutEffect(() => {
     const receive = (event: MessageEvent) => {
-      if (event.origin !== window.location.origin || event.source !== frame.current?.contentWindow || event.data?.type !== 'hotel-tv-design-preview-ready') return;
-      frame.current?.contentWindow?.postMessage(previewMessage(latest.current.property, latest.current.value), window.location.origin);
+      if (event.origin !== window.location.origin || event.source !== frame.current?.contentWindow) return;
+      if (event.data?.type === 'hotel-tv-design-preview-ready') frame.current?.contentWindow?.postMessage(previewMessage(latest.current.property, latest.current.value), window.location.origin);
+      if (event.data?.type === 'hotel-tv-design-preview-updated') {
+        window.requestAnimationFrame(() => window.requestAnimationFrame(measure));
+        if (remeasureTimer.current !== null) window.clearTimeout(remeasureTimer.current);
+        remeasureTimer.current = window.setTimeout(measure, 1000);
+      }
     };
     window.addEventListener('message', receive);
-    return () => window.removeEventListener('message', receive);
-  }, []);
+    return () => { window.removeEventListener('message', receive); if (remeasureTimer.current !== null) window.clearTimeout(remeasureTimer.current); };
+  }, [measure]);
   useEffect(() => {
     frame.current?.contentWindow?.postMessage(previewMessage(property, value), window.location.origin);
   }, [property, value]);
+
+  function begin(event: React.PointerEvent<HTMLButtonElement>, id: MovableHomeElement, kind: Drag['kind']) {
+    if (event.button !== 0 || !boxes[id] || !scale) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setSelected(id);
+    const rect = boxes[id]!;
+    const record: Drag = { id, kind, startX: event.clientX, startY: event.clientY, scale, rect, appearance: latest.current.value };
+    if (kind === 'resize' && id === 'sidebar') {
+      const first = frame.current?.contentDocument?.querySelector('[data-testid="side-nav-home"]')?.getBoundingClientRect();
+      record.firstWidth = first?.width;
+      record.firstHeight = first?.height;
+    }
+    if (kind === 'resize' && (id === 'heading' || id === 'text' || id === 'clock')) {
+      const doc = frame.current?.contentDocument;
+      const target = doc?.querySelector(id === 'clock' ? '[data-design-element="clock"] > div:first-child' : `[data-design-element="${id}"]`);
+      const font = target && frame.current?.contentWindow?.getComputedStyle(target).fontSize;
+      const parsed = font ? Number.parseFloat(font) : NaN;
+      record.firstFont = Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+    }
+    if (kind === 'resize' && id === 'wifi') {
+      const currentWidth = homeSize(record.appearance, 'wifi-width') ?? 100;
+      record.wifiBase = rect.width / (currentWidth / 100);
+    }
+    drag.current = record;
+  }
+  function move(event: React.PointerEvent<HTMLButtonElement>) {
+    const d = drag.current;
+    if (!d) return;
+    const dx = (event.clientX - d.startX) / d.scale;
+    const dy = (event.clientY - d.startY) / d.scale;
+    if (d.kind === 'move') {
+      const offset = dragHomeOffset(getHomeOffset(d.appearance, d.id), d.rect, dx, dy, PREVIEW_WIDTH, PREVIEW_HEIGHT);
+      latest.current.onChange(setHomeOffset(d.appearance, d.id, offset));
+      return;
+    }
+    let next = d.appearance;
+    if (d.id === 'logo') {
+      next = setHomeSize(next, control('logo-width'), roundSize((d.rect.width + dx) * 100 / PREVIEW_WIDTH, control('logo-width')));
+      next = setHomeSize(next, control('logo-height'), roundSize((d.rect.height + dy) * 100 / PREVIEW_HEIGHT, control('logo-height')));
+    } else if (d.id === 'sidebar' && d.firstWidth && d.firstHeight) {
+      next = setHomeSize(next, control('button-width'), roundSize((d.firstWidth + dx) * 100 / PREVIEW_WIDTH, control('button-width')));
+      next = setHomeSize(next, control('button-height'), roundSize((d.firstHeight + dy / 6) * 100 / PREVIEW_HEIGHT, control('button-height')));
+    } else if (d.id === 'wifi' && d.wifiBase) {
+      next = setHomeSize(next, control('wifi-width'), roundSize((d.rect.width + dx) * 100 / d.wifiBase, control('wifi-width')));
+    } else if ((d.id === 'heading' || d.id === 'text' || d.id === 'clock') && d.firstFont) {
+      const fontControl = control(d.id === 'heading' ? 'heading-size' : d.id === 'text' ? 'text-size' : 'clock-size');
+      next = setHomeSize(next, fontControl, roundSize(d.firstFont + dy, fontControl));
+    }
+    latest.current.onChange(next);
+  }
+  const finish = () => { drag.current = null; };
+  const canResize = MOVABLE_HOME_ELEMENTS.some(item => item.id === selected);
+  const selectedBox = boxes[selected];
   return <section aria-label="Предпросмотр оформления" className="space-y-2">
     <h4 className="font-semibold">Предпросмотр главного экрана</h4>
-    <p className="text-xs text-white/70">Вид 1280×720. Размеры обновляются без сохранения. Wi-Fi и погода показаны на примере; ТВ не управляется.</p>
+    <p className="text-xs text-white/70">Вид 1280×720. Перетаскивайте рамки и тяните угол для изменения размера. У текста и часов угол меняет размер шрифта. Данные Wi-Fi и погоды примерные.</p>
     <div ref={container} className="relative w-full overflow-hidden rounded-md border border-white/20 bg-[#172019]" style={{ aspectRatio: '16 / 9' }}>
       <iframe ref={frame} title="Предпросмотр оформления главного экрана" src="/admin/design-preview" onLoad={() => frame.current?.contentWindow?.postMessage({ type: 'hotel-tv-design-preview-hello' }, window.location.origin)} tabIndex={-1} aria-hidden="true"
         className="pointer-events-none absolute left-0 top-0 border-0" style={{ width: PREVIEW_WIDTH, height: PREVIEW_HEIGHT, transform: `scale(${scale})`, transformOrigin: 'top left' }} />
+      {MOVABLE_HOME_ELEMENTS.map(item => {
+        const r = boxes[item.id];
+        if (!r) return null;
+        return <button key={item.id} type="button" aria-label={`Переместить: ${item.label}`} title={`Переместить: ${item.label}`} onPointerDown={e => begin(e, item.id, 'move')} onPointerMove={move} onPointerUp={finish} onPointerCancel={finish} onClick={() => setSelected(item.id)}
+          className={`absolute cursor-move border-2 focus:outline-none focus:ring-2 focus:ring-white ${selected === item.id ? 'border-amber-300 bg-amber-300/10' : 'border-transparent hover:border-white/70'}`}
+          style={{ left: `${r.left / PREVIEW_WIDTH * 100}%`, top: `${r.top / PREVIEW_HEIGHT * 100}%`, width: `${r.width / PREVIEW_WIDTH * 100}%`, height: `${r.height / PREVIEW_HEIGHT * 100}%`, touchAction: 'none' }} />;
+      })}
+      {canResize && selectedBox && <button type="button" aria-label="Изменить размер выбранного элемента" title="Изменить размер" onPointerDown={e => begin(e, selected, 'resize')} onPointerMove={move} onPointerUp={finish} onPointerCancel={finish}
+        className="absolute z-10 h-4 w-4 -translate-x-1/2 -translate-y-1/2 cursor-nwse-resize rounded-sm border border-black bg-amber-300 focus:ring-2 focus:ring-white"
+        style={{ left: `${selectedBox.right / PREVIEW_WIDTH * 100}%`, top: `${selectedBox.bottom / PREVIEW_HEIGHT * 100}%`, touchAction: 'none' }} />}
     </div>
+    <div className="flex flex-wrap items-center gap-3 rounded-xl border border-white/15 p-3">
+      <label className="text-xs">Элемент <select aria-label="Выбранный элемент" value={selected} onChange={e => setSelected(e.target.value as MovableHomeElement)} className="ml-1 rounded bg-neutral-950 px-2 py-1">{MOVABLE_HOME_ELEMENTS.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
+      <PositionInput id={selected} axis="x" value={value} onChange={onChange} />
+      <PositionInput id={selected} axis="y" value={value} onChange={onChange} />
+      <button type="button" onClick={() => onChange(setHomeOffset(value, selected, { x: 0, y: 0 }))} className="rounded border border-white/20 px-2 py-1 text-xs">Сбросить положение</button>
+    </div>
+    <p className="text-xs text-amber-200/80">Перекрытия и читаемость после перемещения нужно проверить; на других разрешениях расположение может отличаться. До сохранения реальные ТВ не меняются.</p>
   </section>;
 }
