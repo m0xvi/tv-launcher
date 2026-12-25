@@ -57,12 +57,25 @@ function CornerEditor({ value, onChange }: { value: TvAppearance | null; onChang
 }
 
 export function HomeSizeEditor({ property, value, onChange, onUploadOrnament, uploadingOrnament = false }: { property: Property; value: TvAppearance | null; onChange: (next: TvAppearance | null) => void; onUploadOrnament?: (file: File) => void; uploadingOrnament?: boolean }) {
+  const [pendingReset, setPendingReset] = useState<'default' | 'saved' | null>(null);
   return <section aria-label="Размеры экранов ТВ" className="space-y-4">
     <div>
       <h3 className="text-lg font-semibold">Размеры экранов ТВ</h3>
       <p className="mt-1 text-sm text-white/70">Изменения применяются ко всем ТВ отеля после сохранения. Существующий вид сохраняется, пока вы не изменили настройку. Поддерживаются перечисленные элементы главного экрана, гида и страницы об отеле.</p>
     </div>
     <AppearancePreview property={property} value={value} onChange={onChange} />
+    <div className="space-y-2 rounded-xl border border-white/15 bg-black/20 p-3">
+      <h4 className="text-sm font-semibold">Сброс настроек редактора</h4>
+      <p className="text-xs text-white/70">Сброс затрагивает размеры, расположение, встроенные шрифты и настройки завитков в этом редакторе. Тема бренда, текст, Wi-Fi и другие настройки не меняются; загруженные файлы не удаляются с сервера.</p>
+      {pendingReset === null ? <div className="flex flex-wrap gap-2">
+        <button type="button" disabled={uploadingOrnament} onClick={() => setPendingReset('default')} className="rounded border border-white/20 px-3 py-2 text-sm disabled:opacity-50">Сбросить настройки редактора</button>
+        <button type="button" disabled={uploadingOrnament} onClick={() => setPendingReset('saved')} className="rounded border border-white/20 px-3 py-2 text-sm disabled:opacity-50">Вернуть сохранённые настройки редактора</button>
+      </div> : <div role="group" aria-label="Подтверждение сброса редактора" className="space-y-2">
+        <p className="text-sm text-amber-200">{pendingReset === 'default' ? 'Вернуть исходные настройки редактора?' : 'Отменить все несохранённые настройки редактора и вернуть сохранённые?'}</p>
+        <p className="text-xs text-white/70">Это изменит предпросмотр. Настройки ТВ изменятся только после нажатия «Сохранить настройки».</p>
+        <div className="flex flex-wrap gap-2"><button type="button" disabled={uploadingOrnament} onClick={() => { onChange(pendingReset === 'default' ? null : property.tvAppearance ?? null); setPendingReset(null); }} className="rounded border border-amber-300/60 px-3 py-2 text-sm disabled:opacity-50">Подтвердить сброс редактора</button><button type="button" onClick={() => setPendingReset(null)} className="rounded border border-white/20 px-3 py-2 text-sm">Отменить сброс</button></div>
+      </div>}
+    </div>
     <h4 className="border-b border-white/10 pb-2 font-semibold text-amber-200">Встроенные шрифты</h4>
     <p className="text-xs text-white/60">Основной шрифт используется для обычного текста и кнопок, декоративный — для заголовков и текста с засечками на главном экране и в гиде. Наклон и межбуквенные интервалы задаёт общая тема. Plus Jakarta Sans для обычной кириллицы использует резервный Inter.</p>
     {(['body', 'display'] as const).map(group => <label key={group} className="block text-sm">{group === 'body' ? 'Основной текст и кнопки' : 'Декоративный текст и заголовки'}
