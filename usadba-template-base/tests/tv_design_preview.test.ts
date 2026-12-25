@@ -53,7 +53,7 @@ test('built-in corners render in isolated preview with geometry and can be hidde
 });
 
 test('story preview uses real story view and unsaved sizes without guest data', () => {
-  const appearance = { version: 1 as const, elements: { storyHeading: { fontSize: 50 }, storyText: { fontSize: 30 } } };
+  const appearance = { version: 1 as const, elements: { storyHeading: { fontSize: 50, offsetX: 3, offsetY: -2 }, storyText: { fontSize: 30, offsetX: -4, offsetY: 5 } } };
   const message = previewMessage(property, appearance, 'story');
   assert.equal(message.screen, 'story');
   assert.equal(makeDesignPayload({ ...message, screen: 'other' }), null);
@@ -61,7 +61,8 @@ test('story preview uses real story view and unsaved sizes without guest data', 
   assert.ok(payload);
   const story = renderToStaticMarkup(createElement(MemoryRouter, null, createElement(TvDisplay, { designPreview: payload, designPreviewScreen: 'story' })));
   assert.match(story, /data-testid="tv-hotel-story" aria-hidden="false"/);
-  assert.match(story, /font-size:50px/);
+  assert.match(story, /data-design-element="storyHeading" style="position:relative;left:3vw;top:-2vh;font-size:50px"/);
+  assert.match(story, /data-design-element="storyText" style="position:relative;left:-4vw;top:5vh;font-size:30px"/);
   assert.match(story, /font-size:30px/);
   assert.match(story, /Приветствуем вас/);
   assert.doesNotMatch(story, /PRIVATE-WIFI-PASSWORD|PRIVATE-CONTACT/);

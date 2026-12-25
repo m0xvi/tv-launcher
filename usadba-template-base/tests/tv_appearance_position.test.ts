@@ -25,3 +25,17 @@ test('preview dragging is bounded by the screen and by the allowed offset', () =
   const sidebar = setHomeOffset(null, 'sidebar', { x: 2, y: -1 });
   assert.deepEqual(homeOffsetStyle(sidebar, 'sidebar'), { marginLeft: '2vw', marginTop: '-1vh' });
 });
+
+test('story offsets validate and reset independently from other screen settings', () => {
+  const base = { version: 1 as const, elements: { heading: { fontSize: 52 }, storyText: { fontSize: 24 } }, fonts: { body: 'inter' as const } };
+  let changed = setHomeOffset(base, 'storyText', { x: -4, y: 3 });
+  changed = setHomeOffset(changed, 'storyHeading', { x: 1, y: -2 });
+  assert.equal(validateTvAppearance(changed), true);
+  assert.deepEqual(homeOffsetStyle(changed, 'storyText'), { position: 'relative', left: '-4vw', top: '3vh' });
+  changed = setHomeOffset(changed, 'storyText', { x: 0, y: 0 });
+  assert.equal(changed?.elements.storyText?.fontSize, 24);
+  assert.equal(changed?.elements.storyText?.offsetX, undefined);
+  assert.equal(changed?.elements.storyHeading?.offsetX, 1);
+  assert.equal(changed?.elements.heading?.fontSize, 52);
+  assert.equal(changed?.fonts?.body, 'inter');
+});

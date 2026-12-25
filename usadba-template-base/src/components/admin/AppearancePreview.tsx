@@ -3,7 +3,7 @@ import type { Property } from '../../../server/types';
 import type { TvAppearance } from '../../../server/tvAppearance';
 import { designPreviewScreen, previewMessage, type DesignPreviewScreen } from '../../lib/designPreview';
 import { HOME_SIZE_CONTROLS, homeSize, setHomeSize, type HomeSizeControl } from '../../lib/tvAppearanceControls';
-import { dragHomeOffset, getHomeOffset, MOVABLE_HOME_ELEMENTS, OFFSET_LIMIT, setHomeOffset, type MovableHomeElement } from '../../lib/tvAppearancePosition';
+import { dragHomeOffset, getHomeOffset, MOVABLE_HOME_ELEMENTS, MOVABLE_STORY_ELEMENTS, MOVABLE_ELEMENTS, OFFSET_LIMIT, setHomeOffset, type MovableHomeElement } from '../../lib/tvAppearancePosition';
 
 const PREVIEW_WIDTH = 1280;
 const PREVIEW_HEIGHT = 720;
@@ -44,7 +44,7 @@ export function AppearancePreview({ property, value, onChange }: { property: Pro
     const doc = frame.current?.contentDocument;
     if (!doc) return;
     const next: Boxes = {};
-    for (const element of MOVABLE_HOME_ELEMENTS) {
+    for (const element of MOVABLE_ELEMENTS) {
       const node = doc.querySelector(`[data-design-element="${element.id}"]`);
       if (!node) continue;
       const r = node.getBoundingClientRect();
@@ -91,7 +91,7 @@ export function AppearancePreview({ property, value, onChange }: { property: Pro
       record.firstWidth = first?.width;
       record.firstHeight = first?.height;
     }
-    if (kind === 'resize' && (id === 'heading' || id === 'text' || id === 'clock')) {
+    if (kind === 'resize' && (id === 'heading' || id === 'text' || id === 'clock' || id === 'storyHeading' || id === 'storyText')) {
       const doc = frame.current?.contentDocument;
       const target = doc?.querySelector(id === 'clock' ? '[data-design-element="clock"] > div:first-child' : `[data-design-element="${id}"]`);
       const font = target && frame.current?.contentWindow?.getComputedStyle(target).fontSize;
@@ -123,35 +123,36 @@ export function AppearancePreview({ property, value, onChange }: { property: Pro
       next = setHomeSize(next, control('button-height'), roundSize((d.firstHeight + dy / 6) * 100 / PREVIEW_HEIGHT, control('button-height')));
     } else if (d.id === 'wifi' && d.wifiBase) {
       next = setHomeSize(next, control('wifi-width'), roundSize((d.rect.width + dx) * 100 / d.wifiBase, control('wifi-width')));
-    } else if ((d.id === 'heading' || d.id === 'text' || d.id === 'clock') && d.firstFont) {
-      const fontControl = control(d.id === 'heading' ? 'heading-size' : d.id === 'text' ? 'text-size' : 'clock-size');
+    } else if ((d.id === 'heading' || d.id === 'text' || d.id === 'clock' || d.id === 'storyHeading' || d.id === 'storyText') && d.firstFont) {
+      const fontControl = control(d.id === 'heading' ? 'heading-size' : d.id === 'text' ? 'text-size' : d.id === 'storyHeading' ? 'story-heading-size' : d.id === 'storyText' ? 'story-text-size' : 'clock-size');
       next = setHomeSize(next, fontControl, roundSize(d.firstFont + dy, fontControl));
     }
     latest.current.onChange(next);
   }
   const finish = () => { drag.current = null; };
-  const canResize = MOVABLE_HOME_ELEMENTS.some(item => item.id === selected);
+  const elements = screen === 'home' ? MOVABLE_HOME_ELEMENTS : screen === 'story' ? MOVABLE_STORY_ELEMENTS : [];
+  const canResize = MOVABLE_ELEMENTS.some(item => item.id === selected);
   const selectedBox = boxes[selected];
   return <section aria-label="Предпросмотр оформления" className="space-y-2">
     <h4 className="font-semibold">Предпросмотр экранов ТВ</h4>
-    <label className="block text-sm">Экран <select aria-label="Экран предпросмотра" value={screen} className="ml-2 rounded bg-neutral-950 px-2 py-1" onChange={e => { setScreen(designPreviewScreen(e.target.value) ?? 'home'); setBoxes({}); drag.current = null; }}><option value="home">Главный экран</option><option value="story">Страница об отеле</option><option value="guide">Гид: карточки</option><option value="guide-detail">Гид: подробности</option><option value="apps">Приложения</option></select></label>
-    <p className="text-xs text-white/70">{screen === 'home' ? 'Вид 1280×720. Перетаскивайте рамки и тяните угол для изменения размера. У текста и часов угол меняет размер шрифта. Данные Wi-Fi и погоды примерные.' : screen === 'story' ? 'Вид 1280×720. Размеры заголовка и текста задаются полями ниже; текст показан на основе приветственного сообщения.' : 'Вид 1280×720. Карточки и приложения демонстрационные; соответствующие размеры задаются полями ниже.'}</p>
+    <label className="block text-sm">Экран <select aria-label="Экран предпросмотра" value={screen} className="ml-2 rounded bg-neutral-950 px-2 py-1" onChange={e => { const next = designPreviewScreen(e.target.value) ?? 'home'; setScreen(next); setSelected(next === 'story' ? 'storyHeading' : 'heading'); setBoxes({}); drag.current = null; }}><option value="home">Главный экран</option><option value="story">Страница об отеле</option><option value="guide">Гид: карточки</option><option value="guide-detail">Гид: подробности</option><option value="apps">Приложения</option></select></label>
+    <p className="text-xs text-white/70">{screen === 'home' ? 'Вид 1280×720. Перетаскивайте рамки и тяните угол для изменения размера. У текста и часов угол меняет размер шрифта. Данные Wi-Fi и погоды примерные.' : screen === 'story' ? 'Вид 1280×720. Перетаскивайте рамки; угол меняет размер шрифта. Текст — пример на основе приветственного сообщения.' : 'Вид 1280×720. Карточки и приложения демонстрационные; соответствующие размеры задаются полями ниже.'}</p>
     <div ref={container} className="relative w-full overflow-hidden rounded-md border border-white/20 bg-[#172019]" style={{ aspectRatio: '16 / 9' }}>
       <iframe ref={frame} title="Предпросмотр оформления экрана ТВ" src="/admin/design-preview" onLoad={() => frame.current?.contentWindow?.postMessage({ type: 'hotel-tv-design-preview-hello' }, window.location.origin)} tabIndex={-1} aria-hidden="true"
         className="pointer-events-none absolute left-0 top-0 border-0" style={{ width: PREVIEW_WIDTH, height: PREVIEW_HEIGHT, transform: `scale(${scale})`, transformOrigin: 'top left' }} />
-      {screen === 'home' && MOVABLE_HOME_ELEMENTS.map(item => {
+      {elements.map(item => {
         const r = boxes[item.id];
         if (!r) return null;
         return <button key={item.id} type="button" aria-label={`Переместить: ${item.label}`} title={`Переместить: ${item.label}`} onPointerDown={e => begin(e, item.id, 'move')} onPointerMove={move} onPointerUp={finish} onPointerCancel={finish} onClick={() => setSelected(item.id)}
           className={`absolute cursor-move border-2 focus:outline-none focus:ring-2 focus:ring-white ${selected === item.id ? 'border-amber-300 bg-amber-300/10' : 'border-transparent hover:border-white/70'}`}
           style={{ left: `${r.left / PREVIEW_WIDTH * 100}%`, top: `${r.top / PREVIEW_HEIGHT * 100}%`, width: `${r.width / PREVIEW_WIDTH * 100}%`, height: `${r.height / PREVIEW_HEIGHT * 100}%`, touchAction: 'none' }} />;
       })}
-      {screen === 'home' && canResize && selectedBox && <button type="button" aria-label="Изменить размер выбранного элемента" title="Изменить размер" onPointerDown={e => begin(e, selected, 'resize')} onPointerMove={move} onPointerUp={finish} onPointerCancel={finish}
+      {elements.length > 0 && canResize && selectedBox && <button type="button" aria-label="Изменить размер выбранного элемента" title="Изменить размер" onPointerDown={e => begin(e, selected, 'resize')} onPointerMove={move} onPointerUp={finish} onPointerCancel={finish}
         className="absolute z-10 h-4 w-4 -translate-x-1/2 -translate-y-1/2 cursor-nwse-resize rounded-sm border border-black bg-amber-300 focus:ring-2 focus:ring-white"
         style={{ left: `${selectedBox.right / PREVIEW_WIDTH * 100}%`, top: `${selectedBox.bottom / PREVIEW_HEIGHT * 100}%`, touchAction: 'none' }} />}
     </div>
-    {screen === 'home' && <div className="flex flex-wrap items-center gap-3 rounded-xl border border-white/15 p-3">
-      <label className="text-xs">Элемент <select aria-label="Выбранный элемент" value={selected} onChange={e => setSelected(e.target.value as MovableHomeElement)} className="ml-1 rounded bg-neutral-950 px-2 py-1">{MOVABLE_HOME_ELEMENTS.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
+    {elements.length > 0 && <div className="flex flex-wrap items-center gap-3 rounded-xl border border-white/15 p-3">
+      <label className="text-xs">Элемент <select aria-label="Выбранный элемент" value={selected} onChange={e => setSelected(e.target.value as MovableHomeElement)} className="ml-1 rounded bg-neutral-950 px-2 py-1">{elements.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
       <PositionInput id={selected} axis="x" value={value} onChange={onChange} />
       <PositionInput id={selected} axis="y" value={value} onChange={onChange} />
       <button type="button" onClick={() => onChange(setHomeOffset(value, selected, { x: 0, y: 0 }))} className="rounded border border-white/20 px-2 py-1 text-xs">Сбросить положение</button>

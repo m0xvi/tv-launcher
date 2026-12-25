@@ -630,9 +630,9 @@ export function TvDisplay({ designPreview, designPreviewScreen = 'home' }: { des
         <div className="relative flex min-h-full flex-col items-center justify-center px-[12vw] py-[8vh] text-center">
           <p className="text-sm font-semibold uppercase tracking-[.25em] text-[#d5b77e]">{property.name} · {property.locationLabel}</p>
           <Flourish className="mx-auto my-5 h-5 w-32 text-[#d5b77e]" />
-          <h2 style={storyHeading === undefined ? undefined : { fontSize: `${storyHeading}px` }} className="font-serif text-4xl font-normal text-[#fff9ed] lg:text-6xl">Об отеле</h2>
+          <h2 data-design-element="storyHeading" style={{ ...homeOffsetStyle(property.tvAppearance, 'storyHeading'), ...(storyHeading === undefined ? {} : { fontSize: `${storyHeading}px` }) }} className="font-serif text-4xl font-normal text-[#fff9ed] lg:text-6xl">Об отеле</h2>
           {hotelStory?.highlight && <p className="mt-4 text-lg text-[#e6c996]">{hotelStory.highlight}</p>}
-          <p style={storyText === undefined ? undefined : { fontSize: `${storyText}px` }} className="mt-6 max-w-4xl whitespace-pre-line font-serif text-xl leading-relaxed text-[#f4ecdf]/90 lg:text-2xl">{hotelStory?.description || property.defaultWelcomeNote}</p>
+          <p data-design-element="storyText" style={{ ...homeOffsetStyle(property.tvAppearance, 'storyText'), ...(storyText === undefined ? {} : { fontSize: `${storyText}px` }) }} className="mt-6 max-w-4xl whitespace-pre-line font-serif text-xl leading-relaxed text-[#f4ecdf]/90 lg:text-2xl">{hotelStory?.description || property.defaultWelcomeNote}</p>
           <p className="mt-8 text-sm tracking-wide text-[#e5d6ba]/75">▲ или Back — на главный экран</p>
         </div>
       </section>

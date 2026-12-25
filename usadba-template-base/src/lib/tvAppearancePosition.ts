@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react';
 import { compactTvAppearance, type TvAppearance } from '../../server/tvAppearance';
 
-/** Only these home elements are supported by the visual editor. */
+/** Elements supported by the visual editor, grouped by preview screen. */
 export const MOVABLE_HOME_ELEMENTS = [
   { id: 'logo', label: 'Логотип' },
   { id: 'heading', label: 'Заголовок' },
@@ -10,7 +10,12 @@ export const MOVABLE_HOME_ELEMENTS = [
   { id: 'wifi', label: 'Карточка Wi-Fi' },
   { id: 'sidebar', label: 'Боковая панель' },
 ] as const;
-export type MovableHomeElement = typeof MOVABLE_HOME_ELEMENTS[number]['id'];
+export const MOVABLE_STORY_ELEMENTS = [
+  { id: 'storyHeading', label: 'Заголовок страницы об отеле' },
+  { id: 'storyText', label: 'Текст страницы об отеле' },
+] as const;
+export const MOVABLE_ELEMENTS = [...MOVABLE_HOME_ELEMENTS, ...MOVABLE_STORY_ELEMENTS] as const;
+export type MovableHomeElement = typeof MOVABLE_ELEMENTS[number]['id'];
 export const OFFSET_LIMIT = 40;
 export type Offset = { x: number; y: number };
 
@@ -20,7 +25,7 @@ export function getHomeOffset(appearance: TvAppearance | null | undefined, id: M
   return { x: validOffset(item?.offsetX), y: validOffset(item?.offsetY) };
 }
 export function setHomeOffset(appearance: TvAppearance | null, id: MovableHomeElement, offset: Offset): TvAppearance | null {
-  if (!MOVABLE_HOME_ELEMENTS.some(item => item.id === id) || !Number.isFinite(offset.x) || !Number.isFinite(offset.y) || Math.abs(offset.x) > OFFSET_LIMIT || Math.abs(offset.y) > OFFSET_LIMIT) throw new Error('Invalid position');
+  if (!MOVABLE_ELEMENTS.some(item => item.id === id) || !Number.isFinite(offset.x) || !Number.isFinite(offset.y) || Math.abs(offset.x) > OFFSET_LIMIT || Math.abs(offset.y) > OFFSET_LIMIT) throw new Error('Invalid position');
   const current: TvAppearance = appearance ?? { version: 1, elements: {} };
   const elements = { ...current.elements };
   const geometry = { ...elements[id] };
