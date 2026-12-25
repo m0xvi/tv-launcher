@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Property } from '../../../server/types';
 import type { TvAppearance } from '../../../server/tvAppearance';
-import { previewMessage, type DesignPreviewScreen } from '../../lib/designPreview';
+import { designPreviewScreen, previewMessage, type DesignPreviewScreen } from '../../lib/designPreview';
 import { HOME_SIZE_CONTROLS, homeSize, setHomeSize, type HomeSizeControl } from '../../lib/tvAppearanceControls';
 import { dragHomeOffset, getHomeOffset, MOVABLE_HOME_ELEMENTS, OFFSET_LIMIT, setHomeOffset, type MovableHomeElement } from '../../lib/tvAppearancePosition';
 
@@ -134,8 +134,8 @@ export function AppearancePreview({ property, value, onChange }: { property: Pro
   const selectedBox = boxes[selected];
   return <section aria-label="Предпросмотр оформления" className="space-y-2">
     <h4 className="font-semibold">Предпросмотр экранов ТВ</h4>
-    <label className="block text-sm">Экран <select aria-label="Экран предпросмотра" value={screen} className="ml-2 rounded bg-neutral-950 px-2 py-1" onChange={e => { setScreen(e.target.value === 'story' ? 'story' : 'home'); setBoxes({}); drag.current = null; }}><option value="home">Главный экран</option><option value="story">Страница об отеле</option></select></label>
-    <p className="text-xs text-white/70">{screen === 'home' ? 'Вид 1280×720. Перетаскивайте рамки и тяните угол для изменения размера. У текста и часов угол меняет размер шрифта. Данные Wi-Fi и погоды примерные.' : 'Вид 1280×720. Размеры заголовка и текста задаются полями ниже; текст показан на основе приветственного сообщения.'}</p>
+    <label className="block text-sm">Экран <select aria-label="Экран предпросмотра" value={screen} className="ml-2 rounded bg-neutral-950 px-2 py-1" onChange={e => { setScreen(designPreviewScreen(e.target.value) ?? 'home'); setBoxes({}); drag.current = null; }}><option value="home">Главный экран</option><option value="story">Страница об отеле</option><option value="guide">Гид: карточки</option><option value="guide-detail">Гид: подробности</option><option value="apps">Приложения</option></select></label>
+    <p className="text-xs text-white/70">{screen === 'home' ? 'Вид 1280×720. Перетаскивайте рамки и тяните угол для изменения размера. У текста и часов угол меняет размер шрифта. Данные Wi-Fi и погоды примерные.' : screen === 'story' ? 'Вид 1280×720. Размеры заголовка и текста задаются полями ниже; текст показан на основе приветственного сообщения.' : 'Вид 1280×720. Карточки и приложения демонстрационные; соответствующие размеры задаются полями ниже.'}</p>
     <div ref={container} className="relative w-full overflow-hidden rounded-md border border-white/20 bg-[#172019]" style={{ aspectRatio: '16 / 9' }}>
       <iframe ref={frame} title="Предпросмотр оформления экрана ТВ" src="/admin/design-preview" onLoad={() => frame.current?.contentWindow?.postMessage({ type: 'hotel-tv-design-preview-hello' }, window.location.origin)} tabIndex={-1} aria-hidden="true"
         className="pointer-events-none absolute left-0 top-0 border-0" style={{ width: PREVIEW_WIDTH, height: PREVIEW_HEIGHT, transform: `scale(${scale})`, transformOrigin: 'top left' }} />

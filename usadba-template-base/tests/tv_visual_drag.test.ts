@@ -71,8 +71,11 @@ test('preview drag and resize change only unsaved local appearance', async () =>
     assert.equal(win.document.querySelector('select[aria-label="Выбранный элемент"]'), null);
     assert.equal((messages.at(-1) as { screen: string }).screen, 'story');
     assert.equal(last?.elements.logo?.offsetX, 10);
-    await act(async () => { screen.value = 'home'; screen.dispatchEvent(new win.Event('change', { bubbles: true })); });
-    assert.equal((messages.at(-1) as { screen: string }).screen, 'home');
+    for (const name of ['guide', 'guide-detail', 'apps', 'home']) {
+      await act(async () => { screen.value = name; screen.dispatchEvent(new win.Event('change', { bubbles: true })); });
+      assert.equal((messages.at(-1) as { screen: string }).screen, name);
+    }
+    assert.equal(last?.elements.logo?.offsetX, 10);
   } finally {
     await act(async () => root.unmount());
     dom.window.close();

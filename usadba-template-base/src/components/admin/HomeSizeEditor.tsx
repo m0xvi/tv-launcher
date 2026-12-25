@@ -46,6 +46,6 @@ export function HomeSizeEditor({ property, value, onChange }: { property: Proper
     </select>
     <p className="text-xs text-white/60">Параметры действуют одинаково на четыре угла главного экрана. Горизонтальные украшения и завитки гида не изменяются.</p>
     {ORNAMENT_CONTROLS.map(control => <SizeField key={control.id} control={control} value={value} onChange={onChange} />)}
-    <p className="text-xs text-amber-200/80">Предпросмотр гида и приложений и настройки остальных элементов разрабатываются. После сохранения проверьте читаемость и навигацию на пилотном ТВ.</p>
+    <p className="text-xs text-amber-200/80">Предпросмотр гида и приложений использует примеры; настройка остальных элементов разрабатывается. После сохранения проверьте читаемость и навигацию на пилотном ТВ.</p>
   </section>;
 }

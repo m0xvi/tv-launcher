@@ -36,6 +36,8 @@ declare global {
 
 interface GuestGuideModalProps {
   open: boolean;
+  /** Static sample only: no native bridge, app launch, key handlers or inactivity timer. */
+  designPreview?: 'guide' | 'guide-detail' | 'apps';
   onClose: () => void;
   property: Property;
   effectiveWifi: TvPayload['effectiveWifi'];
@@ -76,6 +78,7 @@ const GUIDE_PAGE_SIZE = 4;
 
 export function GuestGuideModal({
   open,
+  designPreview,
   onClose,
   property,
   effectiveWifi,
@@ -92,14 +95,14 @@ export function GuestGuideModal({
   const guideDetailTextSize = homeSize(property.tvAppearance, 'guide-detail-text-size');
   const guideAppsTextSize = homeSize(property.tvAppearance, 'guide-apps-text-size');
   const [present, setPresent] = useState(open);
-  const [activeTabIdx, setActiveTabIdx] = useState(0);
+  const [activeTabIdx, setActiveTabIdx] = useState(designPreview === 'apps' ? TABS.findIndex(tab => tab.id === 'apps') : 0);
   const [focusZone, setFocusZone] = useState<'tabs' | 'items'>('tabs');
   const [focusedItemIdx, setFocusedItemIdx] = useState(0);
   const [launchFeedback, setLaunchFeedback] = useState<string | null>(null);
-  const [apps, setApps] = useState<LaunchableApp[]>([]);
-  const [appsStatus, setAppsStatus] = useState<'loading' | 'ready' | 'unavailable'>('loading');
+  const [apps, setApps] = useState<LaunchableApp[]>(() => designPreview === 'apps' ? [{ name: 'Пример видео', packageName: 'sample.video' }, { name: 'Пример кино', packageName: 'sample.films' }] : []);
+  const [appsStatus, setAppsStatus] = useState<'loading' | 'ready' | 'unavailable'>(designPreview === 'apps' ? 'ready' : 'loading');
   /** Index (in the current tab) of the guide card opened with OK/Enter, or null. */
-  const [detailIdx, setDetailIdx] = useState<number | null>(null);
+  const [detailIdx, setDetailIdx] = useState<number | null>(designPreview === 'guide-detail' ? 0 : null);
   const [customPath, setCustomPath] = useState<number[]>([]);
   const [customDetail, setCustomDetail] = useState<CustomGuideNode | null>(null);
   const inactivityRef = useRef<number | null>(null);
@@ -121,7 +124,7 @@ export function GuestGuideModal({
 
   const activeTab: TabId = TABS[activeTabIdx].id;
   useEffect(() => {
-    if (!open) return;
+    if (!open || designPreview) return;
     const idx = TABS.findIndex((tab) => tab.id === initialTab);
     if (idx >= 0) {
       setActiveTabIdx(idx);
@@ -135,7 +138,7 @@ export function GuestGuideModal({
         : -1;
       setDetailIdx(hotelIndex >= 0 ? hotelIndex : null);
     }
-  }, [open, initialTab, property.guestGuide]);
+  }, [open, initialTab, property.guestGuide, designPreview]);
 
   const filteredItems =
     activeTab === 'all'
@@ -195,7 +198,7 @@ export function GuestGuideModal({
 
   // Query only when the section opens; an older APK cannot provide this capability.
   useEffect(() => {
-    if (!open || activeTab !== 'apps') return;
+    if (!open || activeTab !== 'apps' || designPreview) return;
     setAppsStatus('loading');
     const onApps = (event: Event) => {
       try {
@@ -218,9 +221,10 @@ export function GuestGuideModal({
       } catch { setApps([]); setAppsStatus('unavailable'); }
     }, 0);
     return () => { window.clearTimeout(timer); window.removeEventListener('tv-apps-loaded', onApps); };
-  }, [open, activeTab, property.guestAppPackages]);
+  }, [open, activeTab, property.guestAppPackages, designPreview]);
 
   function activateApp(app: LaunchableApp) {
+    if (designPreview) return;
     if (!window.AndroidBridge?.launchApp) {
       showFeedback('Запуск приложений доступен только на телевизоре с обновлённым приложением.', 4000);
       return;
@@ -253,7 +257,7 @@ export function GuestGuideModal({
 
   // Configurable inactivity auto-return timer (returns to main TV display)
   useEffect(() => {
-    if (!open) return;
+    if (!open || designPreview) return;
 
     const resetInactivity = () => {
       if (inactivityRef.current) window.clearTimeout(inactivityRef.current);
@@ -270,11 +274,11 @@ export function GuestGuideModal({
       window.removeEventListener('keydown', resetInactivity);
       window.removeEventListener('mousemove', resetInactivity);
     };
-  }, [open, onClose, inactivityTimeoutMs]);
+  }, [open, onClose, inactivityTimeoutMs, designPreview]);
 
   // Full D-Pad remote navigation (Arrow keys, Enter/OK, Escape/Back)
   useEffect(() => {
-    if (!open) return;
+    if (!open || designPreview) return;
 
     const onKeyDown = (e: KeyboardEvent) => {
       const k = tvKey(e);
@@ -365,7 +369,7 @@ export function GuestGuideModal({
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose, focusZone, itemCount, activeTab, focusedItemIdx, detailIdx, columns, filteredItems, apps, customPath, customDetail, customItems]);
+  }, [open, onClose, focusZone, itemCount, activeTab, focusedItemIdx, detailIdx, columns, filteredItems, apps, customPath, customDetail, customItems, designPreview]);
 
   if (!present && !open) return null;
 

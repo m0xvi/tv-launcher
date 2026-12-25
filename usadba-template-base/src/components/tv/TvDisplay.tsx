@@ -9,6 +9,7 @@ import { homeScreenAction } from '../../lib/tvHomeNavigation';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ChevronDown, Home, Film, Grid2X2, Tv, Utensils, BookOpen } from 'lucide-react';
 import type { TvPayload } from '../../../server/types';
+import type { DesignPreviewScreen } from '../../lib/designPreview';
 import {
   TvAccessError,
   clearCachedTvPayload,
@@ -58,7 +59,7 @@ const SIDE_NAV = [
 ] as const;
 type GuideTab = 'all' | 'dining' | 'apps';
 
-export function TvDisplay({ designPreview, designPreviewScreen = 'home' }: { designPreview?: TvPayload; designPreviewScreen?: 'home' | 'story' } = {}) {
+export function TvDisplay({ designPreview, designPreviewScreen = 'home' }: { designPreview?: TvPayload; designPreviewScreen?: DesignPreviewScreen } = {}) {
   const isDesignPreview = designPreview !== undefined;
   const navigate = useNavigate();
   const { roomId = '' } = useParams();
@@ -73,7 +74,7 @@ export function TvDisplay({ designPreview, designPreviewScreen = 'home' }: { des
   const payload = designPreview ?? loadedPayload;
   const [error, setError] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState(true);
-  const [guideOpen, setGuideOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(isDesignPreview && (designPreviewScreen === 'guide' || designPreviewScreen === 'guide-detail' || designPreviewScreen === 'apps'));
   const [guideInitialTab, setGuideInitialTab] = useState<GuideTab>('all');
   const [hotelInfoOpen, setHotelInfoOpen] = useState(isDesignPreview && designPreviewScreen === 'story');
   const [sideIndex, setSideIndex] = useState<number | null>(null);
@@ -622,7 +623,7 @@ export function TvDisplay({ designPreview, designPreviewScreen = 'home' }: { des
         </div>
       </section>
 
-      <GuestGuideModal open={guideOpen} onClose={closeGuide} property={property} effectiveWifi={effectiveWifi} roomId={room.id} conciergePath={conciergePath} initialTab={guideInitialTab} inactivityTimeoutMs={(property.guideInactivitySeconds || 120) * 1000} />
+      <GuestGuideModal designPreview={isDesignPreview && (designPreviewScreen === 'guide' || designPreviewScreen === 'guide-detail' || designPreviewScreen === 'apps') ? designPreviewScreen : undefined} open={guideOpen} onClose={closeGuide} property={property} effectiveWifi={effectiveWifi} roomId={room.id} conciergePath={conciergePath} initialTab={guideInitialTab} inactivityTimeoutMs={(property.guideInactivitySeconds || 120) * 1000} />
     </div>
   );
 }

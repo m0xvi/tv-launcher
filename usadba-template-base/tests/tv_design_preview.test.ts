@@ -68,3 +68,26 @@ test('story preview uses real story view and unsaved sizes without guest data', 
   const home = renderToStaticMarkup(createElement(MemoryRouter, null, createElement(TvDisplay, { designPreview: payload })));
   assert.match(home, /data-testid="tv-hotel-story" aria-hidden="true"/);
 });
+
+test('guide, detail and apps previews use demonstration content and unsaved sizes', () => {
+  const appearance = { version: 1 as const, elements: { guideHeading: { fontSize: 31 }, guideTab: { fontSize: 18 }, guideCardTitle: { fontSize: 27 }, guideCardText: { fontSize: 21 }, guideDetailHeading: { fontSize: 48 }, guideDetailText: { fontSize: 29 }, guideAppsText: { fontSize: 22 } } };
+  function render(screen: 'guide' | 'guide-detail' | 'apps') {
+    const input = previewMessage({ ...property, guestGuide: [{ id: 'private', category: 'room', title: 'PRIVATE-GUIDE', description: 'PRIVATE-DATA' }] }, appearance, screen);
+    assert.doesNotMatch(JSON.stringify(input), /PRIVATE-GUIDE|PRIVATE-DATA/);
+    const payload = makeDesignPayload(input);
+    assert.ok(payload);
+    return renderToStaticMarkup(createElement(MemoryRouter, null, createElement(TvDisplay, { designPreview: payload, designPreviewScreen: screen })));
+  }
+  const guide = render('guide');
+  assert.match(guide, /data-testid="guide-card-0"/);
+  assert.match(guide, /Пример номера/);
+  for (const size of [31, 18, 27, 21]) assert.match(guide, new RegExp(`font-size:${size}px`));
+  const detail = render('guide-detail');
+  assert.match(detail, /data-testid="guide-detail"/);
+  assert.match(detail, /font-size:48px/);
+  assert.match(detail, /font-size:29px/);
+  const apps = render('apps');
+  assert.match(apps, /Пример видео/);
+  assert.match(apps, /font-size:22px/);
+  for (const html of [guide, detail, apps]) assert.doesNotMatch(html, /PRIVATE-GUIDE|PRIVATE-DATA|PRIVATE-WIFI-PASSWORD/);
+});

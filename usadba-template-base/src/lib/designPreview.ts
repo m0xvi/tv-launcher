@@ -1,9 +1,9 @@
 import type { Property, TvPayload } from '../../server/types';
 import { validateTvAppearance, type TvAppearance } from '../../server/tvAppearance';
 
-export type DesignPreviewScreen = 'home' | 'story';
+export type DesignPreviewScreen = 'home' | 'story' | 'guide' | 'guide-detail' | 'apps';
 export function designPreviewScreen(value: unknown): DesignPreviewScreen | null {
-  return value === 'home' || value === 'story' ? value : null;
+  return value === 'home' || value === 'story' || value === 'guide' || value === 'guide-detail' || value === 'apps' ? value : null;
 }
 
 /** Explicit public design fields only. Never post Wi-Fi credentials, guests or room tokens. */
@@ -51,7 +51,12 @@ export function makeDesignPayload(input: unknown): TvPayload | null {
     timezone: 'UTC', defaultCheckoutTime: '11:00', wifiSsid: '', wifiPassword: '', whatsappContact: '', accentColor: '#294638',
     fontTheme, showWifi: message.showWifi !== false, showWeather: message.showWeather !== false,
     tvAppearance: message.tvAppearance, defaultWelcomeImage: safeAsset(message.defaultWelcomeImage), defaultCheckoutImage: '',
-    defaultWelcomeNote: safeText(message.defaultWelcomeNote, 1000), checkoutChecklist: [], farewellMessage: '', amenities: [], houseRules: [], quietHours: '', guestGuide: [],
+    defaultWelcomeNote: safeText(message.defaultWelcomeNote, 1000), checkoutChecklist: [], farewellMessage: '', amenities: [], houseRules: [], quietHours: '', guestGuide: message.screen === 'guide' || message.screen === 'guide-detail' ? [
+      { id: 'sample-room', category: 'room', title: 'Пример номера', description: 'Пример описания удобств номера для гостей.', highlight: 'Образец' },
+      { id: 'sample-dining', category: 'dining', title: 'Пример ресторана', description: 'Пример информации для посетителей ресторана.' },
+      { id: 'sample-services', category: 'services', title: 'Пример услуг', description: 'Пример информации об услугах отеля.' },
+      { id: 'sample-local', category: 'local', title: 'Пример места', description: 'Пример описания места поблизости.' },
+    ] : [],
   };
   return {
     property, room: { id: 'design-preview', stay: null } as TvPayload['room'], resolvedMode: 'vacant', modeTimeline: [],
