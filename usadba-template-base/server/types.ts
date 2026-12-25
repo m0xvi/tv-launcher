@@ -1,3 +1,5 @@
+import type { TvAppearance } from './tvAppearance.js';
+
 export type PropertyType = 'hotel' | 'shortlet';
 
 export type ScreenMode = 'auto' | 'welcome' | 'occasion' | 'checkout' | 'vacant' | 'maintenance';
@@ -69,6 +71,8 @@ export interface Property {
   accentColor: string;
   /** Typography preset used by the guest-facing TV screen. */
   fontTheme?: 'heritage' | 'editorial' | 'modern';
+  /** Data-only future TV appearance; null uses the current built-in design. */
+  tvAppearance?: TvAppearance | null;
   showWifi?: boolean;
   showWeather?: boolean;
   showAmenities?: boolean;

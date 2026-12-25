@@ -1,3 +1,4 @@
+import { validateTvAppearance } from './tvAppearance.js';
 import { isAllowedGuestPackage } from './guestAppPolicy.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -600,6 +601,7 @@ function rowToProperty(r: Row): Property {
     whatsappContact: String(r.whatsapp_contact ?? ''),
     accentColor: String(r.accent_color ?? '#294638'),
     fontTheme: (String(r.font_theme ?? 'heritage') as Property['fontTheme']),
+    tvAppearance: r.tv_appearance_json ? JSON.parse(String(r.tv_appearance_json)) : null,
     showWifi: Number(r.show_wifi ?? 1) === 1,
     showWeather: Number(r.show_weather ?? 1) === 1,
     showAmenities: Number(r.show_amenities ?? 1) === 1,
@@ -660,6 +662,7 @@ const PROPERTY_COLUMNS: Array<[column: string, value: (p: Property) => string | 
   ['whatsapp_contact', (p) => p.whatsappContact ?? ''],
   ['accent_color', (p) => p.accentColor ?? '#294638'],
   ['font_theme', (p) => p.fontTheme || 'heritage'],
+  ['tv_appearance_json', (p) => p.tvAppearance == null ? null : JSON.stringify(p.tvAppearance)],
   ['show_wifi', (p) => (p.showWifi === false ? 0 : 1)],
   ['show_weather', (p) => (p.showWeather === false ? 0 : 1)],
   ['show_amenities', (p) => (p.showAmenities === false ? 0 : 1)],
@@ -774,6 +777,9 @@ export function validatePropertyPatch(patch: Partial<Property>): void {
     if (patch.guestAppPackages.some(pkg => !isAllowedGuestPackage(pkg))) {
       throw new ValidationError('Системные приложения и настройки нельзя добавлять в гостевую витрину');
     }
+  }
+  if (patch.tvAppearance !== undefined && !validateTvAppearance(patch.tvAppearance)) {
+    throw new ValidationError('Invalid TV appearance');
   }
   if (patch.fontTheme !== undefined && !['heritage', 'editorial', 'modern'].includes(patch.fontTheme)) {
     throw new ValidationError('Unknown TV font theme');
