@@ -78,8 +78,8 @@ export function TvDisplay({ designPreview, designPreviewScreen = 'home' }: { des
   const cachedOrnament = useOfflineOrnament(ornamentId, !isDesignPreview && !previewToken);
   const bodyFontId = payload?.property.tvAppearance?.customFonts?.body;
   const displayFontId = payload?.property.tvAppearance?.customFonts?.display;
-  const bodyFont = useCustomTvFont(roomId, bodyFontId, previewToken, !isDesignPreview);
-  const separateDisplayFont = useCustomTvFont(roomId, displayFontId, previewToken, !isDesignPreview && displayFontId !== bodyFontId);
+  const bodyFont = useCustomTvFont(roomId, bodyFontId, previewToken, !isDesignPreview, 'body');
+  const separateDisplayFont = useCustomTvFont(roomId, displayFontId, previewToken, !isDesignPreview && displayFontId !== bodyFontId, 'display');
   const displayFont = displayFontId && displayFontId === bodyFontId ? bodyFont : separateDisplayFont;
   const [error, setError] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState(true);

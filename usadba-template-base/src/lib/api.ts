@@ -56,6 +56,7 @@ export class TvAccessError extends Error {
 const AUTH_TOKEN_KEY = 'smart_hotel_tv_auth_token';
 const AUTH_USER_KEY = 'smart_hotel_tv_auth_user';
 const DEVICE_TOKEN_PREFIX = 'smart_hotel_tv_device_token_';
+const FONT_CACHE_SESSION_PREFIX = 'smart_hotel_tv_font_cache_session_';
 const TV_CACHE_PREFIX = 'smart_hotel_tv_cache_v2_';
 const LEGACY_TV_CACHE_PREFIX = 'smart_hotel_tv_cache_v1_';
 /** Whole offline cache is discarded after this (AUD-034). */
@@ -92,6 +93,7 @@ export function clearAuthSession(): void {
 
 export function saveDeviceToken(roomId: string, token: string): void {
   try {
+    if (localStorage.getItem(`${DEVICE_TOKEN_PREFIX}${roomId}`) !== token) localStorage.removeItem(`${FONT_CACHE_SESSION_PREFIX}${roomId}`);
     localStorage.setItem(`${DEVICE_TOKEN_PREFIX}${roomId}`, token);
   } catch {
     // ignore
@@ -104,6 +106,22 @@ export function getDeviceToken(roomId: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** Non-secret cache partition marker; rotated on re-pairing and removed when the device token is cleared. */
+export function getFontCacheSession(roomId: string): string | null {
+  if (!roomId || roomId.length > 200 || !getDeviceToken(roomId)) return null;
+  try {
+    const key = `${FONT_CACHE_SESSION_PREFIX}${roomId}`;
+    const stored = localStorage.getItem(key);
+    if (stored && /^[0-9a-f]{32}$/.test(stored)) return stored;
+    const bytes = new Uint8Array(16);
+    if (!window.crypto?.getRandomValues) return null;
+    window.crypto.getRandomValues(bytes);
+    const marker = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+    localStorage.setItem(key, marker);
+    return marker;
+  } catch { return null; }
 }
 
 function authHeaders(extra?: Record<string, string>): Record<string, string> {
@@ -500,6 +518,7 @@ export async function findPairedRoom(): Promise<string | null> {
 }
 
 export function clearDeviceToken(roomId: string): void {
+  try { localStorage.removeItem(`${FONT_CACHE_SESSION_PREFIX}${roomId}`); } catch { /* Best effort. */ }
   try {
     localStorage.removeItem(`${DEVICE_TOKEN_PREFIX}${roomId}`);
   } catch {
