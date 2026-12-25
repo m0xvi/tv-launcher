@@ -41,6 +41,10 @@
 .usadba-tv[data-font-display='system'] h1,
 .usadba-tv[data-font-display='system'] .font-serif { font-family: system-ui, sans-serif; }
 
+/* The family name is generated from a validated ID, never supplied as CSS by a user. */
+.usadba-tv[data-custom-display='true'] h1,
+.usadba-tv[data-custom-display='true'] .font-serif { font-family: var(--tv-custom-display-font); }
+
 /* Smooth TV transitions & animations */
 @keyframes tvFadeIn {
   from {

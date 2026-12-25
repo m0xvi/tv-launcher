@@ -121,3 +121,9 @@ export function tvDisplayFont(appearance: TvAppearance | null | undefined): Buil
   const font = appearance?.version === 1 ? appearance.fonts?.display : undefined;
   return font && BUILTIN_TV_FONTS.includes(font) ? font : undefined;
 }
+
+/** Fallback used only while a custom decorative font is active. */
+export function tvDisplayFontFallback(appearance: TvAppearance | null | undefined, theme: string | undefined): string {
+  const builtin = tvDisplayFont(appearance);
+  return builtin ? FONT_FAMILIES[builtin] : theme === 'modern' ? FONT_FAMILIES.inter : FONT_FAMILIES.georgia;
+}

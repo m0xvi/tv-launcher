@@ -1,6 +1,7 @@
+import { useCustomTvFont } from '../../lib/useCustomTvFont';
 import { useOfflineOrnament } from '../../lib/useOfflineOrnament';
 import { homeOffsetStyle } from '../../lib/tvAppearancePosition';
-import { homeSize, tvBodyFont, tvDisplayFont } from '../../lib/tvAppearanceControls';
+import { homeSize, tvBodyFont, tvDisplayFont, tvDisplayFontFallback } from '../../lib/tvAppearanceControls';
 import { tvBackground, tvLogo } from '../../lib/tvBackground';
 import { parseLaunchableApps } from '../../lib/tvApps';
 import { findPilotSystemApp } from '../../lib/tvSystemApps';
@@ -75,6 +76,11 @@ export function TvDisplay({ designPreview, designPreviewScreen = 'home' }: { des
   const payload = designPreview ?? loadedPayload;
   const ornamentId = payload?.property.tvAppearance?.ornamentStyle === 'custom' ? payload.property.tvAppearance.ornamentImageId : undefined;
   const cachedOrnament = useOfflineOrnament(ornamentId, !isDesignPreview && !previewToken);
+  const bodyFontId = payload?.property.tvAppearance?.customFonts?.body;
+  const displayFontId = payload?.property.tvAppearance?.customFonts?.display;
+  const bodyFont = useCustomTvFont(roomId, bodyFontId, previewToken, !isDesignPreview);
+  const separateDisplayFont = useCustomTvFont(roomId, displayFontId, previewToken, !isDesignPreview && displayFontId !== bodyFontId);
+  const displayFont = displayFontId && displayFontId === bodyFontId ? bodyFont : separateDisplayFont;
   const [error, setError] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState(true);
   const [guideOpen, setGuideOpen] = useState(isDesignPreview && (designPreviewScreen === 'guide' || designPreviewScreen === 'guide-detail' || designPreviewScreen === 'apps'));
@@ -468,11 +474,13 @@ export function TvDisplay({ designPreview, designPreviewScreen = 'home' }: { des
     <div
       data-font-theme={property.fontTheme || 'heritage'}
       data-font-display={tvDisplayFont(property.tvAppearance)}
+      data-custom-display={displayFont ? 'true' : undefined}
       data-info-open={hotelInfoOpen ? 'true' : 'false'}
       className="usadba-tv relative h-screen w-screen overflow-hidden select-none text-stone-50"
       style={{
         background: '#172019',
-        fontFamily: tvBodyFont(property.tvAppearance),
+        fontFamily: bodyFont ? `"${bodyFont}", ${tvBodyFont(property.tvAppearance)}` : tvBodyFont(property.tvAppearance),
+        ...(displayFont ? { '--tv-custom-display-font': `"${displayFont}", ${tvDisplayFontFallback(property.tvAppearance, property.fontTheme)}` } : {}),
         transform: `translate3d(${pixelShift.x}px, ${pixelShift.y}px, 0)`,
       }}
     >
