@@ -10,9 +10,9 @@ import { validateTvAppearance } from '../server/tvAppearance';
 test('home size editor exposes precise values, sliders and a separate reset for each size', () => {
   const html = renderToStaticMarkup(createElement(HomeSizeEditor, { value: null, onChange: () => {} }));
   for (const control of HOME_SIZE_CONTROLS) assert.match(html, new RegExp(control.label));
-  assert.equal((html.match(/type="range"/g) || []).length, 6);
-  assert.equal((html.match(/type="number"/g) || []).length, 6);
-  assert.equal((html.match(/>Сброс<\/button>/g) || []).length, 6);
+  assert.equal((html.match(/type="range"/g) || []).length, HOME_SIZE_CONTROLS.length);
+  assert.equal((html.match(/type="number"/g) || []).length, HOME_SIZE_CONTROLS.length);
+  assert.equal((html.match(/>Сброс<\/button>/g) || []).length, HOME_SIZE_CONTROLS.length);
 });
 
 test('size edits and individual reset preserve unrelated settings', () => {
@@ -33,9 +33,10 @@ test('size edits and individual reset preserve unrelated settings', () => {
   assert.equal(setHomeSize(setHomeSize(null, heading, 55), heading, null), null);
 });
 
-test('home view uses all six bounded values without changing home transition or sidebar actions', () => {
+test('TV views use each bounded value without changing home transition or sidebar actions', () => {
   const src = fs.readFileSync('src/components/tv/TvDisplay.tsx', 'utf8');
-  for (const control of HOME_SIZE_CONTROLS) assert.ok(src.includes(`homeSize(property.tvAppearance, '${control.id}')`));
+  const guide = fs.readFileSync('src/components/tv/GuestGuideModal.tsx', 'utf8');
+  for (const control of HOME_SIZE_CONTROLS) assert.ok((src + guide).includes(`homeSize(property.tvAppearance, '${control.id}')`));
   assert.match(src, /data-testid="tv-hotel-story"/);
   assert.match(src, /data-testid=\{`side-nav-\$\{item.id\}`\}/);
 });

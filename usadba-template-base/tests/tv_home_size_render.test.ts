@@ -41,3 +41,18 @@ test('offline-cached home renders saved dimensions and falls back when absent', 
     delete process.env.DEFAULT_ADMIN_PASSWORD;
   }
 });
+
+test('guide renders saved heading, tab and card sizes', async () => {
+  const { GuestGuideModal } = await import('../src/components/tv/GuestGuideModal');
+  const property = {
+    name: 'Hotel', defaultWelcomeImage: '',
+    guestGuide: [{ id: 'a', category: 'dining', title: 'Ресторан', description: 'Меню' }], customGuide: [],
+    tvAppearance: { version: 1, elements: { guideHeading: { fontSize: 31 }, guideTab: { fontSize: 18 }, guideCardTitle: { fontSize: 27 }, guideCardText: { fontSize: 21 } } },
+  } as unknown as import('../server/types').Property;
+  const html = renderToStaticMarkup(createElement(GuestGuideModal, { open: true, onClose: () => {}, property, roomId: 'test', effectiveWifi: { ssid: '', password: '', security: 'nopass', hidden: false } }));
+  assert.match(html, /font-size:31px/);
+  assert.match(html, /font-size:18px/);
+  assert.match(html, /font-size:27px/);
+  assert.match(html, /font-size:21px/);
+  assert.match(html, /Ресторан/);
+});

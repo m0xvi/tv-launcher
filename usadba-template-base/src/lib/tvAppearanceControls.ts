@@ -1,6 +1,6 @@
 import type { AppearanceElement, AppearanceGeometry, TvAppearance } from '../../server/tvAppearance';
 
-/** Values apply only to the home screen until other screens support the editor. */
+/** Explicit supported size controls: percent geometry and CSS-pixel typography. */
 export const HOME_SIZE_CONTROLS = [
   { id: 'heading-size', label: 'Размер приветственного заголовка', element: 'heading', field: 'fontSize', min: 24, max: 100, step: 1, fallback: 72, unit: 'px' },
   { id: 'text-size', label: 'Размер приветственного текста', element: 'text', field: 'fontSize', min: 12, max: 48, step: 1, fallback: 24, unit: 'px' },
@@ -8,6 +8,17 @@ export const HOME_SIZE_CONTROLS = [
   { id: 'button-height', label: 'Высота кнопок боковой панели', element: 'buttons', field: 'height', min: 4, max: 9, step: 0.5, fallback: 6, unit: '% высоты экрана' },
   { id: 'button-width', label: 'Ширина кнопок боковой панели', element: 'buttons', field: 'width', min: 3, max: 10, step: 0.5, fallback: 5, unit: '% ширины экрана' },
   { id: 'wifi-width', label: 'Ширина карточки Wi-Fi', element: 'wifi', field: 'width', min: 60, max: 100, step: 1, fallback: 100, unit: '% блока' },
+  { id: 'logo-width', label: 'Ширина логотипа на главном', element: 'logo', field: 'width', min: 3, max: 12, step: 0.5, fallback: 6, unit: '% ширины экрана' },
+  { id: 'logo-height', label: 'Высота логотипа на главном', element: 'logo', field: 'height', min: 4, max: 15, step: 0.5, fallback: 8, unit: '% высоты экрана' },
+  { id: 'story-heading-size', label: 'Заголовок страницы об отеле', element: 'storyHeading', field: 'fontSize', min: 20, max: 80, step: 1, fallback: 60, unit: 'px' },
+  { id: 'story-text-size', label: 'Текст страницы об отеле', element: 'storyText', field: 'fontSize', min: 12, max: 48, step: 1, fallback: 24, unit: 'px' },
+  { id: 'guide-heading-size', label: 'Заголовок гида', element: 'guideHeading', field: 'fontSize', min: 16, max: 48, step: 1, fallback: 24, unit: 'px' },
+  { id: 'guide-tab-size', label: 'Названия разделов гида', element: 'guideTab', field: 'fontSize', min: 10, max: 20, step: 1, fallback: 14, unit: 'px' },
+  { id: 'guide-card-title-size', label: 'Заголовки карточек гида', element: 'guideCardTitle', field: 'fontSize', min: 12, max: 40, step: 1, fallback: 20, unit: 'px' },
+  { id: 'guide-card-text-size', label: 'Текст карточек гида', element: 'guideCardText', field: 'fontSize', min: 10, max: 28, step: 1, fallback: 14, unit: 'px' },
+  { id: 'guide-detail-heading-size', label: 'Заголовки подробностей', element: 'guideDetailHeading', field: 'fontSize', min: 20, max: 64, step: 1, fallback: 36, unit: 'px' },
+  { id: 'guide-detail-text-size', label: 'Текст подробностей', element: 'guideDetailText', field: 'fontSize', min: 12, max: 40, step: 1, fallback: 20, unit: 'px' },
+  { id: 'guide-apps-text-size', label: 'Названия приложений', element: 'guideAppsText', field: 'fontSize', min: 10, max: 24, step: 1, fallback: 14, unit: 'px' },
 ] as const;
 export type HomeSizeControl = typeof HOME_SIZE_CONTROLS[number];
 

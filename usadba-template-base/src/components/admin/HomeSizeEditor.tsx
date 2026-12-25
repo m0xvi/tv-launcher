@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import type { TvAppearance } from '../../../server/tvAppearance';
 import { HOME_SIZE_CONTROLS, setHomeSize, type HomeSizeControl } from '../../lib/tvAppearanceControls';
 
@@ -22,12 +22,17 @@ function SizeField({ control, value, onChange }: { control: HomeSizeControl; val
 }
 
 export function HomeSizeEditor({ value, onChange }: { value: TvAppearance | null; onChange: (next: TvAppearance | null) => void }) {
-  return <section aria-label="Размеры главного экрана" className="space-y-4">
+  return <section aria-label="Размеры экранов ТВ" className="space-y-4">
     <div>
-      <h3 className="text-lg font-semibold">Размеры главного экрана</h3>
-      <p className="mt-1 text-sm text-white/70">Изменения применяются ко всем ТВ отеля после сохранения. Существующий вид сохраняется, пока вы не изменили настройку. Остальные экраны пока не настраиваются.</p>
+      <h3 className="text-lg font-semibold">Размеры экранов ТВ</h3>
+      <p className="mt-1 text-sm text-white/70">Изменения применяются ко всем ТВ отеля после сохранения. Существующий вид сохраняется, пока вы не изменили настройку. Поддерживаются перечисленные элементы главного экрана, гида и страницы об отеле.</p>
     </div>
-    {HOME_SIZE_CONTROLS.map(control => <SizeField key={control.id} control={control} value={value} onChange={onChange} />)}
-    <p className="text-xs text-amber-200/80">Предпросмотр и настройки других экранов разрабатываются. После сохранения проверьте читаемость и навигацию на пилотном ТВ.</p>
+    {HOME_SIZE_CONTROLS.map((control, index) => <Fragment key={control.id}>
+      {index === 0 && <h4 className="border-b border-white/10 pb-2 font-semibold text-amber-200">Главный экран</h4>}
+      {index === 8 && <h4 className="border-b border-white/10 pb-2 font-semibold text-amber-200">Страница об отеле</h4>}
+      {index === 10 && <h4 className="border-b border-white/10 pb-2 font-semibold text-amber-200">Гид и приложения</h4>}
+      <SizeField control={control} value={value} onChange={onChange} />
+    </Fragment>)}
+    <p className="text-xs text-amber-200/80">Предпросмотр и настройки остальных элементов разрабатываются. После сохранения проверьте читаемость и навигацию на пилотном ТВ.</p>
   </section>;
 }

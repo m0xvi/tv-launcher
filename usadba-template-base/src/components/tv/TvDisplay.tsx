@@ -442,6 +442,10 @@ export function TvDisplay() {
   const buttonHeight = homeSize(property.tvAppearance, 'button-height');
   const buttonWidth = homeSize(property.tvAppearance, 'button-width');
   const wifiWidth = homeSize(property.tvAppearance, 'wifi-width');
+  const logoWidth = homeSize(property.tvAppearance, 'logo-width');
+  const logoHeight = homeSize(property.tvAppearance, 'logo-height');
+  const storyHeading = homeSize(property.tvAppearance, 'story-heading-size');
+  const storyText = homeSize(property.tvAppearance, 'story-text-size');
 
   return (
     <div
@@ -513,7 +517,7 @@ export function TvDisplay() {
       <main className={`tv-home-scene tv-home-main relative z-10 flex h-full flex-col justify-between pl-[8vw] pr-[5.2vw] py-[4.2vh] transition-opacity duration-300 ${guideOpen ? 'opacity-70' : 'opacity-100'}`}>
         <header className="flex items-start justify-between">
           <div className="flex items-center gap-5">
-            <div className="tv-home-logo grid h-[88px] w-[112px] shrink-0 place-items-center">
+            <div style={{ ...(logoWidth !== undefined ? { width: `${logoWidth}vw` } : {}), ...(logoHeight !== undefined ? { height: `${logoHeight}vh` } : {}) }} className="tv-home-logo grid h-[88px] w-[112px] shrink-0 place-items-center">
               {logoUrl && !failedImages.has(logoUrl) ? (
                 <img data-testid="tv-property-logo" src={logoUrl} alt={property.name} onError={() => markImageFailed(logoUrl)} className="block h-full w-full object-contain" />
               ) : <span className="font-serif text-2xl text-[#f4ecdf]">{property.logoText}</span>}
@@ -597,9 +601,9 @@ export function TvDisplay() {
         <div className="relative flex min-h-full flex-col items-center justify-center px-[12vw] py-[8vh] text-center">
           <p className="text-sm font-semibold uppercase tracking-[.25em] text-[#d5b77e]">{property.name} · {property.locationLabel}</p>
           <Flourish className="mx-auto my-5 h-5 w-32 text-[#d5b77e]" />
-          <h2 className="font-serif text-4xl font-normal text-[#fff9ed] lg:text-6xl">Об отеле</h2>
+          <h2 style={storyHeading === undefined ? undefined : { fontSize: `${storyHeading}px` }} className="font-serif text-4xl font-normal text-[#fff9ed] lg:text-6xl">Об отеле</h2>
           {hotelStory?.highlight && <p className="mt-4 text-lg text-[#e6c996]">{hotelStory.highlight}</p>}
-          <p className="mt-6 max-w-4xl whitespace-pre-line font-serif text-xl leading-relaxed text-[#f4ecdf]/90 lg:text-2xl">{hotelStory?.description || property.defaultWelcomeNote}</p>
+          <p style={storyText === undefined ? undefined : { fontSize: `${storyText}px` }} className="mt-6 max-w-4xl whitespace-pre-line font-serif text-xl leading-relaxed text-[#f4ecdf]/90 lg:text-2xl">{hotelStory?.description || property.defaultWelcomeNote}</p>
           <p className="mt-8 text-sm tracking-wide text-[#e5d6ba]/75">▲ или Back — на главный экран</p>
         </div>
       </section>

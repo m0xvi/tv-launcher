@@ -1,3 +1,4 @@
+import { homeSize } from '../../lib/tvAppearanceControls';
 import { tvBackground } from '../../lib/tvBackground';
 import { useEffect, useRef, useState } from 'react';
 import { tvKey } from '../../lib/tvKeys';
@@ -83,6 +84,13 @@ export function GuestGuideModal({
   inactivityTimeoutMs = 120_000,
   initialTab = 'all',
 }: GuestGuideModalProps) {
+  const guideHeadingSize = homeSize(property.tvAppearance, 'guide-heading-size');
+  const guideTabSize = homeSize(property.tvAppearance, 'guide-tab-size');
+  const guideCardTitleSize = homeSize(property.tvAppearance, 'guide-card-title-size');
+  const guideCardTextSize = homeSize(property.tvAppearance, 'guide-card-text-size');
+  const guideDetailHeadingSize = homeSize(property.tvAppearance, 'guide-detail-heading-size');
+  const guideDetailTextSize = homeSize(property.tvAppearance, 'guide-detail-text-size');
+  const guideAppsTextSize = homeSize(property.tvAppearance, 'guide-apps-text-size');
   const [present, setPresent] = useState(open);
   const [activeTabIdx, setActiveTabIdx] = useState(0);
   const [focusZone, setFocusZone] = useState<'tabs' | 'items'>('tabs');
@@ -382,7 +390,7 @@ export function GuestGuideModal({
             <p className="text-sm font-semibold uppercase tracking-[0.2em] text-[#d5b77e]">
               {property.name} · Гид по отелю
             </p>
-            <h2 className="mt-1 font-serif text-2xl font-normal text-[#f4ecdf]">
+            <h2 style={guideHeadingSize === undefined ? undefined : { fontSize: `${guideHeadingSize}px` }} className="mt-1 font-serif text-2xl font-normal text-[#f4ecdf]">
               Всё для комфортного отдыха
             </h2>
           </div>
@@ -417,7 +425,7 @@ export function GuestGuideModal({
                     : 'border border-[#d5b77e]/25 bg-[#26382b] text-[#f4ecdf]/90 hover:bg-[#354b38]'
                 } ${isFocused ? 'ring-2 ring-[#ead6a9] ring-offset-2 ring-offset-[#121d16]' : ''}`}
               >
-                <span className="whitespace-nowrap">{tab.label}</span>
+                <span title={tab.label} style={guideTabSize === undefined ? undefined : { fontSize: `${guideTabSize}px` }} className="min-w-0 truncate whitespace-nowrap">{tab.label}</span>
               </button>
             );
           })}
@@ -452,18 +460,18 @@ export function GuestGuideModal({
                   <div className="absolute inset-0 bg-gradient-to-t from-[#1b2a1e] via-[#1b2a1e]/10 to-transparent" />
                   <div className="absolute bottom-0 left-0 p-6 md:px-10">
                     <p className="text-sm font-semibold uppercase tracking-[0.2em] text-[#e0c997]">{property.name} · добро пожаловать</p>
-                    <h3 className="mt-2 font-serif text-4xl font-semibold text-[#fff9ed] md:text-5xl">{detailItem.title}</h3>
+                    <h3 style={guideDetailHeadingSize === undefined ? undefined : { fontSize: `${guideDetailHeadingSize}px` }} className="mt-2 font-serif text-4xl font-semibold text-[#fff9ed] md:text-5xl">{detailItem.title}</h3>
                   </div>
                 </div>
               )}
               <div className="p-6 md:px-10 md:pb-8">
                 {!(detailItem.title.trim().toLocaleLowerCase('ru') === 'об отеле' && property.defaultWelcomeImage) && (
-                  <h3 className="font-serif text-4xl font-semibold text-[#fff9ed]">{detailItem.title}</h3>
+                  <h3 style={guideDetailHeadingSize === undefined ? undefined : { fontSize: `${guideDetailHeadingSize}px` }} className="font-serif text-4xl font-semibold text-[#fff9ed]">{detailItem.title}</h3>
                 )}
                 {detailItem.highlight && (
                   <p className="mt-3 text-lg font-medium text-[#e0c997]">{detailItem.highlight}</p>
                 )}
-                <p className="mt-4 max-w-5xl whitespace-pre-line text-lg leading-relaxed text-[#f4ecdf]/90 md:text-xl">
+                <p style={guideDetailTextSize === undefined ? undefined : { fontSize: `${guideDetailTextSize}px` }} className="mt-4 max-w-5xl whitespace-pre-line text-lg leading-relaxed text-[#f4ecdf]/90 md:text-xl">
                   {detailItem.description}
                 </p>
                 <div className="mt-6 flex flex-wrap items-center justify-between gap-4">
@@ -489,8 +497,8 @@ export function GuestGuideModal({
                   return <button type="button" key={item.id} data-testid={`custom-guide-${idx}`}
                     onClick={() => { setFocusZone('items'); openCustomNode(idx); }}
                     className={`flex min-h-0 flex-col justify-center overflow-hidden rounded-md border p-4 text-left outline-none ${focused ? 'border-[#e0c997] bg-[#354a36] ring-2 ring-[#ead6a9]' : 'border-[#d5b77e]/25 bg-[#203325]'}`}>
-                    <span className="font-serif text-xl text-[#f4ecdf]">{item.title}</span>
-                    <span className="mt-1 line-clamp-2 text-sm text-[#f4ecdf]/75">{item.description || (item.children.length ? 'Открыть раздел' : '')}</span>
+                    <span style={guideCardTitleSize === undefined ? undefined : { fontSize: `${guideCardTitleSize}px` }} className="font-serif text-xl text-[#f4ecdf]">{item.title}</span>
+                    <span style={guideCardTextSize === undefined ? undefined : { fontSize: `${guideCardTextSize}px` }} className="mt-1 line-clamp-2 text-sm text-[#f4ecdf]/75">{item.description || (item.children.length ? 'Открыть раздел' : '')}</span>
                   </button>;
                 })}
               </div>
@@ -513,7 +521,7 @@ export function GuestGuideModal({
                         isFocused ? 'border-[#ead6a9] ring-2 ring-[#ead6a9]' : 'border-white/15'
                       }`}>
                       {app.icon ? <img src={app.icon} alt="" className="h-10 w-10 object-contain" /> : <Tv className="h-10 w-10 shrink-0 text-[#e9d2a3]" />}
-                      <span className="min-w-0 break-words text-sm font-semibold text-white">{app.name}</span>
+                      <span style={guideAppsTextSize === undefined ? undefined : { fontSize: `${guideAppsTextSize}px` }} className="min-w-0 break-words text-sm font-semibold text-white">{app.name}</span>
                     </button>
                   );
                 })}
@@ -555,8 +563,8 @@ export function GuestGuideModal({
                             </span>
                           )}
                         </div>
-                        <h3 className="mt-1 font-serif text-xl font-normal text-[#f4ecdf]">{item.title}</h3>
-                        <p className="mt-1 line-clamp-2 text-sm leading-snug text-[#f4ecdf]/80">
+                        <h3 style={guideCardTitleSize === undefined ? undefined : { fontSize: `${guideCardTitleSize}px` }} className="mt-1 font-serif text-xl font-normal text-[#f4ecdf]">{item.title}</h3>
+                        <p style={guideCardTextSize === undefined ? undefined : { fontSize: `${guideCardTextSize}px` }} className="mt-1 line-clamp-2 text-sm leading-snug text-[#f4ecdf]/80">
                           {item.description}
                         </p>
                       </div>
