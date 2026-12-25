@@ -1,0 +1,32 @@
+name: Font worker container checks
+
+on:
+  push:
+    branches: ['arena/a8134875-tv-launcher']
+    paths:
+      - '.github/workflows/font-worker.yml'
+      - 'usadba-template-base/Dockerfile.font-worker'
+      - 'usadba-template-base/docker-compose*.yml'
+      - 'usadba-template-base/server/fontSanitizer/**'
+      - 'usadba-template-base/tests/deploy/font-worker-smoke.sh'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  worker-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: usadba-template-base/package-lock.json
+      - name: Install test fixture
+        working-directory: usadba-template-base
+        run: npm ci --no-audit --no-fund
+      - name: Build and test disposable restricted worker
+        run: bash usadba-template-base/tests/deploy/font-worker-smoke.sh
