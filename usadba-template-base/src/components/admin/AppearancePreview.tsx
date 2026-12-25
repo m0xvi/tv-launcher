@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Property } from '../../../server/types';
 import type { TvAppearance } from '../../../server/tvAppearance';
-import { previewMessage } from '../../lib/designPreview';
+import { previewMessage, type DesignPreviewScreen } from '../../lib/designPreview';
 import { HOME_SIZE_CONTROLS, homeSize, setHomeSize, type HomeSizeControl } from '../../lib/tvAppearanceControls';
 import { dragHomeOffset, getHomeOffset, MOVABLE_HOME_ELEMENTS, OFFSET_LIMIT, setHomeOffset, type MovableHomeElement } from '../../lib/tvAppearancePosition';
 
@@ -33,11 +33,12 @@ export function AppearancePreview({ property, value, onChange }: { property: Pro
   const frame = useRef<HTMLIFrameElement>(null);
   const [scale, setScale] = useState(0);
   const [boxes, setBoxes] = useState<Boxes>({});
+  const [screen, setScreen] = useState<DesignPreviewScreen>('home');
   const [selected, setSelected] = useState<MovableHomeElement>('heading');
   const drag = useRef<Drag | null>(null);
   const remeasureTimer = useRef<number | null>(null);
-  const latest = useRef({ property, value, onChange });
-  latest.current = { property, value, onChange };
+  const latest = useRef({ property, value, onChange, screen });
+  latest.current = { property, value, onChange, screen };
 
   const measure = useCallback(() => {
     const doc = frame.current?.contentDocument;
@@ -64,7 +65,7 @@ export function AppearancePreview({ property, value, onChange }: { property: Pro
   useLayoutEffect(() => {
     const receive = (event: MessageEvent) => {
       if (event.origin !== window.location.origin || event.source !== frame.current?.contentWindow) return;
-      if (event.data?.type === 'hotel-tv-design-preview-ready') frame.current?.contentWindow?.postMessage(previewMessage(latest.current.property, latest.current.value), window.location.origin);
+      if (event.data?.type === 'hotel-tv-design-preview-ready') frame.current?.contentWindow?.postMessage(previewMessage(latest.current.property, latest.current.value, latest.current.screen), window.location.origin);
       if (event.data?.type === 'hotel-tv-design-preview-updated') {
         window.requestAnimationFrame(() => window.requestAnimationFrame(measure));
         if (remeasureTimer.current !== null) window.clearTimeout(remeasureTimer.current);
@@ -75,8 +76,8 @@ export function AppearancePreview({ property, value, onChange }: { property: Pro
     return () => { window.removeEventListener('message', receive); if (remeasureTimer.current !== null) window.clearTimeout(remeasureTimer.current); };
   }, [measure]);
   useEffect(() => {
-    frame.current?.contentWindow?.postMessage(previewMessage(property, value), window.location.origin);
-  }, [property, value]);
+    frame.current?.contentWindow?.postMessage(previewMessage(property, value, screen), window.location.origin);
+  }, [property, value, screen]);
 
   function begin(event: React.PointerEvent<HTMLButtonElement>, id: MovableHomeElement, kind: Drag['kind']) {
     if (event.button !== 0 || !boxes[id] || !scale) return;
@@ -132,28 +133,29 @@ export function AppearancePreview({ property, value, onChange }: { property: Pro
   const canResize = MOVABLE_HOME_ELEMENTS.some(item => item.id === selected);
   const selectedBox = boxes[selected];
   return <section aria-label="Предпросмотр оформления" className="space-y-2">
-    <h4 className="font-semibold">Предпросмотр главного экрана</h4>
-    <p className="text-xs text-white/70">Вид 1280×720. Перетаскивайте рамки и тяните угол для изменения размера. У текста и часов угол меняет размер шрифта. Данные Wi-Fi и погоды примерные.</p>
+    <h4 className="font-semibold">Предпросмотр экранов ТВ</h4>
+    <label className="block text-sm">Экран <select aria-label="Экран предпросмотра" value={screen} className="ml-2 rounded bg-neutral-950 px-2 py-1" onChange={e => { setScreen(e.target.value === 'story' ? 'story' : 'home'); setBoxes({}); drag.current = null; }}><option value="home">Главный экран</option><option value="story">Страница об отеле</option></select></label>
+    <p className="text-xs text-white/70">{screen === 'home' ? 'Вид 1280×720. Перетаскивайте рамки и тяните угол для изменения размера. У текста и часов угол меняет размер шрифта. Данные Wi-Fi и погоды примерные.' : 'Вид 1280×720. Размеры заголовка и текста задаются полями ниже; текст показан на основе приветственного сообщения.'}</p>
     <div ref={container} className="relative w-full overflow-hidden rounded-md border border-white/20 bg-[#172019]" style={{ aspectRatio: '16 / 9' }}>
-      <iframe ref={frame} title="Предпросмотр оформления главного экрана" src="/admin/design-preview" onLoad={() => frame.current?.contentWindow?.postMessage({ type: 'hotel-tv-design-preview-hello' }, window.location.origin)} tabIndex={-1} aria-hidden="true"
+      <iframe ref={frame} title="Предпросмотр оформления экрана ТВ" src="/admin/design-preview" onLoad={() => frame.current?.contentWindow?.postMessage({ type: 'hotel-tv-design-preview-hello' }, window.location.origin)} tabIndex={-1} aria-hidden="true"
         className="pointer-events-none absolute left-0 top-0 border-0" style={{ width: PREVIEW_WIDTH, height: PREVIEW_HEIGHT, transform: `scale(${scale})`, transformOrigin: 'top left' }} />
-      {MOVABLE_HOME_ELEMENTS.map(item => {
+      {screen === 'home' && MOVABLE_HOME_ELEMENTS.map(item => {
         const r = boxes[item.id];
         if (!r) return null;
         return <button key={item.id} type="button" aria-label={`Переместить: ${item.label}`} title={`Переместить: ${item.label}`} onPointerDown={e => begin(e, item.id, 'move')} onPointerMove={move} onPointerUp={finish} onPointerCancel={finish} onClick={() => setSelected(item.id)}
           className={`absolute cursor-move border-2 focus:outline-none focus:ring-2 focus:ring-white ${selected === item.id ? 'border-amber-300 bg-amber-300/10' : 'border-transparent hover:border-white/70'}`}
           style={{ left: `${r.left / PREVIEW_WIDTH * 100}%`, top: `${r.top / PREVIEW_HEIGHT * 100}%`, width: `${r.width / PREVIEW_WIDTH * 100}%`, height: `${r.height / PREVIEW_HEIGHT * 100}%`, touchAction: 'none' }} />;
       })}
-      {canResize && selectedBox && <button type="button" aria-label="Изменить размер выбранного элемента" title="Изменить размер" onPointerDown={e => begin(e, selected, 'resize')} onPointerMove={move} onPointerUp={finish} onPointerCancel={finish}
+      {screen === 'home' && canResize && selectedBox && <button type="button" aria-label="Изменить размер выбранного элемента" title="Изменить размер" onPointerDown={e => begin(e, selected, 'resize')} onPointerMove={move} onPointerUp={finish} onPointerCancel={finish}
         className="absolute z-10 h-4 w-4 -translate-x-1/2 -translate-y-1/2 cursor-nwse-resize rounded-sm border border-black bg-amber-300 focus:ring-2 focus:ring-white"
         style={{ left: `${selectedBox.right / PREVIEW_WIDTH * 100}%`, top: `${selectedBox.bottom / PREVIEW_HEIGHT * 100}%`, touchAction: 'none' }} />}
     </div>
-    <div className="flex flex-wrap items-center gap-3 rounded-xl border border-white/15 p-3">
+    {screen === 'home' && <div className="flex flex-wrap items-center gap-3 rounded-xl border border-white/15 p-3">
       <label className="text-xs">Элемент <select aria-label="Выбранный элемент" value={selected} onChange={e => setSelected(e.target.value as MovableHomeElement)} className="ml-1 rounded bg-neutral-950 px-2 py-1">{MOVABLE_HOME_ELEMENTS.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
       <PositionInput id={selected} axis="x" value={value} onChange={onChange} />
       <PositionInput id={selected} axis="y" value={value} onChange={onChange} />
       <button type="button" onClick={() => onChange(setHomeOffset(value, selected, { x: 0, y: 0 }))} className="rounded border border-white/20 px-2 py-1 text-xs">Сбросить положение</button>
-    </div>
+    </div>}
     <p className="text-xs text-amber-200/80">Перекрытия и читаемость после перемещения нужно проверить; на других разрешениях расположение может отличаться. До сохранения реальные ТВ не меняются.</p>
   </section>;
 }

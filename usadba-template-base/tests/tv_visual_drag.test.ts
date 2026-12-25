@@ -63,6 +63,16 @@ test('preview drag and resize change only unsaved local appearance', async () =>
     await act(async () => { pointer(fontHandle, 'pointerdown', 100, 100); pointer(fontHandle, 'pointermove', 100, 110); pointer(fontHandle, 'pointerup', 100, 110); });
     assert.equal(last?.elements.heading?.fontSize, 60);
     assert.equal(last?.elements.logo?.offsetX, 10);
+    const messages: unknown[] = [];
+    frame.contentWindow!.postMessage = ((data: unknown) => { messages.push(data); }) as typeof frame.contentWindow.postMessage;
+    const screen = win.document.querySelector<HTMLSelectElement>('select[aria-label="Экран предпросмотра"]')!;
+    await act(async () => { screen.value = 'story'; screen.dispatchEvent(new win.Event('change', { bubbles: true })); });
+    assert.equal(win.document.querySelector('button[aria-label="Переместить: Логотип"]'), null);
+    assert.equal(win.document.querySelector('select[aria-label="Выбранный элемент"]'), null);
+    assert.equal((messages.at(-1) as { screen: string }).screen, 'story');
+    assert.equal(last?.elements.logo?.offsetX, 10);
+    await act(async () => { screen.value = 'home'; screen.dispatchEvent(new win.Event('change', { bubbles: true })); });
+    assert.equal((messages.at(-1) as { screen: string }).screen, 'home');
   } finally {
     await act(async () => root.unmount());
     dom.window.close();

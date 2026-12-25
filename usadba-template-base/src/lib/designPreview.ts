@@ -1,9 +1,15 @@
 import type { Property, TvPayload } from '../../server/types';
 import { validateTvAppearance, type TvAppearance } from '../../server/tvAppearance';
 
+export type DesignPreviewScreen = 'home' | 'story';
+export function designPreviewScreen(value: unknown): DesignPreviewScreen | null {
+  return value === 'home' || value === 'story' ? value : null;
+}
+
 /** Explicit public design fields only. Never post Wi-Fi credentials, guests or room tokens. */
 export interface DesignPreviewInput {
   type: 'hotel-tv-design-preview';
+  screen: DesignPreviewScreen;
   name: string;
   subtitle: string;
   locationLabel: string;
@@ -23,9 +29,9 @@ function safeAsset(v: unknown): string {
   return /^\/(?:backgrounds|logos)\/[a-zA-Z0-9_.-]+$/.test(value) || /^\/api\/media\/[a-zA-Z0-9_-]+$/.test(value) ? value : '';
 }
 
-export function previewMessage(property: Property, appearance: TvAppearance | null): DesignPreviewInput {
+export function previewMessage(property: Property, appearance: TvAppearance | null, screen: DesignPreviewScreen = 'home'): DesignPreviewInput {
   return {
-    type: 'hotel-tv-design-preview', name: safeText(property.name, 120), subtitle: safeText(property.subtitle, 160),
+    type: 'hotel-tv-design-preview', screen, name: safeText(property.name, 120), subtitle: safeText(property.subtitle, 160),
     locationLabel: safeText(property.locationLabel, 160), defaultWelcomeNote: safeText(property.defaultWelcomeNote, 1000),
     defaultWelcomeImage: safeAsset(property.defaultWelcomeImage), logoUrl: safeAsset(property.logoUrl), logoText: safeText(property.logoText, 80),
     fontTheme: property.fontTheme, showWifi: property.showWifi !== false, showWeather: property.showWeather !== false,
@@ -37,7 +43,7 @@ export function previewMessage(property: Property, appearance: TvAppearance | nu
 export function makeDesignPayload(input: unknown): TvPayload | null {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
   const message = input as Partial<DesignPreviewInput>;
-  if (message.type !== 'hotel-tv-design-preview' || !validateTvAppearance(message.tvAppearance)) return null;
+  if (message.type !== 'hotel-tv-design-preview' || !designPreviewScreen(message.screen) || !validateTvAppearance(message.tvAppearance)) return null;
   const fontTheme = message.fontTheme === 'modern' || message.fontTheme === 'editorial' ? message.fontTheme : 'heritage';
   const property: Property = {
     id: 'design-preview', name: safeText(message.name, 120), subtitle: safeText(message.subtitle, 160), locationLabel: safeText(message.locationLabel, 160),

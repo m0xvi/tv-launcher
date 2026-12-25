@@ -32,7 +32,7 @@ test('isolated preview reuses real TV component with unsaved sizes and sample da
   assert.match(html, /Пример сети/);
   assert.doesNotMatch(html, /PRIVATE-WIFI-PASSWORD/);
   const adminHtml = renderToStaticMarkup(createElement(AppearancePreview, { property, value: null, onChange: () => {} }));
-  assert.match(adminHtml, /Предпросмотр главного экрана/);
+  assert.match(adminHtml, /Предпросмотр экранов ТВ/);
   assert.match(adminHtml, /\/admin\/design-preview/);
 });
 
@@ -50,4 +50,21 @@ test('built-in corners render in isolated preview with geometry and can be hidde
   assert.match(edited, /right:0vw;bottom:3vh;width:12vh;height:12vh/);
   assert.doesNotMatch(render({ version: 1, ornamentStyle: 'none', elements: {} }), /data-testid="home-corners"/);
   assert.match(defaults, /data-testid="side-nav-/);
+});
+
+test('story preview uses real story view and unsaved sizes without guest data', () => {
+  const appearance = { version: 1 as const, elements: { storyHeading: { fontSize: 50 }, storyText: { fontSize: 30 } } };
+  const message = previewMessage(property, appearance, 'story');
+  assert.equal(message.screen, 'story');
+  assert.equal(makeDesignPayload({ ...message, screen: 'other' }), null);
+  const payload = makeDesignPayload(message);
+  assert.ok(payload);
+  const story = renderToStaticMarkup(createElement(MemoryRouter, null, createElement(TvDisplay, { designPreview: payload, designPreviewScreen: 'story' })));
+  assert.match(story, /data-testid="tv-hotel-story" aria-hidden="false"/);
+  assert.match(story, /font-size:50px/);
+  assert.match(story, /font-size:30px/);
+  assert.match(story, /Приветствуем вас/);
+  assert.doesNotMatch(story, /PRIVATE-WIFI-PASSWORD|PRIVATE-CONTACT/);
+  const home = renderToStaticMarkup(createElement(MemoryRouter, null, createElement(TvDisplay, { designPreview: payload })));
+  assert.match(home, /data-testid="tv-hotel-story" aria-hidden="true"/);
 });

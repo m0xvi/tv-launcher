@@ -58,7 +58,7 @@ const SIDE_NAV = [
 ] as const;
 type GuideTab = 'all' | 'dining' | 'apps';
 
-export function TvDisplay({ designPreview }: { designPreview?: TvPayload } = {}) {
+export function TvDisplay({ designPreview, designPreviewScreen = 'home' }: { designPreview?: TvPayload; designPreviewScreen?: 'home' | 'story' } = {}) {
   const isDesignPreview = designPreview !== undefined;
   const navigate = useNavigate();
   const { roomId = '' } = useParams();
@@ -75,7 +75,7 @@ export function TvDisplay({ designPreview }: { designPreview?: TvPayload } = {})
   const [isOnline, setIsOnline] = useState(true);
   const [guideOpen, setGuideOpen] = useState(false);
   const [guideInitialTab, setGuideInitialTab] = useState<GuideTab>('all');
-  const [hotelInfoOpen, setHotelInfoOpen] = useState(false);
+  const [hotelInfoOpen, setHotelInfoOpen] = useState(isDesignPreview && designPreviewScreen === 'story');
   const [sideIndex, setSideIndex] = useState<number | null>(null);
   const [sideMessage, setSideMessage] = useState<string | null>(null);
   // Reload a newly deployed build only while the guest is idle on the home screen.
@@ -316,7 +316,7 @@ export function TvDisplay({ designPreview }: { designPreview?: TvPayload } = {})
 
   // Avoid leaving a guest on the story screen indefinitely.
   useEffect(() => {
-    if (!hotelInfoOpen) return;
+    if (!hotelInfoOpen || isDesignPreview) return;
     let timer: number;
     const reset = () => {
       window.clearTimeout(timer);
@@ -325,7 +325,7 @@ export function TvDisplay({ designPreview }: { designPreview?: TvPayload } = {})
     reset();
     window.addEventListener('keydown', reset);
     return () => { window.clearTimeout(timer); window.removeEventListener('keydown', reset); };
-  }, [hotelInfoOpen]);
+  }, [hotelInfoOpen, isDesignPreview]);
 
   // Stable identity so the guide's inactivity timer is not re-armed on every clock tick (AUD-025).
   const closeGuide = useCallback(() => setGuideOpen(false), []);
