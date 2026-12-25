@@ -14,6 +14,8 @@ export interface AppearanceGeometry {
 export const ORNAMENT_CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const;
 export type OrnamentCorner = typeof ORNAMENT_CORNERS[number];
 export interface OrnamentCornerSettings { visible?: boolean; width?: number; x?: number; y?: number }
+export const BUILTIN_TV_FONTS = ['inter', 'jakarta', 'georgia', 'system'] as const;
+export type BuiltinTvFont = typeof BUILTIN_TV_FONTS[number];
 export interface TvAppearance {
   version: 1;
   elements: Partial<Record<AppearanceElement, AppearanceGeometry>>;
@@ -21,6 +23,7 @@ export interface TvAppearance {
   /** Public raster media ID owned by the same hotel, never a URL. */
   ornamentImageId?: string;
   ornamentCorners?: Partial<Record<OrnamentCorner, OrnamentCornerSettings>>;
+  fonts?: { body?: BuiltinTvFont; display?: BuiltinTvFont };
 }
 
 /** Never accept free-form CSS, URLs or unbounded geometry from the admin API. */
@@ -28,9 +31,15 @@ export function validateTvAppearance(input: unknown): input is TvAppearance | nu
   if (input === null) return true; // reset to current built-in appearance
   const record = (v: unknown): v is Record<string, unknown> =>
     typeof v === 'object' && v !== null && !Array.isArray(v);
-  if (!record(input) || Object.keys(input).some(k => !['version', 'elements', 'ornamentStyle', 'ornamentCorners', 'ornamentImageId'].includes(k)) || input.version !== 1 || !record(input.elements)) return false;
+  if (!record(input) || Object.keys(input).some(k => !['version', 'elements', 'ornamentStyle', 'ornamentCorners', 'ornamentImageId', 'fonts'].includes(k)) || input.version !== 1 || !record(input.elements)) return false;
   if (input.ornamentStyle !== undefined && !['classic', 'simple', 'none', 'custom'].includes(input.ornamentStyle as string)) return false;
   if (input.ornamentImageId !== undefined && (typeof input.ornamentImageId !== 'string' || !/^med-[a-z0-9]+-[a-z0-9]{1,8}$/.test(input.ornamentImageId))) return false;
+  if (input.fonts !== undefined) {
+    if (!record(input.fonts)) return false;
+    for (const [key, value] of Object.entries(input.fonts)) {
+      if (!['body', 'display'].includes(key) || typeof value !== 'string' || !BUILTIN_TV_FONTS.includes(value as BuiltinTvFont)) return false;
+    }
+  }
   if (input.ornamentCorners !== undefined) {
     if (!record(input.ornamentCorners)) return false;
     for (const [corner, settings] of Object.entries(input.ornamentCorners)) {

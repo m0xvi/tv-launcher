@@ -1,5 +1,5 @@
 import { isAllowedGuestPackage } from '../../../server/guestAppPolicy';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Plus, Save, Trash2, Upload, X } from 'lucide-react';
 import type { AmenityItem, GuestGuideItem, HouseRuleItem, Property, WifiSecurity } from '../../../server/types';
 import { updatePropertyApi, uploadImage } from '../../lib/api';
@@ -92,6 +92,7 @@ export function PropertySettingsModal({
   const [customGuide, setCustomGuide] = useState(property.customGuide ?? []);
   const [guestApps, setGuestApps] = useState<string[]>(property.guestAppPackages ?? [...GUEST_ENTERTAINMENT_PACKAGES]);
   const [newGuestApp, setNewGuestApp] = useState('');
+  const previewProperty = useMemo(() => ({ ...property, name, subtitle, locationLabel, defaultWelcomeNote, defaultWelcomeImage, logoUrl, fontTheme, showWifi, showWeather }), [property, name, subtitle, locationLabel, defaultWelcomeNote, defaultWelcomeImage, logoUrl, fontTheme, showWifi, showWeather]);
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -251,7 +252,7 @@ export function PropertySettingsModal({
         </div>
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-          {tab === 'appearance' && <HomeSizeEditor property={property} value={tvAppearance} onChange={setTvAppearance} onUploadOrnament={handleOrnamentUpload} uploadingOrnament={uploadingField !== null} />}
+          {tab === 'appearance' && <HomeSizeEditor property={previewProperty} value={tvAppearance} onChange={setTvAppearance} onUploadOrnament={handleOrnamentUpload} uploadingOrnament={uploadingField !== null} />}
           {tab === 'general' && (
             <>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

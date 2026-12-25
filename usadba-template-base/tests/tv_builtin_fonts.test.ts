@@ -1,0 +1,51 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router-dom';
+import { validateTvAppearance } from '../server/tvAppearance';
+import type { Property } from '../server/types';
+import { homeSize, HOME_SIZE_CONTROLS, setBuiltinTvFont, setHomeSize, tvBodyFont, tvDisplayFont } from '../src/lib/tvAppearanceControls';
+import { makeDesignPayload, previewMessage } from '../src/lib/designPreview';
+import { TvDisplay } from '../src/components/tv/TvDisplay';
+
+test('font choices are bounded, independent and reset without losing other settings', () => {
+  let value = setBuiltinTvFont(null, 'body', 'jakarta');
+  value = setBuiltinTvFont(value, 'display', 'georgia');
+  value = setHomeSize(value, HOME_SIZE_CONTROLS[0], 55);
+  assert.equal(validateTvAppearance(value), true);
+  assert.match(tvBodyFont(value), /Plus Jakarta Sans/);
+  assert.equal(tvDisplayFont(value), 'georgia');
+  value = setBuiltinTvFont(value, 'body', null);
+  assert.equal(tvBodyFont(value), 'Inter, system-ui, sans-serif');
+  assert.equal(homeSize(value, 'heading-size'), 55);
+  value = setHomeSize(value, HOME_SIZE_CONTROLS[0], null);
+  assert.equal(value?.fonts?.display, 'georgia');
+  assert.equal(setBuiltinTvFont(value, 'display', null), null);
+  assert.throws(() => setBuiltinTvFont(null, 'body', 'url(evil)' as never));
+  assert.throws(() => setBuiltinTvFont(null, 'evil' as never, 'inter'));
+  assert.equal(tvDisplayFont({ version: 1, elements: {}, fonts: { display: 'evil' as never } }), undefined);
+  assert.equal(tvBodyFont({ version: 1, elements: {}, fonts: { body: '__proto__' as never } }), 'Inter, system-ui, sans-serif');
+});
+
+test('preview uses chosen fonts without arbitrary CSS injection', () => {
+  const property = { name: 'Тест', fontTheme: 'heritage', defaultWelcomeNote: 'Приветствие' } as Property;
+  const base = makeDesignPayload(previewMessage(property, null))!;
+  const render = (payload: typeof base) => renderToStaticMarkup(createElement(MemoryRouter, null, createElement(TvDisplay, { designPreview: payload })));
+  const defaults = render(base);
+  assert.match(defaults, /font-family:Inter, system-ui, sans-serif/);
+  assert.doesNotMatch(defaults, /data-font-display=/);
+  const settings = { version: 1 as const, elements: {}, fonts: { body: 'jakarta' as const, display: 'inter' as const } };
+  const changed = makeDesignPayload(previewMessage(property, settings))!;
+  const html = render(changed);
+  assert.match(html, /data-font-display="inter"/);
+  assert.match(html, /font-family:.*Plus Jakarta Sans/);
+  assert.equal(makeDesignPayload({ ...previewMessage(property, settings), tvAppearance: { ...settings, fonts: { body: 'evil' } } }), null);
+  const css = fs.readFileSync('src/index.css', 'utf8');
+  for (const id of ['inter', 'jakarta', 'georgia', 'system']) assert.ok(css.includes(`[data-font-display='${id}']`));
+  const entry = fs.readFileSync('src/main.tsx', 'utf8');
+  assert.match(entry, /@fontsource\/inter\/400.css/);
+  assert.match(entry, /@fontsource\/plus-jakarta-sans\/400.css/);
+  assert.ok(fs.existsSync('node_modules/@fontsource/inter/files/inter-cyrillic-400-normal.woff2'));
+});

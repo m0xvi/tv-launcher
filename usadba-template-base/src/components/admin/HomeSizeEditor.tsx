@@ -1,8 +1,8 @@
 import { Fragment, useEffect, useState } from 'react';
-import type { OrnamentCorner, TvAppearance } from '../../../server/tvAppearance';
+import { BUILTIN_TV_FONTS, type BuiltinTvFont, type OrnamentCorner, type TvAppearance } from '../../../server/tvAppearance';
 import type { Property } from '../../../server/types';
 import { AppearancePreview } from './AppearancePreview';
-import { HOME_SIZE_CONTROLS, ORNAMENT_CONTROLS, homeSize, setHomeSize, setOrnamentStyle, setOrnamentCorner, setOrnamentImage, type HomeSizeControl } from '../../lib/tvAppearanceControls';
+import { HOME_SIZE_CONTROLS, ORNAMENT_CONTROLS, homeSize, setHomeSize, setOrnamentStyle, setOrnamentCorner, setOrnamentImage, setBuiltinTvFont, type HomeSizeControl } from '../../lib/tvAppearanceControls';
 
 function SizeField({ control, value, onChange }: { control: HomeSizeControl; value: TvAppearance | null; onChange: (next: TvAppearance | null) => void }) {
   const selected = value?.elements?.[control.element]?.[control.field];
@@ -63,6 +63,16 @@ export function HomeSizeEditor({ property, value, onChange, onUploadOrnament, up
       <p className="mt-1 text-sm text-white/70">Изменения применяются ко всем ТВ отеля после сохранения. Существующий вид сохраняется, пока вы не изменили настройку. Поддерживаются перечисленные элементы главного экрана, гида и страницы об отеле.</p>
     </div>
     <AppearancePreview property={property} value={value} onChange={onChange} />
+    <h4 className="border-b border-white/10 pb-2 font-semibold text-amber-200">Встроенные шрифты</h4>
+    <p className="text-xs text-white/60">Основной шрифт используется для обычного текста и кнопок, декоративный — для заголовков и текста с засечками на главном экране и в гиде. Наклон и межбуквенные интервалы задаёт общая тема. Plus Jakarta Sans для обычной кириллицы использует резервный Inter.</p>
+    {(['body', 'display'] as const).map(group => <label key={group} className="block text-sm">{group === 'body' ? 'Основной текст и кнопки' : 'Декоративный текст и заголовки'}
+      <select aria-label={group === 'body' ? 'Шрифт основного текста' : 'Шрифт декоративного текста'} className="ml-2 rounded bg-neutral-950 px-2 py-1" value={value?.fonts?.[group] ?? 'default'} onChange={e => {
+        const font = e.target.value;
+        if (font === 'default' || BUILTIN_TV_FONTS.includes(font as BuiltinTvFont)) onChange(setBuiltinTvFont(value, group, font === 'default' ? null : font as BuiltinTvFont));
+      }}>
+        <option value="default">По теме (исходный)</option><option value="inter">Inter</option><option value="jakarta">Plus Jakarta Sans / Inter</option><option value="georgia">Georgia / системный с засечками</option><option value="system">Системный без засечек</option>
+      </select>
+    </label>)}
     {HOME_SIZE_CONTROLS.map((control, index) => <Fragment key={control.id}>
       {index === 0 && <h4 className="border-b border-white/10 pb-2 font-semibold text-amber-200">Главный экран</h4>}
       {index === 8 && <h4 className="border-b border-white/10 pb-2 font-semibold text-amber-200">Страница об отеле</h4>}

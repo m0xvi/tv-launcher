@@ -30,6 +30,17 @@
   letter-spacing: -0.03em;
 }
 
+
+/* Explicit display family overrides the theme family only; theme spacing/italics remain. */
+.usadba-tv[data-font-display='inter'] h1,
+.usadba-tv[data-font-display='inter'] .font-serif { font-family: Inter, system-ui, sans-serif; }
+.usadba-tv[data-font-display='jakarta'] h1,
+.usadba-tv[data-font-display='jakarta'] .font-serif { font-family: 'Plus Jakarta Sans', Inter, system-ui, sans-serif; }
+.usadba-tv[data-font-display='georgia'] h1,
+.usadba-tv[data-font-display='georgia'] .font-serif { font-family: Georgia, 'Times New Roman', serif; }
+.usadba-tv[data-font-display='system'] h1,
+.usadba-tv[data-font-display='system'] .font-serif { font-family: system-ui, sans-serif; }
+
 /* Smooth TV transitions & animations */
 @keyframes tvFadeIn {
   from {

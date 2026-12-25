@@ -1,4 +1,4 @@
-import { compactTvAppearance, ORNAMENT_CORNERS, type AppearanceElement, type AppearanceGeometry, type OrnamentCorner, type OrnamentCornerSettings, type TvAppearance } from '../../server/tvAppearance';
+import { compactTvAppearance, ORNAMENT_CORNERS, BUILTIN_TV_FONTS, type BuiltinTvFont, type AppearanceElement, type AppearanceGeometry, type OrnamentCorner, type OrnamentCornerSettings, type TvAppearance } from '../../server/tvAppearance';
 
 /** Explicit supported size controls: percent geometry and CSS-pixel typography. */
 export const HOME_SIZE_CONTROLS = [
@@ -80,4 +80,28 @@ export function setOrnamentImage(appearance: TvAppearance | null, assetId: strin
   if (assetId === null) { delete next.ornamentImageId; if (next.ornamentStyle === 'custom') delete next.ornamentStyle; }
   else { next.ornamentImageId = assetId; next.ornamentStyle = 'custom'; }
   return compactTvAppearance(next);
+}
+
+export function setBuiltinTvFont(appearance: TvAppearance | null, group: 'body' | 'display', font: BuiltinTvFont | null): TvAppearance | null {
+  if (!['body', 'display'].includes(group) || (font !== null && !BUILTIN_TV_FONTS.includes(font))) throw new Error('Invalid font');
+  const next: TvAppearance = { ...(appearance ?? { version: 1, elements: {} }) };
+  const fonts = { ...next.fonts };
+  if (font === null) delete fonts[group]; else fonts[group] = font;
+  if (Object.keys(fonts).length) next.fonts = fonts; else delete next.fonts;
+  return compactTvAppearance(next);
+}
+
+const FONT_FAMILIES: Record<BuiltinTvFont, string> = {
+  inter: 'Inter, system-ui, sans-serif',
+  jakarta: '"Plus Jakarta Sans", Inter, system-ui, sans-serif',
+  georgia: 'Georgia, "Times New Roman", serif',
+  system: 'system-ui, sans-serif',
+};
+export function tvBodyFont(appearance: TvAppearance | null | undefined): string {
+  const font = appearance?.version === 1 ? appearance.fonts?.body : undefined;
+  return font && Object.prototype.hasOwnProperty.call(FONT_FAMILIES, font) ? FONT_FAMILIES[font] : FONT_FAMILIES.inter;
+}
+export function tvDisplayFont(appearance: TvAppearance | null | undefined): BuiltinTvFont | undefined {
+  const font = appearance?.version === 1 ? appearance.fonts?.display : undefined;
+  return font && BUILTIN_TV_FONTS.includes(font) ? font : undefined;
 }

@@ -1,5 +1,5 @@
 import { homeOffsetStyle } from '../../lib/tvAppearancePosition';
-import { homeSize } from '../../lib/tvAppearanceControls';
+import { homeSize, tvBodyFont, tvDisplayFont } from '../../lib/tvAppearanceControls';
 import { tvBackground, tvLogo } from '../../lib/tvBackground';
 import { parseLaunchableApps } from '../../lib/tvApps';
 import { findPilotSystemApp } from '../../lib/tvSystemApps';
@@ -464,11 +464,12 @@ export function TvDisplay({ designPreview, designPreviewScreen = 'home' }: { des
   return (
     <div
       data-font-theme={property.fontTheme || 'heritage'}
+      data-font-display={tvDisplayFont(property.tvAppearance)}
       data-info-open={hotelInfoOpen ? 'true' : 'false'}
       className="usadba-tv relative h-screen w-screen overflow-hidden select-none text-stone-50"
       style={{
         background: '#172019',
-        fontFamily: property.fontTheme === 'modern' ? "Inter, system-ui, sans-serif" : "Inter, system-ui, sans-serif",
+        fontFamily: tvBodyFont(property.tvAppearance),
         transform: `translate3d(${pixelShift.x}px, ${pixelShift.y}px, 0)`,
       }}
     >
