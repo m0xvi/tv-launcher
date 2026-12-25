@@ -19,6 +19,10 @@ export const HOME_SIZE_CONTROLS = [
   { id: 'guide-detail-heading-size', label: 'Заголовки подробностей', element: 'guideDetailHeading', field: 'fontSize', min: 20, max: 64, step: 1, fallback: 36, unit: 'px' },
   { id: 'guide-detail-text-size', label: 'Текст подробностей', element: 'guideDetailText', field: 'fontSize', min: 12, max: 40, step: 1, fallback: 20, unit: 'px' },
   { id: 'guide-apps-text-size', label: 'Названия приложений', element: 'guideAppsText', field: 'fontSize', min: 10, max: 24, step: 1, fallback: 14, unit: 'px' },
+  { id: 'guide-card-width', label: 'Ширина карточек гида', element: 'guideCard', field: 'width', min: 60, max: 100, step: 1, fallback: 100, unit: '% ячейки' },
+  { id: 'guide-card-height', label: 'Высота карточек гида', element: 'guideCard', field: 'height', min: 60, max: 100, step: 1, fallback: 100, unit: '% ячейки' },
+  { id: 'guide-app-width', label: 'Ширина плиток приложений', element: 'guideAppTile', field: 'width', min: 60, max: 100, step: 1, fallback: 100, unit: '% ячейки' },
+  { id: 'guide-app-height', label: 'Высота плиток приложений', element: 'guideAppTile', field: 'height', min: 60, max: 100, step: 1, fallback: 100, unit: '% ячейки' },
 ] as const;
 export const ORNAMENT_CONTROLS = [
   { id: 'ornament-size', label: 'Размер угловых завитков', element: 'ornaments', field: 'width', min: 2, max: 20, step: 0.5, fallback: 8, unit: '% высоты экрана' },

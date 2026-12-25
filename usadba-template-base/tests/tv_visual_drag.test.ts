@@ -106,6 +106,22 @@ test('preview drag and resize change only unsaved local appearance', async () =>
     await act(async () => { pointer(cardHandle, 'pointerdown', 100, 100); pointer(cardHandle, 'pointermove', 100, 105); pointer(cardHandle, 'pointerup', 100, 105); });
     assert.equal(last?.elements.guideCardTitle?.fontSize, 30);
     assert.equal(last?.elements.storyHeading?.offsetX, 10);
+    inside.body.insertAdjacentHTML('beforeend', '<div data-design-element="guideCard"></div>');
+    inside.querySelector('[data-design-element="guideCard"]')!.getBoundingClientRect = () => ({ x: 300, y: 200, left: 300, top: 200, right: 700, bottom: 400, width: 400, height: 200, toJSON: () => ({}) });
+    await act(async () => {
+      win.dispatchEvent(new win.MessageEvent('message', { origin: win.location.origin, source: frame.contentWindow, data: { type: 'hotel-tv-design-preview-updated' } }));
+      await new Promise(resolve => setTimeout(resolve, 80));
+    });
+    const tile = win.document.querySelector('button[aria-label="Выбрать: Карточки гида"]');
+    assert.ok(tile);
+    await act(async () => { pointer(tile, 'pointerdown', 100, 100); pointer(tile, 'pointerup', 100, 100); });
+    assert.equal(win.document.querySelector<HTMLInputElement>('input[aria-label="Сдвиг по горизонтали"]'), null);
+    const tileHandle = win.document.querySelector('button[aria-label="Изменить размер выбранного элемента"]');
+    assert.ok(tileHandle);
+    await act(async () => { pointer(tileHandle, 'pointerdown', 100, 100); pointer(tileHandle, 'pointermove', 80, 90); pointer(tileHandle, 'pointerup', 80, 90); });
+    assert.equal(last?.elements.guideCard?.width, 90);
+    assert.equal(last?.elements.guideCard?.height, 90);
+    assert.equal(last?.elements.guideCardTitle?.offsetX, 10);
     for (const name of ['guide-detail', 'apps', 'home']) {
       await act(async () => { screen.value = name; screen.dispatchEvent(new win.Event('change', { bubbles: true })); });
       assert.equal((messages.at(-1) as { screen: string }).screen, name);

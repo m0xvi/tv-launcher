@@ -94,3 +94,21 @@ test('custom image selection preserves other appearance settings and can be remo
   assert.throws(() => setOrnamentImage(before, 'https://evil.test/img'));
   assert.equal(setOrnamentImage(setOrnamentImage(null, 'med-test-ab12'), null), null);
 });
+
+test('card size controls reset independently and are bounded to a grid cell', () => {
+  const cardWidth = HOME_SIZE_CONTROLS.find(c => c.id === 'guide-card-width')!;
+  const cardHeight = HOME_SIZE_CONTROLS.find(c => c.id === 'guide-card-height')!;
+  const appWidth = HOME_SIZE_CONTROLS.find(c => c.id === 'guide-app-width')!;
+  let value = setHomeSize(null, cardWidth, 75);
+  value = setHomeSize(value, cardHeight, 80);
+  value = setHomeSize(value, appWidth, 90);
+  assert.equal(validateTvAppearance(value), true);
+  assert.equal(homeSize(value, 'guide-card-width'), 75);
+  value = setHomeSize(value, cardWidth, null);
+  assert.equal(homeSize(value, 'guide-card-width'), undefined);
+  assert.equal(homeSize(value, 'guide-card-height'), 80);
+  assert.equal(homeSize(value, 'guide-app-width'), 90);
+  assert.throws(() => setHomeSize(value, cardWidth, 59));
+  assert.throws(() => setHomeSize(value, cardWidth, 101));
+  assert.equal(homeSize({ version: 1, elements: { guideCard: { width: 20 } } }, 'guide-card-width'), undefined);
+});

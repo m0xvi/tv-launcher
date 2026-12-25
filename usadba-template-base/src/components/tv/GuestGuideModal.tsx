@@ -95,6 +95,12 @@ export function GuestGuideModal({
   const guideDetailHeadingSize = homeSize(property.tvAppearance, 'guide-detail-heading-size');
   const guideDetailTextSize = homeSize(property.tvAppearance, 'guide-detail-text-size');
   const guideAppsTextSize = homeSize(property.tvAppearance, 'guide-apps-text-size');
+  const guideCardWidth = homeSize(property.tvAppearance, 'guide-card-width');
+  const guideCardHeight = homeSize(property.tvAppearance, 'guide-card-height');
+  const guideAppWidth = homeSize(property.tvAppearance, 'guide-app-width');
+  const guideAppHeight = homeSize(property.tvAppearance, 'guide-app-height');
+  const tileStyle = (width: number | undefined, height: number | undefined): React.CSSProperties | undefined =>
+    width === undefined && height === undefined ? undefined : { width: `${width ?? 100}%`, height: `${height ?? 100}%`, justifySelf: 'start', alignSelf: 'start', minWidth: 0 };
   const [present, setPresent] = useState(open);
   const [activeTabIdx, setActiveTabIdx] = useState(designPreview === 'apps' ? TABS.findIndex(tab => tab.id === 'apps') : 0);
   const [focusZone, setFocusZone] = useState<'tabs' | 'items'>('tabs');
@@ -499,7 +505,7 @@ export function GuestGuideModal({
                 {customItems.slice(pageStart, pageStart + pageSize).map((item, offset) => {
                   const idx = pageStart + offset;
                   const focused = focusZone === 'items' && focusedItemIdx === idx;
-                  return <button type="button" key={item.id} data-testid={`custom-guide-${idx}`}
+                  return <button type="button" key={item.id} data-testid={`custom-guide-${idx}`} data-design-element="guideCard" style={tileStyle(guideCardWidth, guideCardHeight)}
                     onClick={() => { setFocusZone('items'); openCustomNode(idx); }}
                     className={`flex min-h-0 flex-col justify-center overflow-hidden rounded-md border p-4 text-left outline-none ${focused ? 'border-[#e0c997] bg-[#354a36] ring-2 ring-[#ead6a9]' : 'border-[#d5b77e]/25 bg-[#203325]'}`}>
                     <span data-design-element="guideCardTitle" style={{ ...homeOffsetStyle(property.tvAppearance, 'guideCardTitle'), ...(guideCardTitleSize === undefined ? {} : { fontSize: `${guideCardTitleSize}px` }) }} className="font-serif text-xl text-[#f4ecdf]">{item.title}</span>
@@ -520,7 +526,7 @@ export function GuestGuideModal({
                   return (
                     <button type="button" key={app.packageName}
                       ref={(el) => { itemRefs.current[idx] = el; }}
-                      data-testid={`guide-app-${idx}`} data-focused={isFocused ? 'true' : undefined}
+                      data-testid={`guide-app-${idx}`} data-design-element="guideAppTile" style={tileStyle(guideAppWidth, guideAppHeight)} data-focused={isFocused ? 'true' : undefined}
                       onClick={() => { setFocusZone('items'); setFocusedItemIdx(idx); activateApp(app); }}
                       className={`flex min-h-0 flex-col items-center justify-center gap-1 rounded-md border bg-[#243528] p-2 text-center outline-none ${
                         isFocused ? 'border-[#ead6a9] ring-2 ring-[#ead6a9]' : 'border-white/15'
@@ -545,6 +551,7 @@ export function GuestGuideModal({
                         itemRefs.current[idx] = el;
                       }}
                       data-testid={`guide-card-${idx}`}
+                      data-design-element="guideCard" style={tileStyle(guideCardWidth, guideCardHeight)}
                       data-focused={isFocused ? 'true' : undefined}
                       onClick={() => {
                         setFocusZone('items');

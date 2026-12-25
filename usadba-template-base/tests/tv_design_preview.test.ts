@@ -134,3 +134,17 @@ test('guide positions are applied consistently to repeated items, detail and app
   const apps = render('apps');
   assert.equal((apps.match(/data-design-element="guideAppsText" style="position:relative;left:7vw;top:0vh"/g) || []).length, 2);
 });
+
+test('guide and app tile sizes apply to every sample without changing default sizing', () => {
+  function render(screen: 'guide' | 'apps', appearance: import('../server/tvAppearance').TvAppearance | null) {
+    const payload = makeDesignPayload(previewMessage(property, appearance, screen))!;
+    return renderToStaticMarkup(createElement(MemoryRouter, null, createElement(TvDisplay, { designPreview: payload, designPreviewScreen: screen })));
+  }
+  const base = render('guide', null);
+  assert.doesNotMatch(base, /data-design-element="guideCard" style=/);
+  const appearance = { version: 1 as const, elements: { guideCard: { width: 80 }, guideAppTile: { width: 75, height: 70 } } };
+  const guide = render('guide', appearance);
+  assert.equal((guide.match(/data-design-element="guideCard" style="width:80%;height:100%;justify-self:start;align-self:start;min-width:0"/g) || []).length, 4);
+  const apps = render('apps', appearance);
+  assert.equal((apps.match(/data-design-element="guideAppTile" style="width:75%;height:70%;justify-self:start;align-self:start;min-width:0"/g) || []).length, 2);
+});

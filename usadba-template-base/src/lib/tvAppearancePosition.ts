@@ -19,6 +19,7 @@ export const MOVABLE_GUIDE_SHARED = [
   { id: 'guideTab', label: 'Название вкладки гида' },
 ] as const;
 export const MOVABLE_GUIDE_CARDS = [
+  { id: 'guideCard', label: 'Карточки гида' },
   { id: 'guideCardTitle', label: 'Заголовки карточек' },
   { id: 'guideCardText', label: 'Текст карточек' },
 ] as const;
@@ -26,7 +27,7 @@ export const MOVABLE_GUIDE_DETAIL = [
   { id: 'guideDetailHeading', label: 'Заголовок подробностей' },
   { id: 'guideDetailText', label: 'Текст подробностей' },
 ] as const;
-export const MOVABLE_GUIDE_APPS = [{ id: 'guideAppsText', label: 'Названия приложений' }] as const;
+export const MOVABLE_GUIDE_APPS = [{ id: 'guideAppTile', label: 'Плитки приложений' }, { id: 'guideAppsText', label: 'Названия приложений' }] as const;
 export const MOVABLE_ELEMENTS = [...MOVABLE_HOME_ELEMENTS, ...MOVABLE_STORY_ELEMENTS, ...MOVABLE_GUIDE_SHARED, ...MOVABLE_GUIDE_CARDS, ...MOVABLE_GUIDE_DETAIL, ...MOVABLE_GUIDE_APPS] as const;
 export type MovableHomeElement = typeof MOVABLE_ELEMENTS[number]['id'];
 export const OFFSET_LIMIT = 40;
@@ -38,7 +39,7 @@ export function getHomeOffset(appearance: TvAppearance | null | undefined, id: M
   return { x: validOffset(item?.offsetX), y: validOffset(item?.offsetY) };
 }
 export function setHomeOffset(appearance: TvAppearance | null, id: MovableHomeElement, offset: Offset): TvAppearance | null {
-  if (!MOVABLE_ELEMENTS.some(item => item.id === id) || !Number.isFinite(offset.x) || !Number.isFinite(offset.y) || Math.abs(offset.x) > OFFSET_LIMIT || Math.abs(offset.y) > OFFSET_LIMIT) throw new Error('Invalid position');
+  if ((id === 'guideCard' || id === 'guideAppTile') || !MOVABLE_ELEMENTS.some(item => item.id === id) || !Number.isFinite(offset.x) || !Number.isFinite(offset.y) || Math.abs(offset.x) > OFFSET_LIMIT || Math.abs(offset.y) > OFFSET_LIMIT) throw new Error('Invalid position');
   const current: TvAppearance = appearance ?? { version: 1, elements: {} };
   const elements = { ...current.elements };
   const geometry = { ...elements[id] };
