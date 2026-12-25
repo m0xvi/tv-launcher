@@ -3,7 +3,7 @@ import type { Property } from '../../../server/types';
 import type { TvAppearance } from '../../../server/tvAppearance';
 import { designPreviewScreen, previewMessage, type DesignPreviewScreen } from '../../lib/designPreview';
 import { HOME_SIZE_CONTROLS, homeSize, setHomeSize, type HomeSizeControl } from '../../lib/tvAppearanceControls';
-import { dragHomeOffset, getHomeOffset, MOVABLE_HOME_ELEMENTS, MOVABLE_STORY_ELEMENTS, MOVABLE_ELEMENTS, OFFSET_LIMIT, setHomeOffset, type MovableHomeElement } from '../../lib/tvAppearancePosition';
+import { dragHomeOffset, getHomeOffset, MOVABLE_HOME_ELEMENTS, MOVABLE_STORY_ELEMENTS, MOVABLE_GUIDE_SHARED, MOVABLE_GUIDE_CARDS, MOVABLE_GUIDE_DETAIL, MOVABLE_GUIDE_APPS, MOVABLE_ELEMENTS, OFFSET_LIMIT, setHomeOffset, type MovableHomeElement } from '../../lib/tvAppearancePosition';
 
 const PREVIEW_WIDTH = 1280;
 const PREVIEW_HEIGHT = 720;
@@ -11,6 +11,11 @@ type Box = { left: number; top: number; right: number; bottom: number; width: nu
 type Boxes = Partial<Record<MovableHomeElement, Box>>;
 type Drag = { id: MovableHomeElement; kind: 'move' | 'resize'; startX: number; startY: number; scale: number; rect: Box; appearance: TvAppearance | null; firstWidth?: number; firstHeight?: number; wifiBase?: number; firstFont?: number };
 const control = (id: HomeSizeControl['id']) => HOME_SIZE_CONTROLS.find(item => item.id === id)!;
+const TEXT_SIZE_CONTROL: Partial<Record<MovableHomeElement, HomeSizeControl['id']>> = {
+  heading: 'heading-size', text: 'text-size', clock: 'clock-size', storyHeading: 'story-heading-size', storyText: 'story-text-size',
+  guideHeading: 'guide-heading-size', guideTab: 'guide-tab-size', guideCardTitle: 'guide-card-title-size', guideCardText: 'guide-card-text-size',
+  guideDetailHeading: 'guide-detail-heading-size', guideDetailText: 'guide-detail-text-size', guideAppsText: 'guide-apps-text-size',
+};
 const roundSize = (value: number, c: HomeSizeControl) => Math.max(c.min, Math.min(c.max, Math.round((value - c.min) / c.step) * c.step + c.min));
 
 function PositionInput({ id, axis, value, onChange }: { id: MovableHomeElement; axis: 'x' | 'y'; value: TvAppearance | null; onChange: (next: TvAppearance | null) => void }) {
@@ -91,7 +96,7 @@ export function AppearancePreview({ property, value, onChange }: { property: Pro
       record.firstWidth = first?.width;
       record.firstHeight = first?.height;
     }
-    if (kind === 'resize' && (id === 'heading' || id === 'text' || id === 'clock' || id === 'storyHeading' || id === 'storyText')) {
+    if (kind === 'resize' && TEXT_SIZE_CONTROL[id]) {
       const doc = frame.current?.contentDocument;
       const target = doc?.querySelector(id === 'clock' ? '[data-design-element="clock"] > div:first-child' : `[data-design-element="${id}"]`);
       const font = target && frame.current?.contentWindow?.getComputedStyle(target).fontSize;
@@ -123,20 +128,20 @@ export function AppearancePreview({ property, value, onChange }: { property: Pro
       next = setHomeSize(next, control('button-height'), roundSize((d.firstHeight + dy / 6) * 100 / PREVIEW_HEIGHT, control('button-height')));
     } else if (d.id === 'wifi' && d.wifiBase) {
       next = setHomeSize(next, control('wifi-width'), roundSize((d.rect.width + dx) * 100 / d.wifiBase, control('wifi-width')));
-    } else if ((d.id === 'heading' || d.id === 'text' || d.id === 'clock' || d.id === 'storyHeading' || d.id === 'storyText') && d.firstFont) {
-      const fontControl = control(d.id === 'heading' ? 'heading-size' : d.id === 'text' ? 'text-size' : d.id === 'storyHeading' ? 'story-heading-size' : d.id === 'storyText' ? 'story-text-size' : 'clock-size');
+    } else if (TEXT_SIZE_CONTROL[d.id] && d.firstFont) {
+      const fontControl = control(TEXT_SIZE_CONTROL[d.id]!);
       next = setHomeSize(next, fontControl, roundSize(d.firstFont + dy, fontControl));
     }
     latest.current.onChange(next);
   }
   const finish = () => { drag.current = null; };
-  const elements = screen === 'home' ? MOVABLE_HOME_ELEMENTS : screen === 'story' ? MOVABLE_STORY_ELEMENTS : [];
+  const elements = screen === 'home' ? MOVABLE_HOME_ELEMENTS : screen === 'story' ? MOVABLE_STORY_ELEMENTS : screen === 'guide' ? [...MOVABLE_GUIDE_SHARED, ...MOVABLE_GUIDE_CARDS] : screen === 'guide-detail' ? [...MOVABLE_GUIDE_SHARED, ...MOVABLE_GUIDE_DETAIL] : [...MOVABLE_GUIDE_SHARED, ...MOVABLE_GUIDE_APPS];
   const canResize = MOVABLE_ELEMENTS.some(item => item.id === selected);
   const selectedBox = boxes[selected];
   return <section aria-label="Предпросмотр оформления" className="space-y-2">
     <h4 className="font-semibold">Предпросмотр экранов ТВ</h4>
-    <label className="block text-sm">Экран <select aria-label="Экран предпросмотра" value={screen} className="ml-2 rounded bg-neutral-950 px-2 py-1" onChange={e => { const next = designPreviewScreen(e.target.value) ?? 'home'; setScreen(next); setSelected(next === 'story' ? 'storyHeading' : 'heading'); setBoxes({}); drag.current = null; }}><option value="home">Главный экран</option><option value="story">Страница об отеле</option><option value="guide">Гид: карточки</option><option value="guide-detail">Гид: подробности</option><option value="apps">Приложения</option></select></label>
-    <p className="text-xs text-white/70">{screen === 'home' ? 'Вид 1280×720. Перетаскивайте рамки и тяните угол для изменения размера. У текста и часов угол меняет размер шрифта. Данные Wi-Fi и погоды примерные.' : screen === 'story' ? 'Вид 1280×720. Перетаскивайте рамки; угол меняет размер шрифта. Текст — пример на основе приветственного сообщения.' : 'Вид 1280×720. Карточки и приложения демонстрационные; соответствующие размеры задаются полями ниже.'}</p>
+    <label className="block text-sm">Экран <select aria-label="Экран предпросмотра" value={screen} className="ml-2 rounded bg-neutral-950 px-2 py-1" onChange={e => { const next = designPreviewScreen(e.target.value) ?? 'home'; setScreen(next); setSelected(next === 'home' ? 'heading' : next === 'story' ? 'storyHeading' : 'guideHeading'); setBoxes({}); drag.current = null; }}><option value="home">Главный экран</option><option value="story">Страница об отеле</option><option value="guide">Гид: карточки</option><option value="guide-detail">Гид: подробности</option><option value="apps">Приложения</option></select></label>
+    <p className="text-xs text-white/70">{screen === 'home' ? 'Вид 1280×720. Перетаскивайте рамки и тяните угол для изменения размера. У текста и часов угол меняет размер шрифта. Данные Wi-Fi и погоды примерные.' : screen === 'story' ? 'Вид 1280×720. Перетаскивайте рамки; угол меняет размер шрифта. Текст — пример на основе приветственного сообщения.' : 'Вид 1280×720. Перетаскивайте рамки или их угол. Изменение вкладки, карточки или названия применяется ко всем таким элементам. Данные демонстрационные.'}</p>
     <div ref={container} className="relative w-full overflow-hidden rounded-md border border-white/20 bg-[#172019]" style={{ aspectRatio: '16 / 9' }}>
       <iframe ref={frame} title="Предпросмотр оформления экрана ТВ" src="/admin/design-preview" onLoad={() => frame.current?.contentWindow?.postMessage({ type: 'hotel-tv-design-preview-hello' }, window.location.origin)} tabIndex={-1} aria-hidden="true"
         className="pointer-events-none absolute left-0 top-0 border-0" style={{ width: PREVIEW_WIDTH, height: PREVIEW_HEIGHT, transform: `scale(${scale})`, transformOrigin: 'top left' }} />

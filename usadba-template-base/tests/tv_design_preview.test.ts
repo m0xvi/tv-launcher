@@ -116,3 +116,21 @@ test('custom ornament preview uses only validated local media ID and respects co
   assert.doesNotMatch(html, /M6 86V6h80M6 53/);
   assert.equal(makeDesignPayload({ ...previewMessage(property, appearance), tvAppearance: { ...appearance, ornamentImageId: 'https://evil.test/x' } }), null);
 });
+
+test('guide positions are applied consistently to repeated items, detail and apps', () => {
+  const a = { version: 1 as const, elements: { guideHeading: { offsetX: 1 }, guideTab: { offsetY: 2 }, guideCardTitle: { offsetX: 3 }, guideCardText: { offsetY: -4 }, guideDetailHeading: { offsetX: 5 }, guideDetailText: { offsetY: -6 }, guideAppsText: { offsetX: 7 } } };
+  const render = (screen: 'guide' | 'guide-detail' | 'apps') => {
+    const payload = makeDesignPayload(previewMessage(property, a, screen))!;
+    return renderToStaticMarkup(createElement(MemoryRouter, null, createElement(TvDisplay, { designPreview: payload, designPreviewScreen: screen })));
+  };
+  const guide = render('guide');
+  assert.match(guide, /data-design-element="guideHeading" style="position:relative;left:1vw;top:0vh"/);
+  assert.equal((guide.match(/data-design-element="guideTab" style="position:relative;left:0vw;top:2vh"/g) || []).length, 8);
+  assert.equal((guide.match(/data-design-element="guideCardTitle" style="position:relative;left:3vw;top:0vh"/g) || []).length, 4);
+  assert.equal((guide.match(/data-design-element="guideCardText" style="position:relative;left:0vw;top:-4vh"/g) || []).length, 4);
+  const detail = render('guide-detail');
+  assert.match(detail, /data-design-element="guideDetailHeading" style="position:relative;left:5vw;top:0vh"/);
+  assert.match(detail, /data-design-element="guideDetailText" style="position:relative;left:0vw;top:-6vh"/);
+  const apps = render('apps');
+  assert.equal((apps.match(/data-design-element="guideAppsText" style="position:relative;left:7vw;top:0vh"/g) || []).length, 2);
+});

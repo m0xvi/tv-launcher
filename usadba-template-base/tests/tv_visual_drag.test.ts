@@ -88,7 +88,25 @@ test('preview drag and resize change only unsaved local appearance', async () =>
     await act(async () => { pointer(storyHandle, 'pointerdown', 100, 100); pointer(storyHandle, 'pointermove', 100, 110); pointer(storyHandle, 'pointerup', 100, 110); });
     assert.equal(last?.elements.storyHeading?.fontSize, 60);
     assert.equal(last?.elements.logo?.offsetX, 10);
-    for (const name of ['guide', 'guide-detail', 'apps', 'home']) {
+    await act(async () => { screen.value = 'guide'; screen.dispatchEvent(new win.Event('change', { bubbles: true })); });
+    assert.equal((messages.at(-1) as { screen: string }).screen, 'guide');
+    inside.body.insertAdjacentHTML('beforeend', '<h3 data-design-element="guideCardTitle" style="font-size:20px">Карточка</h3>');
+    inside.querySelector('[data-design-element="guideCardTitle"]')!.getBoundingClientRect = () => ({ x: 300, y: 200, left: 300, top: 200, right: 700, bottom: 260, width: 400, height: 60, toJSON: () => ({}) });
+    await act(async () => {
+      win.dispatchEvent(new win.MessageEvent('message', { origin: win.location.origin, source: frame.contentWindow, data: { type: 'hotel-tv-design-preview-updated' } }));
+      await new Promise(resolve => setTimeout(resolve, 80));
+    });
+    const card = win.document.querySelector('button[aria-label="Переместить: Заголовки карточек"]');
+    assert.ok(card);
+    await act(async () => { pointer(card, 'pointerdown', 100, 100); pointer(card, 'pointermove', 164, 118); pointer(card, 'pointerup', 164, 118); });
+    assert.equal(last?.elements.guideCardTitle?.offsetX, 10);
+    assert.equal(last?.elements.guideCardTitle?.offsetY, 5);
+    const cardHandle = win.document.querySelector('button[aria-label="Изменить размер выбранного элемента"]');
+    assert.ok(cardHandle);
+    await act(async () => { pointer(cardHandle, 'pointerdown', 100, 100); pointer(cardHandle, 'pointermove', 100, 105); pointer(cardHandle, 'pointerup', 100, 105); });
+    assert.equal(last?.elements.guideCardTitle?.fontSize, 30);
+    assert.equal(last?.elements.storyHeading?.offsetX, 10);
+    for (const name of ['guide-detail', 'apps', 'home']) {
       await act(async () => { screen.value = name; screen.dispatchEvent(new win.Event('change', { bubbles: true })); });
       assert.equal((messages.at(-1) as { screen: string }).screen, name);
     }

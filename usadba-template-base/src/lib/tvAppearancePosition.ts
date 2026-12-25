@@ -14,7 +14,20 @@ export const MOVABLE_STORY_ELEMENTS = [
   { id: 'storyHeading', label: 'Заголовок страницы об отеле' },
   { id: 'storyText', label: 'Текст страницы об отеле' },
 ] as const;
-export const MOVABLE_ELEMENTS = [...MOVABLE_HOME_ELEMENTS, ...MOVABLE_STORY_ELEMENTS] as const;
+export const MOVABLE_GUIDE_SHARED = [
+  { id: 'guideHeading', label: 'Заголовок гида' },
+  { id: 'guideTab', label: 'Название вкладки гида' },
+] as const;
+export const MOVABLE_GUIDE_CARDS = [
+  { id: 'guideCardTitle', label: 'Заголовки карточек' },
+  { id: 'guideCardText', label: 'Текст карточек' },
+] as const;
+export const MOVABLE_GUIDE_DETAIL = [
+  { id: 'guideDetailHeading', label: 'Заголовок подробностей' },
+  { id: 'guideDetailText', label: 'Текст подробностей' },
+] as const;
+export const MOVABLE_GUIDE_APPS = [{ id: 'guideAppsText', label: 'Названия приложений' }] as const;
+export const MOVABLE_ELEMENTS = [...MOVABLE_HOME_ELEMENTS, ...MOVABLE_STORY_ELEMENTS, ...MOVABLE_GUIDE_SHARED, ...MOVABLE_GUIDE_CARDS, ...MOVABLE_GUIDE_DETAIL, ...MOVABLE_GUIDE_APPS] as const;
 export type MovableHomeElement = typeof MOVABLE_ELEMENTS[number]['id'];
 export const OFFSET_LIMIT = 40;
 export type Offset = { x: number; y: number };
