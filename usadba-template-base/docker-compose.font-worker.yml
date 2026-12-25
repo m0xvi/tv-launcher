@@ -1,0 +1,27 @@
+# Optional future worker. This does not connect the application or enable uploads.
+# Use only with the base compose file, after an isolated compatibility/security review.
+services:
+  font-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.font-worker
+    environment:
+      FONT_WORKER_TOKEN: ${FONT_WORKER_TOKEN:?A separate 64-character lowercase hexadecimal worker token is required}
+    user: '10001:10001'
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=24m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    cpus: 0.75
+    pids_limit: 32
+    init: true
+    restart: unless-stopped
+    networks:
+      - font-worker-private
+networks:
+  font-worker-private:
+    internal: true

@@ -1,0 +1,15 @@
+# Separate, optional worker. Version 9.2.0 currently has this musllinux wheel only for x86_64.
+FROM python:3.12-alpine AS ots
+COPY server/fontSanitizer/requirements.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir --only-binary=:all: --require-hashes --target /opt/ots -r /tmp/requirements.txt
+
+FROM node:24-alpine
+ENV NODE_ENV=production
+RUN apk add --no-cache zlib
+COPY --from=ots /opt/ots/ots /opt/ots/ots
+COPY --from=ots /opt/ots/opentype_sanitizer.libs /opt/ots/opentype_sanitizer.libs
+COPY server/fontSanitizer /app/server/fontSanitizer
+WORKDIR /app
+USER 10001:10001
+EXPOSE 9081
+CMD ["node", "--max-old-space-size=64", "server/fontSanitizer/run.ts"]

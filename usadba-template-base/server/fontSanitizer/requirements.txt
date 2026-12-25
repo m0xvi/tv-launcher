@@ -1,0 +1,1 @@
+opentype-sanitizer==9.2.0 --hash=sha256:80cb18740e73da7f5f6d7f008a135bfef647efa1176323f0ec0e4a44c23ecf6f
