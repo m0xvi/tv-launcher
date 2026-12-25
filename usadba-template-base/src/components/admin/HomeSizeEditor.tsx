@@ -1,8 +1,8 @@
 import { Fragment, useEffect, useState } from 'react';
-import type { TvAppearance } from '../../../server/tvAppearance';
+import type { OrnamentCorner, TvAppearance } from '../../../server/tvAppearance';
 import type { Property } from '../../../server/types';
 import { AppearancePreview } from './AppearancePreview';
-import { HOME_SIZE_CONTROLS, ORNAMENT_CONTROLS, setHomeSize, setOrnamentStyle, type HomeSizeControl } from '../../lib/tvAppearanceControls';
+import { HOME_SIZE_CONTROLS, ORNAMENT_CONTROLS, homeSize, setHomeSize, setOrnamentStyle, setOrnamentCorner, type HomeSizeControl } from '../../lib/tvAppearanceControls';
 
 function SizeField({ control, value, onChange }: { control: HomeSizeControl; value: TvAppearance | null; onChange: (next: TvAppearance | null) => void }) {
   const selected = value?.elements?.[control.element]?.[control.field];
@@ -21,6 +21,39 @@ function SizeField({ control, value, onChange }: { control: HomeSizeControl; val
       <button type="button" onClick={() => { setDraft(String(control.fallback)); onChange(setHomeSize(value, control, null)); }} className="rounded border border-white/20 px-2 py-1 text-xs">Сброс</button>
     </div>
   </div>;
+}
+
+
+const CORNER_LABELS = [
+  { id: 'top-left', label: 'Верхний левый' }, { id: 'top-right', label: 'Верхний правый' },
+  { id: 'bottom-left', label: 'Нижний левый' }, { id: 'bottom-right', label: 'Нижний правый' },
+] as const;
+function CornerField({ corner, control, value, onChange }: { corner: OrnamentCorner; control: typeof ORNAMENT_CONTROLS[number]; value: TvAppearance | null; onChange: (next: TvAppearance | null) => void }) {
+  const field = control.field as 'width' | 'x' | 'y';
+  const chosen = value?.ornamentCorners?.[corner]?.[field];
+  const display = chosen ?? homeSize(value, control.id) ?? control.fallback;
+  const [draft, setDraft] = useState(String(display));
+  useEffect(() => setDraft(String(display)), [display, corner]);
+  const label = `${control.label} — выбранный угол`;
+  return <div className="rounded-xl border border-white/15 bg-black/20 p-3">
+    <div className="flex justify-between gap-2"><label htmlFor={`corner-${field}`} className="text-sm">{label}</label><span className="text-xs text-white/60">{chosen === undefined ? 'Общее значение' : `${display} ${control.unit}`}</span></div>
+    <div className="mt-2 flex items-center gap-3">
+      <input id={`corner-${field}`} aria-label={`${label}, ползунок`} className="min-w-0 flex-1" type="range" min={control.min} max={control.max} step={control.step} value={display} onChange={e => onChange(setOrnamentCorner(value, corner, field, Number(e.target.value)))} />
+      <input aria-label={`${label}, число`} className="w-20 rounded border border-white/20 bg-neutral-950 px-2 py-1" type="number" min={control.min} max={control.max} step={control.step} required value={draft} onChange={e => { setDraft(e.target.value); if (e.target.validity.valid && Number.isFinite(e.target.valueAsNumber)) onChange(setOrnamentCorner(value, corner, field, e.target.valueAsNumber)); }} />
+      <button type="button" onClick={() => onChange(setOrnamentCorner(value, corner, field, null))} className="rounded border border-white/20 px-2 py-1 text-xs">Общее</button>
+    </div>
+  </div>;
+}
+
+function CornerEditor({ value, onChange }: { value: TvAppearance | null; onChange: (next: TvAppearance | null) => void }) {
+  const [corner, setCorner] = useState<OrnamentCorner>('top-left');
+  return <fieldset className="space-y-3 rounded-xl border border-white/15 p-3">
+    <legend className="px-1 text-sm font-semibold">Отдельный угол</legend>
+    <label className="text-sm">Выберите угол <select aria-label="Выберите угол" className="ml-2 rounded bg-neutral-950 px-2 py-1" value={corner} onChange={e => { const item = CORNER_LABELS.find(c => c.id === e.target.value); if (item) setCorner(item.id); }}>{CORNER_LABELS.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
+    <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={value?.ornamentCorners?.[corner]?.visible !== false} onChange={e => onChange(setOrnamentCorner(value, corner, 'visible', e.target.checked))} /> Показывать выбранный угол</label>
+    <p className="text-xs text-white/60">Настройки выбранного угла заменяют общие. Кнопка «Общее» возвращает общий размер или отступ. Вариант «Без завитков» скрывает все углы.</p>
+    {ORNAMENT_CONTROLS.map(control => <CornerField key={control.id} corner={corner} control={control} value={value} onChange={onChange} />)}
+  </fieldset>;
 }
 
 export function HomeSizeEditor({ property, value, onChange }: { property: Property; value: TvAppearance | null; onChange: (next: TvAppearance | null) => void }) {
@@ -44,8 +77,9 @@ export function HomeSizeEditor({ property, value, onChange }: { property: Proper
     }}>
       <option value="default">Исходный</option><option value="classic">Классический</option><option value="simple">Сдержанный</option><option value="none">Без завитков</option>
     </select>
-    <p className="text-xs text-white/60">Параметры действуют одинаково на четыре угла главного экрана. Горизонтальные украшения и завитки гида не изменяются.</p>
+    <p className="text-xs text-white/60">Общие параметры действуют на все углы, если ниже не задано отдельное значение. Горизонтальные украшения и завитки гида не изменяются.</p>
     {ORNAMENT_CONTROLS.map(control => <SizeField key={control.id} control={control} value={value} onChange={onChange} />)}
+    <CornerEditor value={value} onChange={onChange} />
     <p className="text-xs text-amber-200/80">Предпросмотр гида и приложений использует примеры; настройка остальных элементов разрабатывается. После сохранения проверьте читаемость и навигацию на пилотном ТВ.</p>
   </section>;
 }

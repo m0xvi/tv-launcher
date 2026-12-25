@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import type { TvAppearance } from '../../server/tvAppearance';
+import { compactTvAppearance, type TvAppearance } from '../../server/tvAppearance';
 
 /** Only these home elements are supported by the visual editor. */
 export const MOVABLE_HOME_ELEMENTS = [
@@ -27,8 +27,7 @@ export function setHomeOffset(appearance: TvAppearance | null, id: MovableHomeEl
   if (offset.x === 0) delete geometry.offsetX; else geometry.offsetX = offset.x;
   if (offset.y === 0) delete geometry.offsetY; else geometry.offsetY = offset.y;
   if (Object.keys(geometry).length) elements[id] = geometry; else delete elements[id];
-  if (!Object.keys(elements).length && current.ornamentStyle === undefined) return null;
-  return { ...current, elements };
+  return compactTvAppearance({ ...current, elements });
 }
 export function homeOffsetStyle(appearance: TvAppearance | null | undefined, id: MovableHomeElement): CSSProperties {
   const { x, y } = getHomeOffset(appearance, id);

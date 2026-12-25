@@ -91,3 +91,17 @@ test('guide, detail and apps previews use demonstration content and unsaved size
   assert.match(apps, /font-size:22px/);
   for (const html of [guide, detail, apps]) assert.doesNotMatch(html, /PRIVATE-GUIDE|PRIVATE-DATA|PRIVATE-WIFI-PASSWORD/);
 });
+
+test('individual corner geometry inherits common values and hides only the chosen corner', () => {
+  const appearance = { version: 1 as const, elements: { ornaments: { width: 10, x: 2, y: 3 } }, ornamentCorners: { 'top-right': { width: 15, x: 0 }, 'bottom-left': { visible: false } } };
+  const input = previewMessage(property, appearance);
+  const payload = makeDesignPayload(input);
+  assert.ok(payload);
+  assert.deepEqual(payload.property.tvAppearance, appearance);
+  const html = renderToStaticMarkup(createElement(MemoryRouter, null, createElement(TvDisplay, { designPreview: payload })));
+  assert.equal((html.match(/M6 86V6h80M6 53/g) || []).length, 3);
+  assert.match(html, /left:2vw;top:3vh;width:10vh;height:10vh/);
+  assert.match(html, /right:0vw;top:3vh;width:15vh;height:15vh/);
+  assert.match(html, /right:2vw;bottom:3vh;width:10vh;height:10vh/);
+  assert.doesNotMatch(html, /left:2vw;bottom:3vh;width:10vh;height:10vh/);
+});

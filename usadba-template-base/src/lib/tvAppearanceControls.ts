@@ -1,4 +1,4 @@
-import type { AppearanceElement, AppearanceGeometry, TvAppearance } from '../../server/tvAppearance';
+import { compactTvAppearance, ORNAMENT_CORNERS, type AppearanceElement, type AppearanceGeometry, type OrnamentCorner, type OrnamentCornerSettings, type TvAppearance } from '../../server/tvAppearance';
 
 /** Explicit supported size controls: percent geometry and CSS-pixel typography. */
 export const HOME_SIZE_CONTROLS = [
@@ -33,7 +33,7 @@ export function setOrnamentStyle(appearance: TvAppearance | null, style: TvAppea
   if (style === undefined) delete next.ornamentStyle;
   else if (style === 'classic' || style === 'simple' || style === 'none') next.ornamentStyle = style;
   else throw new Error('Invalid ornament style');
-  return !Object.keys(next.elements).length && next.ornamentStyle === undefined ? null : next;
+  return compactTvAppearance(next);
 }
 
 export function setHomeSize(appearance: TvAppearance | null, control: HomeSizeControl, value: number | null): TvAppearance | null {
@@ -48,8 +48,7 @@ export function setHomeSize(appearance: TvAppearance | null, control: HomeSizeCo
   }
   if (Object.keys(geometry).length) elements[element] = geometry;
   else delete elements[element];
-  if (!Object.keys(elements).length && current.ornamentStyle === undefined) return null;
-  return { ...current, elements };
+  return compactTvAppearance({ ...current, elements });
 }
 
 /** Limit persisted values to the supported home-size controls before rendering. */
@@ -57,4 +56,20 @@ export function homeSize(appearance: TvAppearance | null | undefined, id: HomeSi
   const control = [...HOME_SIZE_CONTROLS, ...ORNAMENT_CONTROLS].find(c => c.id === id)!;
   const value = appearance?.version === 1 ? appearance.elements?.[control.element]?.[control.field] : undefined;
   return typeof value === 'number' && Number.isFinite(value) && value >= control.min && value <= control.max ? value : undefined;
+}
+
+export function setOrnamentCorner(appearance: TvAppearance | null, corner: OrnamentCorner, field: keyof OrnamentCornerSettings, value: boolean | number | null): TvAppearance | null {
+  if (!ORNAMENT_CORNERS.includes(corner)) throw new Error('Invalid corner');
+  if (value !== null && (field === 'visible' ? typeof value !== 'boolean' : !['width', 'x', 'y'].includes(field) || typeof value !== 'number' || !Number.isFinite(value) || value < (field === 'width' ? 2 : 0) || value > (field === 'width' ? 20 : 15))) throw new Error('Invalid corner setting');
+  if (!['visible', 'width', 'x', 'y'].includes(field)) throw new Error('Invalid corner field');
+  const current: TvAppearance = appearance ?? { version: 1, elements: {} };
+  const corners = { ...current.ornamentCorners };
+  const settings = { ...corners[corner] };
+  if (value === null || (field === 'visible' && value === true)) delete settings[field];
+  else if (field === 'visible' && typeof value === 'boolean') settings.visible = value;
+  else if (field !== 'visible' && typeof value === 'number') settings[field] = value;
+  if (Object.keys(settings).length) corners[corner] = settings; else delete corners[corner];
+  const next = { ...current };
+  if (Object.keys(corners).length) next.ornamentCorners = corners; else delete next.ornamentCorners;
+  return compactTvAppearance(next);
 }

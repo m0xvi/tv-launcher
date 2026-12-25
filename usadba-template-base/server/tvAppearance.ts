@@ -11,10 +11,14 @@ export interface AppearanceGeometry {
   offsetX?: number;
   offsetY?: number;
 }
+export const ORNAMENT_CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const;
+export type OrnamentCorner = typeof ORNAMENT_CORNERS[number];
+export interface OrnamentCornerSettings { visible?: boolean; width?: number; x?: number; y?: number }
 export interface TvAppearance {
   version: 1;
   elements: Partial<Record<AppearanceElement, AppearanceGeometry>>;
   ornamentStyle?: 'classic' | 'simple' | 'none';
+  ornamentCorners?: Partial<Record<OrnamentCorner, OrnamentCornerSettings>>;
 }
 
 /** Never accept free-form CSS, URLs or unbounded geometry from the admin API. */
@@ -22,8 +26,20 @@ export function validateTvAppearance(input: unknown): input is TvAppearance | nu
   if (input === null) return true; // reset to current built-in appearance
   const record = (v: unknown): v is Record<string, unknown> =>
     typeof v === 'object' && v !== null && !Array.isArray(v);
-  if (!record(input) || Object.keys(input).some(k => !['version', 'elements', 'ornamentStyle'].includes(k)) || input.version !== 1 || !record(input.elements)) return false;
+  if (!record(input) || Object.keys(input).some(k => !['version', 'elements', 'ornamentStyle', 'ornamentCorners'].includes(k)) || input.version !== 1 || !record(input.elements)) return false;
   if (input.ornamentStyle !== undefined && !['classic', 'simple', 'none'].includes(input.ornamentStyle as string)) return false;
+  if (input.ornamentCorners !== undefined) {
+    if (!record(input.ornamentCorners)) return false;
+    for (const [corner, settings] of Object.entries(input.ornamentCorners)) {
+      if (!ORNAMENT_CORNERS.includes(corner as OrnamentCorner) || !record(settings)) return false;
+      for (const [key, value] of Object.entries(settings)) {
+        if (key === 'visible') { if (typeof value !== 'boolean') return false; }
+        else if (key === 'width' || key === 'x' || key === 'y') {
+          if (typeof value !== 'number' || !Number.isFinite(value) || value < (key === 'width' ? 2 : 0) || value > (key === 'width' ? 20 : 15)) return false;
+        } else return false;
+      }
+    }
+  }
   for (const [name, value] of Object.entries(input.elements)) {
     if (!APPEARANCE_ELEMENTS.includes(name as AppearanceElement) || !record(value)) return false;
     for (const [key, number] of Object.entries(value)) {
@@ -35,4 +51,9 @@ export function validateTvAppearance(input: unknown): input is TvAppearance | nu
     if (typeof value.y === 'number' && typeof value.height === 'number' && value.y + value.height > 100) return false;
   }
   return true;
+}
+
+/** Preserve all top-level settings when removing a single default value. */
+export function compactTvAppearance(appearance: TvAppearance): TvAppearance | null {
+  return !Object.keys(appearance.elements).length && Object.keys(appearance).every(key => key === 'version' || key === 'elements') ? null : appearance;
 }

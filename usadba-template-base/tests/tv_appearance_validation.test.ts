@@ -20,6 +20,12 @@ test('appearance rejects arbitrary CSS, URLs, bad versions and unsafe geometry',
     { version: 1, elements: { heading: { x: 95, width: 10 } } },
     { version: 1, elements: { buttons: { fontSize: Infinity } } },
     { version: 1, elements: {}, ornamentStyle: 'url(evil)' },
+    { version: 1, elements: {}, ornamentCorners: { 'top-left': { width: 21 } } },
+    { version: 1, elements: {}, ornamentCorners: { 'top-left': { x: -1 } } },
+    { version: 1, elements: {}, ornamentCorners: { 'top-left': { visible: 'false' } } },
+    { version: 1, elements: {}, ornamentCorners: { 'top-left': { css: 'url(evil)' } } },
+    { version: 1, elements: {}, ornamentCorners: { bad: { visible: false } } },
+    { version: 1, elements: {}, ornamentCorners: [] },
     [], 'x',
   ];
   for (const value of bad) {

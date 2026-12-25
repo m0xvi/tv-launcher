@@ -4,14 +4,14 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import fs from 'node:fs';
 import { HomeSizeEditor } from '../src/components/admin/HomeSizeEditor';
-import { HOME_SIZE_CONTROLS, ORNAMENT_CONTROLS, homeSize, setHomeSize, setOrnamentStyle } from '../src/lib/tvAppearanceControls';
+import { HOME_SIZE_CONTROLS, ORNAMENT_CONTROLS, homeSize, setHomeSize, setOrnamentStyle, setOrnamentCorner } from '../src/lib/tvAppearanceControls';
 import { validateTvAppearance } from '../server/tvAppearance';
 
 test('home size editor exposes precise values, sliders and a separate reset for each size', () => {
   const html = renderToStaticMarkup(createElement(HomeSizeEditor, { property: {} as import('../server/types').Property, value: null, onChange: () => {} }));
   for (const control of [...HOME_SIZE_CONTROLS, ...ORNAMENT_CONTROLS]) assert.match(html, new RegExp(control.label));
-  assert.equal((html.match(/type="range"/g) || []).length, HOME_SIZE_CONTROLS.length + ORNAMENT_CONTROLS.length);
-  assert.equal((html.match(/type="number"/g) || []).length, HOME_SIZE_CONTROLS.length + ORNAMENT_CONTROLS.length + 2);
+  assert.equal((html.match(/type="range"/g) || []).length, HOME_SIZE_CONTROLS.length + ORNAMENT_CONTROLS.length * 2);
+  assert.equal((html.match(/type="number"/g) || []).length, HOME_SIZE_CONTROLS.length + ORNAMENT_CONTROLS.length * 2 + 2);
   assert.equal((html.match(/>Сброс<\/button>/g) || []).length, HOME_SIZE_CONTROLS.length + ORNAMENT_CONTROLS.length);
   assert.match(html, /Сдержанный/);
 });
@@ -58,4 +58,28 @@ test('ornament controls preserve unrelated settings and reset individually', () 
   assert.equal(setOrnamentStyle(setOrnamentStyle(null, 'none'), undefined), null);
   assert.throws(() => setOrnamentStyle(null, 'url(bad)' as never));
   assert.throws(() => setHomeSize(null, ORNAMENT_CONTROLS[0], 21));
+});
+
+test('per-corner edits inherit and reset without deleting other settings', async () => {
+  const { setHomeOffset } = await import('../src/lib/tvAppearancePosition');
+  let value = setOrnamentCorner(null, 'top-left', 'visible', false);
+  assert.equal(validateTvAppearance(value), true);
+  value = setHomeSize(value, HOME_SIZE_CONTROLS[0], 55);
+  value = setHomeSize(value, HOME_SIZE_CONTROLS[0], null);
+  assert.equal(value?.ornamentCorners?.['top-left']?.visible, false);
+  value = setHomeOffset(value, 'logo', { x: 2, y: 0 });
+  value = setHomeOffset(value, 'logo', { x: 0, y: 0 });
+  assert.equal(value?.ornamentCorners?.['top-left']?.visible, false);
+  value = setOrnamentStyle(value, 'simple');
+  value = setOrnamentCorner(value, 'top-right', 'width', 15);
+  value = setOrnamentCorner(value, 'top-right', 'x', 0);
+  value = setOrnamentCorner(value, 'top-right', 'y', 3);
+  assert.equal(validateTvAppearance(value), true);
+  value = setOrnamentCorner(value, 'top-right', 'x', null);
+  assert.equal(value?.ornamentCorners?.['top-right']?.width, 15);
+  assert.equal(value?.ornamentStyle, 'simple');
+  assert.throws(() => setOrnamentCorner(value, 'top-left', 'width', 21));
+  assert.throws(() => setOrnamentCorner(value, 'top-left', 'visible', 1));
+  assert.throws(() => setOrnamentCorner(value, 'bad' as never, 'width', 8));
+  assert.equal(setOrnamentCorner(setOrnamentCorner(null, 'bottom-left', 'visible', false), 'bottom-left', 'visible', true), null);
 });

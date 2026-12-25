@@ -495,9 +495,12 @@ export function TvDisplay({ designPreview, designPreviewScreen = 'home' }: { des
 
       {property.tvAppearance?.ornamentStyle !== 'none' && <div aria-hidden="true" data-testid="home-corners" className="tv-home-scene pointer-events-none absolute inset-0 z-[1] text-[#d5b77e]/55">
         {(['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const).map(corner => {
-          const x = homeSize(property.tvAppearance, 'ornament-inset-x');
-          const y = homeSize(property.tvAppearance, 'ornament-inset-y');
-          const size = homeSize(property.tvAppearance, 'ornament-size');
+          const settings = property.tvAppearance?.version === 1 ? property.tvAppearance.ornamentCorners?.[corner] : undefined;
+          if (settings?.visible === false) return null;
+          const valid = (n: unknown, min: number, max: number) => typeof n === 'number' && Number.isFinite(n) && n >= min && n <= max ? n : undefined;
+          const x = valid(settings?.x, 0, 15) ?? homeSize(property.tvAppearance, 'ornament-inset-x');
+          const y = valid(settings?.y, 0, 15) ?? homeSize(property.tvAppearance, 'ornament-inset-y');
+          const size = valid(settings?.width, 2, 20) ?? homeSize(property.tvAppearance, 'ornament-size');
           const style = {
             [corner.endsWith('left') ? 'left' : 'right']: x === undefined ? undefined : `${x}vw`,
             [corner.startsWith('top') ? 'top' : 'bottom']: y === undefined ? undefined : `${y}vh`,
