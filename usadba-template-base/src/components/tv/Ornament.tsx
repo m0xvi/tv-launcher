@@ -1,7 +1,13 @@
 /** Original, purely decorative flourishes; no external image assets or guest data. */
-export function CornerOrnament({ className = '' }: { className?: string }) {
+export function CornerOrnament({ className = '', variant = 'classic', style }: { className?: string; variant?: 'classic' | 'simple'; style?: import('react').CSSProperties }) {
+  if (variant === 'simple') return (
+    <svg aria-hidden="true" focusable="false" viewBox="0 0 120 120" fill="none" style={style} className={`pointer-events-none ${className}`}>
+      <path d="M6 86V6h80M6 46c4-17 17-28 34-28M18 6c0 7-5 12-12 12" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="6" cy="6" r="2" fill="currentColor" />
+    </svg>
+  );
   return (
-    <svg aria-hidden="true" focusable="false" viewBox="0 0 120 120" fill="none" className={`pointer-events-none ${className}`}>
+    <svg aria-hidden="true" focusable="false" viewBox="0 0 120 120" fill="none" style={style} className={`pointer-events-none ${className}`}>
       <g stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round">
         <path d="M6 86V6h80M6 53c4-21 17-32 37-32 17 0 24 10 18 19-5 7-17 5-16-3 1-5 7-7 10-3" />
         <path d="M6 53c4 13 14 18 24 13 7-4 7-13 2-16-4-3-10 0-8 5M43 21c7-10 18-13 29-9M20 39c-4-9-2-16 6-20-1 9-3 16-6 20ZM34 27c-1-8 3-13 10-14-3 7-6 11-10 14Z" />

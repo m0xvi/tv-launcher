@@ -4,15 +4,16 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import fs from 'node:fs';
 import { HomeSizeEditor } from '../src/components/admin/HomeSizeEditor';
-import { HOME_SIZE_CONTROLS, homeSize, setHomeSize } from '../src/lib/tvAppearanceControls';
+import { HOME_SIZE_CONTROLS, ORNAMENT_CONTROLS, homeSize, setHomeSize, setOrnamentStyle } from '../src/lib/tvAppearanceControls';
 import { validateTvAppearance } from '../server/tvAppearance';
 
 test('home size editor exposes precise values, sliders and a separate reset for each size', () => {
   const html = renderToStaticMarkup(createElement(HomeSizeEditor, { property: {} as import('../server/types').Property, value: null, onChange: () => {} }));
-  for (const control of HOME_SIZE_CONTROLS) assert.match(html, new RegExp(control.label));
-  assert.equal((html.match(/type="range"/g) || []).length, HOME_SIZE_CONTROLS.length);
-  assert.equal((html.match(/type="number"/g) || []).length, HOME_SIZE_CONTROLS.length + 2);
-  assert.equal((html.match(/>Сброс<\/button>/g) || []).length, HOME_SIZE_CONTROLS.length);
+  for (const control of [...HOME_SIZE_CONTROLS, ...ORNAMENT_CONTROLS]) assert.match(html, new RegExp(control.label));
+  assert.equal((html.match(/type="range"/g) || []).length, HOME_SIZE_CONTROLS.length + ORNAMENT_CONTROLS.length);
+  assert.equal((html.match(/type="number"/g) || []).length, HOME_SIZE_CONTROLS.length + ORNAMENT_CONTROLS.length + 2);
+  assert.equal((html.match(/>Сброс<\/button>/g) || []).length, HOME_SIZE_CONTROLS.length + ORNAMENT_CONTROLS.length);
+  assert.match(html, /Сдержанный/);
 });
 
 test('size edits and individual reset preserve unrelated settings', () => {
@@ -39,4 +40,22 @@ test('TV views use each bounded value without changing home transition or sideba
   for (const control of HOME_SIZE_CONTROLS) assert.ok((src + guide).includes(`homeSize(property.tvAppearance, '${control.id}')`));
   assert.match(src, /data-testid="tv-hotel-story"/);
   assert.match(src, /data-testid=\{`side-nav-\$\{item.id\}`\}/);
+});
+
+test('ornament controls preserve unrelated settings and reset individually', () => {
+  const base = { version: 1 as const, elements: { heading: { fontSize: 55 } } };
+  let value = setOrnamentStyle(base, 'simple');
+  value = setHomeSize(value, ORNAMENT_CONTROLS[0], 12);
+  value = setHomeSize(value, ORNAMENT_CONTROLS[1], 0);
+  value = setHomeSize(value, ORNAMENT_CONTROLS[2], 4);
+  assert.equal(validateTvAppearance(value), true);
+  assert.equal(homeSize(value, 'ornament-size'), 12);
+  assert.equal(homeSize(value, 'ornament-inset-x'), 0);
+  value = setHomeSize(value, ORNAMENT_CONTROLS[0], null);
+  assert.equal(value?.elements.heading?.fontSize, 55);
+  assert.equal(value?.elements.ornaments?.x, 0);
+  assert.equal(value?.ornamentStyle, 'simple');
+  assert.equal(setOrnamentStyle(setOrnamentStyle(null, 'none'), undefined), null);
+  assert.throws(() => setOrnamentStyle(null, 'url(bad)' as never));
+  assert.throws(() => setHomeSize(null, ORNAMENT_CONTROLS[0], 21));
 });

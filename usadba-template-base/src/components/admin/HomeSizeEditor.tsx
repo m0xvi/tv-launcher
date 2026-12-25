@@ -2,7 +2,7 @@ import { Fragment, useEffect, useState } from 'react';
 import type { TvAppearance } from '../../../server/tvAppearance';
 import type { Property } from '../../../server/types';
 import { AppearancePreview } from './AppearancePreview';
-import { HOME_SIZE_CONTROLS, setHomeSize, type HomeSizeControl } from '../../lib/tvAppearanceControls';
+import { HOME_SIZE_CONTROLS, ORNAMENT_CONTROLS, setHomeSize, setOrnamentStyle, type HomeSizeControl } from '../../lib/tvAppearanceControls';
 
 function SizeField({ control, value, onChange }: { control: HomeSizeControl; value: TvAppearance | null; onChange: (next: TvAppearance | null) => void }) {
   const selected = value?.elements?.[control.element]?.[control.field];
@@ -36,6 +36,16 @@ export function HomeSizeEditor({ property, value, onChange }: { property: Proper
       {index === 10 && <h4 className="border-b border-white/10 pb-2 font-semibold text-amber-200">Гид и приложения</h4>}
       <SizeField control={control} value={value} onChange={onChange} />
     </Fragment>)}
+    <h4 className="border-b border-white/10 pb-2 font-semibold text-amber-200">Угловые завитки главного экрана</h4>
+    <label htmlFor="tv-ornament-style" className="block text-sm font-medium">Вариант завитков</label>
+    <select id="tv-ornament-style" className="rounded border border-white/20 bg-neutral-950 px-3 py-2" value={value?.ornamentStyle ?? 'default'} onChange={e => {
+      const style = e.target.value;
+      if (style === 'default' || style === 'classic' || style === 'simple' || style === 'none') onChange(setOrnamentStyle(value, style === 'default' ? undefined : style));
+    }}>
+      <option value="default">Исходный</option><option value="classic">Классический</option><option value="simple">Сдержанный</option><option value="none">Без завитков</option>
+    </select>
+    <p className="text-xs text-white/60">Параметры действуют одинаково на четыре угла главного экрана. Горизонтальные украшения и завитки гида не изменяются.</p>
+    {ORNAMENT_CONTROLS.map(control => <SizeField key={control.id} control={control} value={value} onChange={onChange} />)}
     <p className="text-xs text-amber-200/80">Предпросмотр остальных экранов и настройки остальных элементов разрабатываются. После сохранения проверьте читаемость и навигацию на пилотном ТВ.</p>
   </section>;
 }

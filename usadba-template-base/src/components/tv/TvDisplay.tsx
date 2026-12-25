@@ -492,12 +492,20 @@ export function TvDisplay({ designPreview }: { designPreview?: TvPayload } = {})
         </div>
       )}
 
-      <div aria-hidden="true" className="tv-home-scene pointer-events-none absolute inset-0 z-[1] text-[#d5b77e]/55">
-        <CornerOrnament className="absolute left-[1.2vw] top-[1.5vh] h-[8vh] w-[8vh]" />
-        <CornerOrnament className="absolute right-[1.2vw] top-[1.5vh] h-[8vh] w-[8vh] -scale-x-100" />
-        <CornerOrnament className="absolute bottom-[1.5vh] left-[1.2vw] h-[8vh] w-[8vh] -scale-y-100" />
-        <CornerOrnament className="absolute bottom-[1.5vh] right-[1.2vw] h-[8vh] w-[8vh] rotate-180" />
-      </div>
+      {property.tvAppearance?.ornamentStyle !== 'none' && <div aria-hidden="true" data-testid="home-corners" className="tv-home-scene pointer-events-none absolute inset-0 z-[1] text-[#d5b77e]/55">
+        {(['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const).map(corner => {
+          const x = homeSize(property.tvAppearance, 'ornament-inset-x');
+          const y = homeSize(property.tvAppearance, 'ornament-inset-y');
+          const size = homeSize(property.tvAppearance, 'ornament-size');
+          const style = {
+            [corner.endsWith('left') ? 'left' : 'right']: x === undefined ? undefined : `${x}vw`,
+            [corner.startsWith('top') ? 'top' : 'bottom']: y === undefined ? undefined : `${y}vh`,
+            width: size === undefined ? undefined : `${size}vh`, height: size === undefined ? undefined : `${size}vh`,
+          };
+          const position = corner === 'top-left' ? 'left-[1.2vw] top-[1.5vh]' : corner === 'top-right' ? 'right-[1.2vw] top-[1.5vh] -scale-x-100' : corner === 'bottom-left' ? 'bottom-[1.5vh] left-[1.2vw] -scale-y-100' : 'bottom-[1.5vh] right-[1.2vw] rotate-180';
+          return <CornerOrnament key={corner} variant={property.tvAppearance?.ornamentStyle === 'simple' ? 'simple' : 'classic'} style={style} className={`absolute h-[8vh] w-[8vh] ${position}`} />;
+        })}
+      </div>}
 
       {resolvedMode !== 'checkout' && (!hotelInfoOpen || sideIndex !== null) && (
         <nav data-design-element="sidebar" style={homeOffsetStyle(property.tvAppearance, 'sidebar')} aria-label="Основные разделы" className="tv-side-nav absolute left-[0.6vw] top-1/2 z-20 flex -translate-y-1/2 flex-col gap-3">

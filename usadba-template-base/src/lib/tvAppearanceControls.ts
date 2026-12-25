@@ -20,7 +20,21 @@ export const HOME_SIZE_CONTROLS = [
   { id: 'guide-detail-text-size', label: 'Текст подробностей', element: 'guideDetailText', field: 'fontSize', min: 12, max: 40, step: 1, fallback: 20, unit: 'px' },
   { id: 'guide-apps-text-size', label: 'Названия приложений', element: 'guideAppsText', field: 'fontSize', min: 10, max: 24, step: 1, fallback: 14, unit: 'px' },
 ] as const;
-export type HomeSizeControl = typeof HOME_SIZE_CONTROLS[number];
+export const ORNAMENT_CONTROLS = [
+  { id: 'ornament-size', label: 'Размер угловых завитков', element: 'ornaments', field: 'width', min: 2, max: 20, step: 0.5, fallback: 8, unit: '% высоты экрана' },
+  { id: 'ornament-inset-x', label: 'Отступ завитков по горизонтали', element: 'ornaments', field: 'x', min: 0, max: 15, step: 0.1, fallback: 1.2, unit: '% ширины экрана' },
+  { id: 'ornament-inset-y', label: 'Отступ завитков по вертикали', element: 'ornaments', field: 'y', min: 0, max: 15, step: 0.1, fallback: 1.5, unit: '% высоты экрана' },
+] as const;
+export type HomeSizeControl = typeof HOME_SIZE_CONTROLS[number] | typeof ORNAMENT_CONTROLS[number];
+
+export function setOrnamentStyle(appearance: TvAppearance | null, style: TvAppearance['ornamentStyle']): TvAppearance | null {
+  const current: TvAppearance = appearance ?? { version: 1, elements: {} };
+  const next = { ...current };
+  if (style === undefined) delete next.ornamentStyle;
+  else if (style === 'classic' || style === 'simple' || style === 'none') next.ornamentStyle = style;
+  else throw new Error('Invalid ornament style');
+  return !Object.keys(next.elements).length && next.ornamentStyle === undefined ? null : next;
+}
 
 export function setHomeSize(appearance: TvAppearance | null, control: HomeSizeControl, value: number | null): TvAppearance | null {
   const current: TvAppearance = appearance ?? { version: 1, elements: {} };
@@ -40,7 +54,7 @@ export function setHomeSize(appearance: TvAppearance | null, control: HomeSizeCo
 
 /** Limit persisted values to the supported home-size controls before rendering. */
 export function homeSize(appearance: TvAppearance | null | undefined, id: HomeSizeControl['id']): number | undefined {
-  const control = HOME_SIZE_CONTROLS.find(c => c.id === id)!;
+  const control = [...HOME_SIZE_CONTROLS, ...ORNAMENT_CONTROLS].find(c => c.id === id)!;
   const value = appearance?.version === 1 ? appearance.elements?.[control.element]?.[control.field] : undefined;
   return typeof value === 'number' && Number.isFinite(value) && value >= control.min && value <= control.max ? value : undefined;
 }

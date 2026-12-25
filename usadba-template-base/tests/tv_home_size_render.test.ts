@@ -25,7 +25,7 @@ test('offline-cached home renders saved dimensions and falls back when absent', 
     };
     const defaults = render();
     assert.doesNotMatch(defaults, /font-size:55px/);
-    property.tvAppearance = { version: 1, elements: { heading: { fontSize: 55, offsetX: -3, offsetY: 5 }, text: { fontSize: 28 }, clock: { fontSize: 38 }, buttons: { height: 7, width: 6 }, wifi: { width: 80 }, sidebar: { offsetX: 2, offsetY: -1 } } };
+    property.tvAppearance = { version: 1, elements: { heading: { fontSize: 55, offsetX: -3, offsetY: 5 }, text: { fontSize: 28 }, clock: { fontSize: 38 }, buttons: { height: 7, width: 6 }, wifi: { width: 80 }, sidebar: { offsetX: 2, offsetY: -1 }, ornaments: { width: 10, x: 2, y: 3 } }, ornamentStyle: 'simple' };
     const changed = render();
     assert.match(changed, /position:relative;left:-3vw;top:5vh;font-size:55px/);
     assert.match(changed, /margin-left:2vw;margin-top:-1vh/);
@@ -34,6 +34,8 @@ test('offline-cached home renders saved dimensions and falls back when absent', 
     assert.match(changed, /height:7vh;width:6vw/);
     assert.match(changed, /width:80%/);
     assert.match(changed, /Guest WiFi/);
+    assert.equal((changed.match(/M6 86V6h80M6 46/g) || []).length, 4);
+    assert.match(changed, /left:2vw;top:3vh;width:10vh;height:10vh/);
   } finally {
     globalThis.localStorage = originalStorage;
     resetDbConnection();

@@ -35,3 +35,19 @@ test('isolated preview reuses real TV component with unsaved sizes and sample da
   assert.match(adminHtml, /Предпросмотр главного экрана/);
   assert.match(adminHtml, /\/admin\/design-preview/);
 });
+
+test('built-in corners render in isolated preview with geometry and can be hidden', () => {
+  function render(appearance: import('../server/tvAppearance').TvAppearance | null) {
+    const payload = makeDesignPayload(previewMessage(property, appearance));
+    assert.ok(payload);
+    return renderToStaticMarkup(createElement(MemoryRouter, null, createElement(TvDisplay, { designPreview: payload })));
+  }
+  const defaults = render(null);
+  assert.equal((defaults.match(/M6 86V6h80M6 53/g) || []).length, 4);
+  const edited = render({ version: 1, ornamentStyle: 'simple', elements: { ornaments: { width: 12, x: 0, y: 3 } } });
+  assert.equal((edited.match(/M6 86V6h80M6 46/g) || []).length, 4);
+  assert.match(edited, /left:0vw;top:3vh;width:12vh;height:12vh/);
+  assert.match(edited, /right:0vw;bottom:3vh;width:12vh;height:12vh/);
+  assert.doesNotMatch(render({ version: 1, ornamentStyle: 'none', elements: {} }), /data-testid="home-corners"/);
+  assert.match(defaults, /data-testid="side-nav-/);
+});
