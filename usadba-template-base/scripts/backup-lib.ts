@@ -14,7 +14,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 export const DB_FILE = 'hotel-tv.db';
-const COUNT_TABLES = ['properties', 'rooms', 'users', 'guests', 'reservations', 'devices', 'media_assets', 'audit_logs'];
+const COUNT_TABLES = ['properties', 'rooms', 'users', 'guests', 'reservations', 'devices', 'media_assets', 'tv_fonts', 'audit_logs'];
 
 export function dataPaths(env: NodeJS.ProcessEnv = process.env, cwd = process.cwd()) {
   const dataDir = path.resolve(cwd, 'data');
