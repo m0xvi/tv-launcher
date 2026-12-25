@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import multer from 'multer';
 import { productionConfigWarnings, trustProxySetting } from './config-check.js';
 import { reencodeUploadedImage } from './images.js';
-import { deleteUnusedPropertyFont, listPropertyFonts, storeSanitizedFont } from './fontStorage.js';
+import { deleteUnusedPropertyFont, getPropertyFont, listPropertyFonts, storeSanitizedFont, type StoredFontInfo } from './fontStorage.js';
 import { fontWorkerConfigured, requestSanitizedFont } from './fontSanitizer/client.js';
 import { MAX_FONT_INPUT_BYTES } from './fontSanitizer/sanitize.js';
 import crypto from 'node:crypto';
@@ -459,7 +459,9 @@ export function createApp() {
     const user = getUserById(preview.sub);
     const room = getRoomById(roomId);
     if (!user || !room) return false;
-    return user.role === 'super_admin' || !user.propertyId || user.propertyId === room.propertyId;
+    // Preview tokens must respect the current account state and tenant scope, too.
+    if (!getDb().prepare('SELECT 1 FROM users WHERE id = ? AND is_active = 1').get(user.id)) return false;
+    return user.role === 'super_admin' || Boolean(user.propertyId && user.propertyId === room.propertyId);
   }
 
   type TvAccess = 'device' | 'preview' | 'admin';
@@ -481,6 +483,30 @@ export function createApp() {
   function physicalDisplays(roomId: string): Response[] {
     return Array.from(roomClients.get(roomId) ?? []).filter((r) => !previewResponses.has(r));
   }
+
+  /** Font files are private to authorized screens and administrators, never public URLs. */
+  function sendFont(res: Response, font: StoredFontInfo & { data: Buffer }) {
+    res.setHeader('Content-Type', font.mime);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.vary('Authorization'); res.vary('X-Device-Token'); res.vary('X-Preview-Token');
+    res.send(font.data);
+  }
+
+  app.get('/api/tv/:roomId/fonts/:fontId', (req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    const room = getRoomById(req.params.roomId);
+    if (!room || !resolveTvAccess(req, room.id)) { res.status(401).json({ error: 'Valid room access required' }); return; }
+    const property = getPropertyById(room.propertyId);
+    const chosen = property?.tvAppearance?.customFonts;
+    if (!property || isPropertyArchived(property.id) || (chosen?.body !== req.params.fontId && chosen?.display !== req.params.fontId)) {
+      res.status(404).json({ error: 'Selected font not found' }); return;
+    }
+    const font = getPropertyFont(property.id, req.params.fontId);
+    if (!font) { res.status(404).json({ error: 'Selected font not found' }); return; }
+    sendFont(res, font);
+  });
 
   // ---------- HEALTH & AUTH ENDPOINTS ----------
 
@@ -1768,6 +1794,15 @@ export function createApp() {
     if (!getPropertyById(req.params.propertyId) || !canAccessProperty(req, req.params.propertyId)) { res.status(404).json({ error: 'Property not found or unauthorized' }); return; }
     res.setHeader('Cache-Control', 'no-store');
     res.json({ fonts: listPropertyFonts(req.params.propertyId) });
+  });
+  // Admin-only bytes support a future unsaved preview without exposing private links.
+  app.get('/api/admin/properties/:propertyId/fonts/:fontId', requireAuth(['super_admin', 'manager']), (req: AuthedRequest, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    const propertyId = req.params.propertyId;
+    if (!getPropertyById(propertyId) || !canAccessProperty(req, propertyId)) { res.status(404).json({ error: 'Property not found or unauthorized' }); return; }
+    const font = getPropertyFont(propertyId, req.params.fontId);
+    if (!font) { res.status(404).json({ error: 'Font not found' }); return; }
+    sendFont(res, font);
   });
   app.delete('/api/admin/properties/:propertyId/fonts/:fontId', requireAuth(['super_admin', 'manager']), (req: AuthedRequest, res) => {
     const propertyId = req.params.propertyId;

@@ -1,0 +1,76 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { AddressInfo } from 'node:net';
+
+test('font delivery requires room credentials, selection, ownership and a live preview account', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hotel-font-access-'));
+  process.env.DB_PATH = path.join(tmp, 'db.sqlite'); process.env.UPLOADS_DIR = path.join(tmp, 'uploads');
+  process.env.JWT_SECRET = 'font-access-test-secret-with-enough-randomness';
+  process.env.DEFAULT_ADMIN_PASSWORD = 'temporary-font-access-password';
+  const db = await import('../server/db');
+  const { storeSanitizedFont } = await import('../server/fontStorage');
+  const { issueUserToken, issueDeviceToken, issuePreviewToken } = await import('../server/auth');
+  const { createApp } = await import('../server/index');
+  const a = db.addProperty({ name: 'Font access A', type: 'hotel' });
+  const b = db.addProperty({ name: 'Font access B', type: 'hotel' });
+  const room = db.addRoom(a.id, 'A1', '1')!; const otherRoom = db.addRoom(b.id, 'B1', '1')!;
+  const admin = db.createUser({ email: 'access-a@example.test', name: 'A', password: 'password-12345', role: 'manager', propertyId: a.id });
+  const other = db.createUser({ email: 'access-b@example.test', name: 'B', password: 'password-12345', role: 'manager', propertyId: b.id });
+  const desk = db.createUser({ email: 'access-desk@example.test', name: 'Desk', password: 'password-12345', role: 'receptionist', propertyId: a.id });
+  const unscoped = db.createUser({ email: 'access-unscoped@example.test', name: 'Unscoped', password: 'password-12345', role: 'manager', propertyId: null });
+  const adminToken = issueUserToken(admin); const otherToken = issueUserToken(other); const deskToken = issueUserToken(desk);
+  // Fake bounded bytes test access policy only; sanitization is exercised by separate OTS tests.
+  const bytes = Buffer.from('000100000000000000000000', 'hex');
+  const selected = storeSanitizedFont(a.id, { ok: true, mime: 'font/ttf', data: bytes });
+  const draft = storeSanitizedFont(a.id, { ok: true, mime: 'font/ttf', data: bytes });
+  const foreign = storeSanitizedFont(b.id, { ok: true, mime: 'font/ttf', data: bytes });
+  db.updateProperty(a.id, { tvAppearance: { version: 1, elements: {}, customFonts: { body: selected.id } } });
+  db.updateProperty(b.id, { tvAppearance: { version: 1, elements: {}, customFonts: { display: foreign.id } } });
+  const deviceToken = issueDeviceToken(room.id);
+  const device = db.registerDeviceSession({ propertyId: a.id, roomId: room.id, roomName: room.name, platform: 'smart-tv', rawToken: deviceToken });
+  const preview = issuePreviewToken(room.id, admin.id).token;
+  const unscopedPreview = issuePreviewToken(room.id, unscoped.id).token;
+  const server = createApp().app.listen(0); await new Promise<void>(resolve => server.once('listening', resolve));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const tv = (roomId: string, id: string) => `${base}/api/tv/${roomId}/fonts/${id}`;
+  const adminFont = (propertyId: string, id: string) => `${base}/api/admin/properties/${propertyId}/fonts/${id}`;
+  try {
+    assert.equal((await fetch(tv(room.id, selected.id))).status, 401);
+    assert.equal((await fetch(`${tv(room.id, selected.id)}?deviceToken=${encodeURIComponent(deviceToken)}`)).status, 401);
+    assert.equal((await fetch(tv(otherRoom.id, foreign.id), { headers: { 'X-Device-Token': deviceToken } })).status, 401);
+    assert.equal((await fetch(tv(room.id, selected.id), { headers: { Authorization: `Bearer ${otherToken}` } })).status, 401);
+    assert.equal((await fetch(tv(room.id, selected.id), { headers: { 'X-Preview-Token': unscopedPreview } })).status, 401);
+    assert.equal((await fetch(`${base}/api/tv/${room.id}`, { headers: { 'X-Preview-Token': unscopedPreview } })).status, 401);
+    assert.equal((await fetch(tv(room.id, draft.id), { headers: { 'X-Device-Token': deviceToken } })).status, 404);
+    assert.equal((await fetch(tv(room.id, foreign.id), { headers: { 'X-Device-Token': deviceToken } })).status, 404);
+    const response = await fetch(tv(room.id, selected.id), { headers: { 'X-Device-Token': deviceToken } });
+    assert.equal(response.status, 200); assert.equal(response.headers.get('content-type'), 'font/ttf');
+    assert.equal(response.headers.get('cache-control'), 'private, no-store');
+    assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+    assert.match(response.headers.get('vary')!, /X-Device-Token/i);
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()), bytes);
+    assert.equal((await fetch(tv(room.id, selected.id), { headers: { 'X-Preview-Token': preview } })).status, 200);
+    assert.equal((await fetch(adminFont(a.id, draft.id), { headers: { Authorization: `Bearer ${adminToken}` } })).status, 200);
+    assert.equal((await fetch(adminFont(a.id, draft.id), { headers: { Authorization: `Bearer ${deskToken}` } })).status, 403);
+    assert.equal((await fetch(adminFont(a.id, selected.id), { headers: { Authorization: `Bearer ${otherToken}` } })).status, 404);
+    assert.equal((await fetch(adminFont(a.id, foreign.id), { headers: { Authorization: `Bearer ${adminToken}` } })).status, 404);
+    db.getDb().prepare('UPDATE users SET is_active = 0 WHERE id = ?').run(admin.id);
+    assert.equal((await fetch(tv(room.id, selected.id), { headers: { 'X-Preview-Token': preview } })).status, 401);
+    assert.equal((await fetch(`${base}/api/tv/${room.id}`, { headers: { 'X-Preview-Token': preview } })).status, 401);
+    db.getDb().prepare('UPDATE users SET is_active = 1 WHERE id = ?').run(admin.id);
+    db.updateProperty(a.id, { tvAppearance: { version: 1, elements: {}, customFonts: { display: draft.id } } });
+    assert.equal((await fetch(tv(room.id, selected.id), { headers: { 'X-Device-Token': deviceToken } })).status, 404);
+    assert.equal((await fetch(tv(room.id, draft.id), { headers: { 'X-Device-Token': deviceToken } })).status, 200);
+    db.archiveProperty(a.id);
+    assert.notEqual((await fetch(tv(room.id, draft.id), { headers: { 'X-Device-Token': deviceToken } })).status, 200);
+    db.restoreProperty(a.id);
+    db.revokeDevice(device.id);
+    assert.equal((await fetch(tv(room.id, draft.id), { headers: { 'X-Device-Token': deviceToken } })).status, 401);
+  } finally {
+    server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
+    db.resetDbConnection(); fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
