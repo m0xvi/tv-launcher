@@ -48,6 +48,11 @@ test('experimental font upload is disabled by default, scoped, bounded and saves
     assert.equal((await disabledList.json() as { uploadConfigured: boolean }).uploadConfigured, false);
     process.env.FONT_UPLOADS_ENABLED = '1'; process.env.FONT_WORKER_TOKEN = workerToken;
     assert.equal((await original(url(a.id), { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: input })).status, 401);
+    // Malformed or oversized JSON must not reach the global parser before authorization/type checks.
+    const jsonUrl = `${base}/API/ADMIN/PROPERTIES/${a.id}/FONTS/`;
+    assert.equal((await original(jsonUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{' })).status, 401);
+    assert.equal((await original(jsonUrl, { method: 'POST', headers: { Authorization: `Bearer ${managerToken}`, 'Content-Type': 'application/json' }, body: '{' })).status, 415);
+    assert.equal((await original(url(a.id), { method: 'POST', headers: { Authorization: `Bearer ${managerToken}`, 'Content-Type': 'application/json' }, body: 'x'.repeat(10 * 1024 * 1024 + 1) })).status, 415);
     assert.equal((await upload(a.id, deskToken)).status, 403);
     assert.equal((await upload(a.id, otherToken)).status, 404);
     assert.equal((await upload(a.id, managerToken, input, 'text/plain')).status, 415);

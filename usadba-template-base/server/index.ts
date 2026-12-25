@@ -200,7 +200,13 @@ export function createApp() {
   // PMS webhook secrets are per property and stored hashed (AUD-003); there is no global secret.
 
   app.use(cors());
-  app.use(express.json({ limit: '10mb' }));
+  const jsonBody = express.json({ limit: '10mb' });
+  app.use((req, res, next) => {
+    // The font upload route authenticates and rejects non-binary content before reading a body.
+    // Match Express's case-insensitive, optional-trailing-slash route semantics.
+    if (req.method === 'POST' && /^\/api\/admin\/properties\/[^/]+\/fonts\/?$/i.test(req.path)) return next();
+    return jsonBody(req, res, next);
+  });
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     next();
