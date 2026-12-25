@@ -5,6 +5,7 @@ const AdminDashboard = lazy(() => import('./components/admin/AdminDashboard').th
 import { GuestConciergePage } from './components/guest/GuestConciergePage';
 import { PairingScreen } from './components/tv/PairingScreen';
 import { TvDisplay } from './components/tv/TvDisplay';
+import { DesignPreviewPage } from './components/admin/DesignPreviewPage';
 
 export function App() {
   return (
@@ -13,6 +14,7 @@ export function App() {
       <Routes>
         <Route path="/" element={<Navigate to="/admin" replace />} />
         <Route path="/admin" element={<AdminDashboard />} />
+        <Route path="/admin/design-preview" element={<DesignPreviewPage />} />
         <Route path="/tv/:roomId" element={<TvDisplay />} />
         <Route path="/guest/:roomId" element={<GuestConciergePage />} />
         <Route path="/pair" element={<PairingScreen />} />

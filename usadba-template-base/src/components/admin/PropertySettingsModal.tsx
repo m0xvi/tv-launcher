@@ -238,7 +238,7 @@ export function PropertySettingsModal({
         </div>
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-          {tab === 'appearance' && <HomeSizeEditor value={tvAppearance} onChange={setTvAppearance} />}
+          {tab === 'appearance' && <HomeSizeEditor property={property} value={tvAppearance} onChange={setTvAppearance} />}
           {tab === 'general' && (
             <>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

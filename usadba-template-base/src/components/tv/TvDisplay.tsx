@@ -57,7 +57,8 @@ const SIDE_NAV = [
 ] as const;
 type GuideTab = 'all' | 'dining' | 'apps';
 
-export function TvDisplay() {
+export function TvDisplay({ designPreview }: { designPreview?: TvPayload } = {}) {
+  const isDesignPreview = designPreview !== undefined;
   const navigate = useNavigate();
   const { roomId = '' } = useParams();
   const [searchParams] = useSearchParams();
@@ -65,9 +66,10 @@ export function TvDisplay() {
   // Admin preview: short-lived token in the URL, never persisted, never cached.
   const previewToken = searchParams.get('preview');
 
-  const [payload, setPayload] = useState<TvPayload | null>(() =>
-    previewToken ? null : getCachedTvPayload(roomId)
+  const [loadedPayload, setPayload] = useState<TvPayload | null>(() =>
+    isDesignPreview || previewToken ? null : getCachedTvPayload(roomId)
   );
+  const payload = designPreview ?? loadedPayload;
   const [error, setError] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState(true);
   const [guideOpen, setGuideOpen] = useState(false);
@@ -78,7 +80,7 @@ export function TvDisplay() {
   // Reload a newly deployed build only while the guest is idle on the home screen.
   // The entry script has a content hash; failures (including offline mode) are harmless.
   useEffect(() => {
-    if (guideOpen || previewToken || window.AndroidBridge?.hasBundledFrontend?.()) return;
+    if (isDesignPreview || guideOpen || previewToken || window.AndroidBridge?.hasBundledFrontend?.()) return;
     const loaded = document.querySelector<HTMLScriptElement>('script[type="module"][src]')?.getAttribute('src');
     if (!loaded || !loaded.includes('/assets/')) return;
     let lastInput = Date.now();
@@ -106,14 +108,15 @@ export function TvDisplay() {
       window.removeEventListener('keydown', markInput);
       window.removeEventListener('pointerdown', markInput);
     };
-  }, [guideOpen, previewToken]);
+  }, [guideOpen, previewToken, isDesignPreview]);
 
   const openGuideAt = useCallback((tab: GuideTab) => {
     setGuideInitialTab(tab);
     setGuideOpen(true);
-    sendTvEventApi(roomId, 'guide_open', previewToken);
-  }, [roomId, previewToken]);
+    if (!isDesignPreview) sendTvEventApi(roomId, 'guide_open', previewToken);
+  }, [roomId, previewToken, isDesignPreview]);
   const activateSide = useCallback((index: number) => {
+    if (isDesignPreview) return;
     const item = SIDE_NAV[index];
     setSideMessage(null);
     if (item.id === 'home') { setHotelInfoOpen(false); setSideIndex(null); }
@@ -140,7 +143,7 @@ export function TvDisplay() {
         setSideMessage('Не удалось обратиться к приложениям телевизора.');
       }
     }
-  }, [openGuideAt, previewToken]);
+  }, [openGuideAt, previewToken, isDesignPreview]);
   useEffect(() => {
     if (!sideMessage) return;
     const timer = window.setTimeout(() => setSideMessage(null), 5000);
@@ -174,6 +177,7 @@ export function TvDisplay() {
 
   // Load initial data + subscribe to realtime SSE updates
   useEffect(() => {
+    if (isDesignPreview) return;
     let active = true;
     const cached = previewToken ? null : getCachedTvPayload(roomId);
     if (cached) setPayload(cached);
@@ -262,11 +266,11 @@ export function TvDisplay() {
       active = false;
       stream.close();
     };
-  }, [roomId, platform, previewToken]);
+  }, [roomId, platform, previewToken, isDesignPreview]);
 
   // Heartbeat so the fleet view can tell a live screen from a dead one (AUD-030).
   useEffect(() => {
-    if (previewToken) return;
+    if (isDesignPreview || previewToken) return;
     const beat = () => {
       const p = platform === 'mini-pc' || platform === 'browser' ? platform : 'smart-tv';
       void sendHeartbeatApi(roomId, { platform: p, appVersion: TV_APP_VERSION });
@@ -274,10 +278,11 @@ export function TvDisplay() {
     beat();
     const timer = setInterval(beat, 60_000);
     return () => clearInterval(timer);
-  }, [roomId, platform, previewToken]);
+  }, [roomId, platform, previewToken, isDesignPreview]);
 
   // Home/info navigation: Down opens the story; Up or Back returns to the home screen.
   useEffect(() => {
+    if (isDesignPreview) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (guideOpen) return;
       const key = tvKey(e);
@@ -306,7 +311,7 @@ export function TvDisplay() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [guideOpen, hotelInfoOpen, sideIndex, activateSide, roomId, previewToken]);
+  }, [guideOpen, hotelInfoOpen, sideIndex, activateSide, roomId, previewToken, isDesignPreview]);
 
   // Avoid leaving a guest on the story screen indefinitely.
   useEffect(() => {

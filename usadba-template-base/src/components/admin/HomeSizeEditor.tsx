@@ -1,5 +1,7 @@
 import { Fragment, useEffect, useState } from 'react';
 import type { TvAppearance } from '../../../server/tvAppearance';
+import type { Property } from '../../../server/types';
+import { AppearancePreview } from './AppearancePreview';
 import { HOME_SIZE_CONTROLS, setHomeSize, type HomeSizeControl } from '../../lib/tvAppearanceControls';
 
 function SizeField({ control, value, onChange }: { control: HomeSizeControl; value: TvAppearance | null; onChange: (next: TvAppearance | null) => void }) {
@@ -21,18 +23,19 @@ function SizeField({ control, value, onChange }: { control: HomeSizeControl; val
   </div>;
 }
 
-export function HomeSizeEditor({ value, onChange }: { value: TvAppearance | null; onChange: (next: TvAppearance | null) => void }) {
+export function HomeSizeEditor({ property, value, onChange }: { property: Property; value: TvAppearance | null; onChange: (next: TvAppearance | null) => void }) {
   return <section aria-label="Размеры экранов ТВ" className="space-y-4">
     <div>
       <h3 className="text-lg font-semibold">Размеры экранов ТВ</h3>
       <p className="mt-1 text-sm text-white/70">Изменения применяются ко всем ТВ отеля после сохранения. Существующий вид сохраняется, пока вы не изменили настройку. Поддерживаются перечисленные элементы главного экрана, гида и страницы об отеле.</p>
     </div>
+    <AppearancePreview property={property} value={value} />
     {HOME_SIZE_CONTROLS.map((control, index) => <Fragment key={control.id}>
       {index === 0 && <h4 className="border-b border-white/10 pb-2 font-semibold text-amber-200">Главный экран</h4>}
       {index === 8 && <h4 className="border-b border-white/10 pb-2 font-semibold text-amber-200">Страница об отеле</h4>}
       {index === 10 && <h4 className="border-b border-white/10 pb-2 font-semibold text-amber-200">Гид и приложения</h4>}
       <SizeField control={control} value={value} onChange={onChange} />
     </Fragment>)}
-    <p className="text-xs text-amber-200/80">Предпросмотр и настройки остальных элементов разрабатываются. После сохранения проверьте читаемость и навигацию на пилотном ТВ.</p>
+    <p className="text-xs text-amber-200/80">Перемещение элементов и настройки остальных элементов разрабатываются. После сохранения проверьте читаемость и навигацию на пилотном ТВ.</p>
   </section>;
 }
