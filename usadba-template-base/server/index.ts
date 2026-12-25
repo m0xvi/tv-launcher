@@ -6,6 +6,9 @@ import { fileURLToPath } from 'node:url';
 import multer from 'multer';
 import { productionConfigWarnings, trustProxySetting } from './config-check.js';
 import { reencodeUploadedImage } from './images.js';
+import { listPropertyFonts, storeSanitizedFont } from './fontStorage.js';
+import { fontWorkerConfigured, requestSanitizedFont } from './fontSanitizer/client.js';
+import { MAX_FONT_INPUT_BYTES } from './fontSanitizer/sanitize.js';
 import crypto from 'node:crypto';
 import {
   issueDeviceToken,
@@ -1755,6 +1758,61 @@ export function createApp() {
       details: `Created ${property.type}: ${property.name}`,
     });
     res.status(201).json(property);
+  });
+
+  // Experimental font upload: disabled unless a separate trusted worker is explicitly configured.
+  // The endpoint is not used by the UI and never serves a font to a TV.
+  let fontUploadBusy = false;
+  const fontBody = express.raw({ type: 'application/octet-stream', limit: MAX_FONT_INPUT_BYTES, inflate: false });
+  app.get('/api/admin/properties/:propertyId/fonts', requireAuth(['super_admin', 'manager']), (req: AuthedRequest, res) => {
+    if (!getPropertyById(req.params.propertyId) || !canAccessProperty(req, req.params.propertyId)) { res.status(404).json({ error: 'Property not found or unauthorized' }); return; }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ fonts: listPropertyFonts(req.params.propertyId) });
+  });
+  app.post('/api/admin/properties/:propertyId/fonts', requireAuth(['super_admin', 'manager']), async (req: AuthedRequest, res) => {
+    const propertyId = req.params.propertyId;
+    if (!getPropertyById(propertyId) || !canAccessProperty(req, propertyId)) { res.status(404).json({ error: 'Property not found or unauthorized' }); return; }
+    if (isPropertyArchived(propertyId)) { res.status(409).json({ error: 'This property is archived and read-only' }); return; }
+    if (!fontWorkerConfigured()) { res.status(503).json({ error: 'Font upload is not configured' }); return; }
+    if (!req.is('application/octet-stream') || req.headers['content-encoding']) { res.status(415).json({ error: 'Expected uncompressed binary font' }); return; }
+    if (fontUploadBusy) { res.status(503).json({ error: 'Font upload is busy' }); return; }
+    fontUploadBusy = true;
+    const controller = new AbortController();
+    const onClose = () => { if (!res.writableFinished) controller.abort(); };
+    res.once('close', onClose);
+    const readTimer = setTimeout(() => req.destroy(), 15_000);
+    try {
+      await new Promise<void>((resolve, reject) => fontBody(req, res, err => err ? reject(err) : resolve()));
+      clearTimeout(readTimer);
+      if (!Buffer.isBuffer(req.body) || req.body.length < 12) { res.status(400).json({ error: 'Invalid font' }); return; }
+      const sanitized = await requestSanitizedFont(req.body, controller.signal);
+      if (controller.signal.aborted) return;
+      if (!sanitized.ok) { res.status(sanitized.reason === 'invalid' ? 400 : 503).json({ error: 'Font could not be processed' }); return; }
+      // Permissions and archival status can change while the worker is running.
+      const current = verifyUserToken(bearerToken(req));
+      if (!current || !['super_admin', 'manager'].includes(current.role) || !getPropertyById(propertyId) || !canAccessProperty({ user: current } as AuthedRequest, propertyId)) { res.status(403).json({ error: 'Access changed during upload' }); return; }
+      if (isPropertyArchived(propertyId)) { res.status(409).json({ error: 'This property is archived and read-only' }); return; }
+      const database = getDb();
+      database.exec('BEGIN IMMEDIATE');
+      let stored;
+      try {
+        stored = storeSanitizedFont(propertyId, sanitized);
+        logAudit({ actor: current.email, action: 'UPLOAD_TV_FONT', propertyId, details: `Stored sanitized TV font ${stored.id}` });
+        database.exec('COMMIT');
+      } catch (error) {
+        database.exec('ROLLBACK');
+        throw error;
+      }
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(201).json({ font: stored });
+    } catch (err) {
+      if (controller.signal.aborted || res.destroyed) return;
+      if ((err as { type?: string })?.type === 'entity.too.large') { res.status(413).json({ error: 'Font is too large' }); return; }
+      if (err instanceof ConflictError || err instanceof ValidationError || err instanceof NotFoundError) sendError(res, err, 'Font upload failed');
+      else res.status(500).json({ error: 'Font upload failed' });
+    } finally {
+      clearTimeout(readTimer); res.removeListener('close', onClose); fontUploadBusy = false;
+    }
   });
 
   app.put(
