@@ -113,7 +113,7 @@ jobs:
             --ks-pass env:PILOT_KEYSTORE_PASSWORD --key-pass env:PILOT_KEYSTORE_PASSWORD \
             --out pilot-artifact/app-pilot.apk "${apks[0]}"
           "$APKSIGNER" verify --verbose --print-certs pilot-artifact/app-pilot.apk | tee "$RUNNER_TEMP/pilot-cert.txt"
-          grep -Fx "Signer #1 certificate SHA-256 digest: $EXPECTED_CERT" "$RUNNER_TEMP/pilot-cert.txt"
+          grep -Ex "(Signer #1|V3\.0 Signer): certificate SHA-256 digest: $EXPECTED_CERT" "$RUNNER_TEMP/pilot-cert.txt"
           grep -Fx 'Number of signers: 1' "$RUNNER_TEMP/pilot-cert.txt"
           printf '%s\n' 'PILOT ONLY: manually launched app; not a launcher or a production deployment.' 'Signed with the persistent pilot key. Verify the certificate before installation.' 'The WebView origin is http://tv.agroup.local:3001; cleartext is permitted for this host on any port by Android network policy. Trusted isolated LAN only.' > pilot-artifact/READ-ME.txt
           (cd pilot-artifact && sha256sum app-pilot.apk > SHA256SUMS.txt)
