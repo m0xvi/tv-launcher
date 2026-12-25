@@ -105,3 +105,13 @@ test('individual corner geometry inherits common values and hides only the chose
   assert.match(html, /right:2vw;bottom:3vh;width:10vh;height:10vh/);
   assert.doesNotMatch(html, /left:2vw;bottom:3vh;width:10vh;height:10vh/);
 });
+
+test('custom ornament preview uses only validated local media ID and respects corner visibility', () => {
+  const appearance = { version: 1 as const, elements: {}, ornamentStyle: 'custom' as const, ornamentImageId: 'med-demo-ab12', ornamentCorners: { 'top-left': { visible: false } } };
+  const payload = makeDesignPayload(previewMessage(property, appearance));
+  assert.ok(payload);
+  const html = renderToStaticMarkup(createElement(MemoryRouter, null, createElement(TvDisplay, { designPreview: payload })));
+  assert.equal((html.match(/src="\/api\/media\/med-demo-ab12"/g) || []).length, 3);
+  assert.doesNotMatch(html, /M6 86V6h80M6 53/);
+  assert.equal(makeDesignPayload({ ...previewMessage(property, appearance), tvAppearance: { ...appearance, ornamentImageId: 'https://evil.test/x' } }), null);
+});

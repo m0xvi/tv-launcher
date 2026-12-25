@@ -17,7 +17,9 @@ export interface OrnamentCornerSettings { visible?: boolean; width?: number; x?:
 export interface TvAppearance {
   version: 1;
   elements: Partial<Record<AppearanceElement, AppearanceGeometry>>;
-  ornamentStyle?: 'classic' | 'simple' | 'none';
+  ornamentStyle?: 'classic' | 'simple' | 'none' | 'custom';
+  /** Public raster media ID owned by the same hotel, never a URL. */
+  ornamentImageId?: string;
   ornamentCorners?: Partial<Record<OrnamentCorner, OrnamentCornerSettings>>;
 }
 
@@ -26,8 +28,9 @@ export function validateTvAppearance(input: unknown): input is TvAppearance | nu
   if (input === null) return true; // reset to current built-in appearance
   const record = (v: unknown): v is Record<string, unknown> =>
     typeof v === 'object' && v !== null && !Array.isArray(v);
-  if (!record(input) || Object.keys(input).some(k => !['version', 'elements', 'ornamentStyle', 'ornamentCorners'].includes(k)) || input.version !== 1 || !record(input.elements)) return false;
-  if (input.ornamentStyle !== undefined && !['classic', 'simple', 'none'].includes(input.ornamentStyle as string)) return false;
+  if (!record(input) || Object.keys(input).some(k => !['version', 'elements', 'ornamentStyle', 'ornamentCorners', 'ornamentImageId'].includes(k)) || input.version !== 1 || !record(input.elements)) return false;
+  if (input.ornamentStyle !== undefined && !['classic', 'simple', 'none', 'custom'].includes(input.ornamentStyle as string)) return false;
+  if (input.ornamentImageId !== undefined && (typeof input.ornamentImageId !== 'string' || !/^med-[a-z0-9]+-[a-z0-9]{1,8}$/.test(input.ornamentImageId))) return false;
   if (input.ornamentCorners !== undefined) {
     if (!record(input.ornamentCorners)) return false;
     for (const [corner, settings] of Object.entries(input.ornamentCorners)) {

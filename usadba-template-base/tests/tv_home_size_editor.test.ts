@@ -4,7 +4,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import fs from 'node:fs';
 import { HomeSizeEditor } from '../src/components/admin/HomeSizeEditor';
-import { HOME_SIZE_CONTROLS, ORNAMENT_CONTROLS, homeSize, setHomeSize, setOrnamentStyle, setOrnamentCorner } from '../src/lib/tvAppearanceControls';
+import { HOME_SIZE_CONTROLS, ORNAMENT_CONTROLS, homeSize, setHomeSize, setOrnamentStyle, setOrnamentCorner, setOrnamentImage } from '../src/lib/tvAppearanceControls';
 import { validateTvAppearance } from '../server/tvAppearance';
 
 test('home size editor exposes precise values, sliders and a separate reset for each size', () => {
@@ -82,4 +82,15 @@ test('per-corner edits inherit and reset without deleting other settings', async
   assert.throws(() => setOrnamentCorner(value, 'top-left', 'visible', 1));
   assert.throws(() => setOrnamentCorner(value, 'bad' as never, 'width', 8));
   assert.equal(setOrnamentCorner(setOrnamentCorner(null, 'bottom-left', 'visible', false), 'bottom-left', 'visible', true), null);
+});
+
+test('custom image selection preserves other appearance settings and can be removed', () => {
+  const before = setOrnamentCorner(null, 'bottom-left', 'visible', false);
+  const changed = setOrnamentImage(before, 'med-example-ab12');
+  assert.equal(changed?.ornamentStyle, 'custom');
+  assert.equal(changed?.ornamentImageId, 'med-example-ab12');
+  assert.equal(validateTvAppearance(changed), true);
+  assert.deepEqual(setOrnamentImage(changed, null), before);
+  assert.throws(() => setOrnamentImage(before, 'https://evil.test/img'));
+  assert.equal(setOrnamentImage(setOrnamentImage(null, 'med-test-ab12'), null), null);
 });

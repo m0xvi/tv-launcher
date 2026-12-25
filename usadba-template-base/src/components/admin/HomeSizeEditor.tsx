@@ -2,7 +2,7 @@ import { Fragment, useEffect, useState } from 'react';
 import type { OrnamentCorner, TvAppearance } from '../../../server/tvAppearance';
 import type { Property } from '../../../server/types';
 import { AppearancePreview } from './AppearancePreview';
-import { HOME_SIZE_CONTROLS, ORNAMENT_CONTROLS, homeSize, setHomeSize, setOrnamentStyle, setOrnamentCorner, type HomeSizeControl } from '../../lib/tvAppearanceControls';
+import { HOME_SIZE_CONTROLS, ORNAMENT_CONTROLS, homeSize, setHomeSize, setOrnamentStyle, setOrnamentCorner, setOrnamentImage, type HomeSizeControl } from '../../lib/tvAppearanceControls';
 
 function SizeField({ control, value, onChange }: { control: HomeSizeControl; value: TvAppearance | null; onChange: (next: TvAppearance | null) => void }) {
   const selected = value?.elements?.[control.element]?.[control.field];
@@ -56,7 +56,7 @@ function CornerEditor({ value, onChange }: { value: TvAppearance | null; onChang
   </fieldset>;
 }
 
-export function HomeSizeEditor({ property, value, onChange }: { property: Property; value: TvAppearance | null; onChange: (next: TvAppearance | null) => void }) {
+export function HomeSizeEditor({ property, value, onChange, onUploadOrnament, uploadingOrnament = false }: { property: Property; value: TvAppearance | null; onChange: (next: TvAppearance | null) => void; onUploadOrnament?: (file: File) => void; uploadingOrnament?: boolean }) {
   return <section aria-label="Размеры экранов ТВ" className="space-y-4">
     <div>
       <h3 className="text-lg font-semibold">Размеры экранов ТВ</h3>
@@ -73,10 +73,15 @@ export function HomeSizeEditor({ property, value, onChange }: { property: Proper
     <label htmlFor="tv-ornament-style" className="block text-sm font-medium">Вариант завитков</label>
     <select id="tv-ornament-style" className="rounded border border-white/20 bg-neutral-950 px-3 py-2" value={value?.ornamentStyle ?? 'default'} onChange={e => {
       const style = e.target.value;
-      if (style === 'default' || style === 'classic' || style === 'simple' || style === 'none') onChange(setOrnamentStyle(value, style === 'default' ? undefined : style));
+      if (style === 'default' || style === 'classic' || style === 'simple' || style === 'none' || style === 'custom') onChange(setOrnamentStyle(value, style === 'default' ? undefined : style));
     }}>
-      <option value="default">Исходный</option><option value="classic">Классический</option><option value="simple">Сдержанный</option><option value="none">Без завитков</option>
+      <option value="default">Исходный</option><option value="classic">Классический</option><option value="simple">Сдержанный</option><option value="none">Без завитков</option><option value="custom" disabled={!value?.ornamentImageId}>Собственный рисунок</option>
     </select>
+    <label className="inline-flex cursor-pointer rounded border border-white/20 px-3 py-2 text-sm">{uploadingOrnament ? 'Загрузка…' : 'Загрузить собственный завиток'}
+      <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" disabled={!onUploadOrnament || uploadingOrnament} className="sr-only" onChange={e => { const file = e.target.files?.[0]; if (file) onUploadOrnament?.(file); e.target.value = ''; }} />
+    </label>
+    {value?.ornamentImageId && <button type="button" onClick={() => onChange(setOrnamentImage(value, null))} className="ml-2 rounded border border-white/20 px-3 py-2 text-sm">Убрать выбранное изображение</button>}
+    <p className="text-xs text-white/60">Изображение публично доступно по ссылке: не загружайте личные данные. Файл сохраняется на сервере сразу и остаётся там даже после отмены или удаления выбора. Подходит растровое изображение; для прозрачности используйте PNG или WebP. Файл загружается сразу, а оформление применяется только после сохранения. Если файл недоступен, показывается встроенный завиток.</p>
     <p className="text-xs text-white/60">Общие параметры действуют на все углы, если ниже не задано отдельное значение. Горизонтальные украшения и завитки гида не изменяются.</p>
     {ORNAMENT_CONTROLS.map(control => <SizeField key={control.id} control={control} value={value} onChange={onChange} />)}
     <CornerEditor value={value} onChange={onChange} />

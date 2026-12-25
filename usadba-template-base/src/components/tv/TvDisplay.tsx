@@ -155,6 +155,13 @@ export function TvDisplay({ designPreview, designPreviewScreen = 'home' }: { des
   const [pixelShift, setPixelShift] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   // Images that failed to load (blocked CDN, missing file, offline): the gradient shows instead (AUD-032).
   const [failedImages, setFailedImages] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(() => {
+    if (!isDesignPreview) {
+      const retry = () => setFailedImages(new Set());
+      window.addEventListener('online', retry);
+      return () => window.removeEventListener('online', retry);
+    }
+  }, [isDesignPreview]);
   const markImageFailed = useCallback((src: string) => {
     setFailedImages((prev) => (prev.has(src) ? prev : new Set(prev).add(src)));
   }, []);
@@ -507,6 +514,9 @@ export function TvDisplay({ designPreview, designPreviewScreen = 'home' }: { des
             width: size === undefined ? undefined : `${size}vh`, height: size === undefined ? undefined : `${size}vh`,
           };
           const position = corner === 'top-left' ? 'left-[1.2vw] top-[1.5vh]' : corner === 'top-right' ? 'right-[1.2vw] top-[1.5vh] -scale-x-100' : corner === 'bottom-left' ? 'bottom-[1.5vh] left-[1.2vw] -scale-y-100' : 'bottom-[1.5vh] right-[1.2vw] rotate-180';
+          const asset = property.tvAppearance?.ornamentImageId;
+          const imageUrl = property.tvAppearance?.ornamentStyle === 'custom' && typeof asset === 'string' && /^med-[a-z0-9]+-[a-z0-9]{1,8}$/.test(asset) ? `/api/media/${asset}` : '';
+          if (imageUrl && !failedImages.has(imageUrl)) return <img key={corner} alt="" aria-hidden="true" src={imageUrl} onError={() => markImageFailed(imageUrl)} style={style} className={`pointer-events-none absolute h-[8vh] w-[8vh] object-contain ${position}`} />;
           return <CornerOrnament key={corner} variant={property.tvAppearance?.ornamentStyle === 'simple' ? 'simple' : 'classic'} style={style} className={`absolute h-[8vh] w-[8vh] ${position}`} />;
         })}
       </div>}

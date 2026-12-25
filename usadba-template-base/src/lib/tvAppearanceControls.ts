@@ -31,7 +31,7 @@ export function setOrnamentStyle(appearance: TvAppearance | null, style: TvAppea
   const current: TvAppearance = appearance ?? { version: 1, elements: {} };
   const next = { ...current };
   if (style === undefined) delete next.ornamentStyle;
-  else if (style === 'classic' || style === 'simple' || style === 'none') next.ornamentStyle = style;
+  else if (style === 'classic' || style === 'simple' || style === 'none' || style === 'custom') next.ornamentStyle = style;
   else throw new Error('Invalid ornament style');
   return compactTvAppearance(next);
 }
@@ -71,5 +71,13 @@ export function setOrnamentCorner(appearance: TvAppearance | null, corner: Ornam
   if (Object.keys(settings).length) corners[corner] = settings; else delete corners[corner];
   const next = { ...current };
   if (Object.keys(corners).length) next.ornamentCorners = corners; else delete next.ornamentCorners;
+  return compactTvAppearance(next);
+}
+
+export function setOrnamentImage(appearance: TvAppearance | null, assetId: string | null): TvAppearance | null {
+  if (assetId !== null && !/^med-[a-z0-9]+-[a-z0-9]{1,8}$/.test(assetId)) throw new Error('Invalid ornament image');
+  const next: TvAppearance = { ...(appearance ?? { version: 1, elements: {} }) };
+  if (assetId === null) { delete next.ornamentImageId; if (next.ornamentStyle === 'custom') delete next.ornamentStyle; }
+  else { next.ornamentImageId = assetId; next.ornamentStyle = 'custom'; }
   return compactTvAppearance(next);
 }

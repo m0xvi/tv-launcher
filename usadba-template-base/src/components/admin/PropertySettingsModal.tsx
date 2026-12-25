@@ -7,6 +7,7 @@ import { changedSettings } from '../../lib/changedSettings';
 import { GUEST_ENTERTAINMENT_PACKAGES } from '../../lib/tvApps';
 import { CustomGuideEditor } from './CustomGuideEditor';
 import { HomeSizeEditor } from './HomeSizeEditor';
+import { setOrnamentImage } from '../../lib/tvAppearanceControls';
 
 interface PropertySettingsModalProps {
   property: Property;
@@ -115,6 +116,18 @@ export function PropertySettingsModal({
     } finally {
       setUploadingField(null);
     }
+  }
+
+  async function handleOrnamentUpload(file: File) {
+    setUploadingField('ornament');
+    setFormError(null);
+    try {
+      const { assetId } = await uploadImage(file, { propertyId: property.id, category: 'other' });
+      if (!assetId) throw new Error('Сервер не вернул идентификатор изображения.');
+      setTvAppearance(current => setOrnamentImage(current, assetId));
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : 'Не удалось загрузить завиток.');
+    } finally { setUploadingField(null); }
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -238,7 +251,7 @@ export function PropertySettingsModal({
         </div>
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-          {tab === 'appearance' && <HomeSizeEditor property={property} value={tvAppearance} onChange={setTvAppearance} />}
+          {tab === 'appearance' && <HomeSizeEditor property={property} value={tvAppearance} onChange={setTvAppearance} onUploadOrnament={handleOrnamentUpload} uploadingOrnament={uploadingField !== null} />}
           {tab === 'general' && (
             <>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

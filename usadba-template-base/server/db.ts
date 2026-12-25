@@ -819,6 +819,12 @@ export function updateProperty(propertyId: string, patch: Partial<Property>): Pr
   if (!current) return null;
   assertPropertyActive(propertyId);
   validatePropertyPatch(patch);
+  if (patch.tvAppearance?.ornamentImageId) {
+    const asset = getMediaAssetById(patch.tvAppearance.ornamentImageId);
+    if (!asset || asset.propertyId !== propertyId || asset.roomId !== null || asset.isPrivate || asset.category !== 'other' || !['image/png', 'image/jpeg', 'image/webp'].includes(asset.mimeType)) {
+      throw new ValidationError('Invalid or unauthorized ornament image');
+    }
+  }
   const { id: _ignored, ...safePatch } = patch;
   const updated: Property = { ...current, ...safePatch, id: propertyId };
   if (patch.guideInactivitySeconds !== undefined) updated.guideInactivitySeconds = Number(patch.guideInactivitySeconds);
