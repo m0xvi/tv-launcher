@@ -1,6 +1,13 @@
-# Optional future worker. This does not connect the application or enable uploads.
-# Use only with the base compose file, after an isolated compatibility/security review.
+# Optional experimental overlay: connects the application and enables font uploads.
+# Do not apply on a hotel server before security review and explicit deployment approval.
 services:
+  smart-hotel-tv:
+    environment:
+      FONT_UPLOADS_ENABLED: '1'
+      FONT_WORKER_TOKEN: ${FONT_WORKER_TOKEN:?A separate 64-character lowercase hexadecimal worker token is required}
+    networks:
+      - default
+      - font-worker-private
   font-worker:
     build:
       context: .

@@ -9,6 +9,11 @@ on:
       - 'usadba-template-base/docker-compose*.yml'
       - 'usadba-template-base/server/fontSanitizer/**'
       - 'usadba-template-base/tests/deploy/font-worker-smoke.sh'
+      - 'usadba-template-base/tests/deploy/font-stack-smoke.*'
+      - 'usadba-template-base/server/index.ts'
+      - 'usadba-template-base/server/fontStorage.ts'
+      - 'usadba-template-base/db/migrations/**'
+      - 'usadba-template-base/Dockerfile'
   workflow_dispatch:
 
 permissions:
@@ -30,3 +35,5 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: Build and test disposable restricted worker
         run: bash usadba-template-base/tests/deploy/font-worker-smoke.sh
+      - name: Test disposable full application and font worker
+        run: bash usadba-template-base/tests/deploy/font-stack-smoke.sh

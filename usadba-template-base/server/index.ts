@@ -1787,7 +1787,7 @@ export function createApp() {
   });
 
   // Experimental font upload: disabled unless a separate trusted worker is explicitly configured.
-  // The endpoint is not used by the UI and never serves a font to a TV.
+  // The editor uses this route only when configured; TV delivery is separately authorized.
   let fontUploadBusy = false;
   const fontBody = express.raw({ type: 'application/octet-stream', limit: MAX_FONT_INPUT_BYTES, inflate: false });
   app.get('/api/admin/properties/:propertyId/fonts', requireAuth(['super_admin', 'manager']), (req: AuthedRequest, res) => {
