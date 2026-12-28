@@ -13,6 +13,8 @@ function viewFrom(value: unknown): DesignerPreviewView {
   const v = value as Record<string, unknown>;
   if (typeof v.id !== 'string' || !v.id || typeof v.name !== 'string' || typeof v.subtitle !== 'string' ||
       typeof v.locationLabel !== 'string' || typeof v.logoText !== 'string' || typeof v.defaultWelcomeNote !== 'string') throw new DesignerRequestError(0);
+  if (v.incompatibleLists !== undefined && (!Array.isArray(v.incompatibleLists) || v.incompatibleLists.some(field => !['amenities', 'houseRules', 'checkoutChecklist'].includes(field)))) throw new DesignerRequestError(0);
+  if (v.guideReadOnly !== undefined && v.guideReadOnly !== true) throw new DesignerRequestError(0);
   return value as DesignerPreviewView;
 }
 function headers(token: string): Record<string, string> {

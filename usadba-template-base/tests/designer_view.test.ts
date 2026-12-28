@@ -29,12 +29,13 @@ test('designer projection is a detached explicit allowlist, excluding secrets an
     assert.equal(encoded.includes(marker), false, marker);
   }
   assert.equal(projected.name, 'Hotel A');
-  assert.equal(projected.amenities[0].title, 'Pool');
+  assert.deepEqual(projected.amenities, []);
+  assert.deepEqual(projected.houseRules, []);
+  assert.deepEqual(projected.incompatibleLists, ['amenities', 'houseRules']);
   assert.deepEqual(projected.guestGuide, []);
   assert.deepEqual(projected.customGuide, []);
   assert.equal(projected.guideReadOnly, true);
   assert.deepEqual(projected.tvAppearance, { version: 1, elements: { heading: { fontSize: 48 } }, ornamentStyle: 'custom', fonts: { display: 'georgia' } });
-  projected.amenities[0].title = 'Changed';
   projected.tvAppearance!.elements.heading!.fontSize = 99;
   projected.checkoutChecklist[0] = 'Changed';
   assert.equal(property.amenities[0].title, 'Pool');
@@ -47,4 +48,14 @@ test('invalid historical appearance does not pass arbitrary nested fields into t
   const property = sample();
   property.tvAppearance = { version: 1, elements: { heading: { fontSize: 48, password: 'secret-nested' } } } as unknown as Property['tvAppearance'];
   assert.equal(projectDesignerView(property).tvAppearance, null);
+});
+
+test('unsupported list values are hidden instead of becoming an editable baseline', () => {
+  const property = sample();
+  property.amenities = [{ id: 'old id', icon: 'pool', title: 'Legacy', subtitle: '' }];
+  property.houseRules = [{ id: 'rule', icon: 'info', label: '' }];
+  property.checkoutChecklist = ['x'.repeat(301)];
+  const view = projectDesignerView(property);
+  assert.deepEqual(view.incompatibleLists, ['amenities', 'houseRules', 'checkoutChecklist']);
+  assert.deepEqual(view.amenities, []); assert.deepEqual(view.houseRules, []); assert.deepEqual(view.checkoutChecklist, []);
 });

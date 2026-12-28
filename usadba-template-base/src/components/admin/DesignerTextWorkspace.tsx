@@ -24,7 +24,9 @@ export function DesignerTextWorkspace({ token }: { token: string }) {
   // Never render a previous session's hotel while a new session is loading.
   if (failedToken === token) return <div role="alert">Не удалось загрузить настройки дизайнера.</div>;
   if (!loaded || loaded.token !== token) return <div role="status">Загрузка…</div>;
+  const listLabels = { amenities: 'удобства', houseRules: 'правила', checkoutChecklist: 'памятка выезда' } as const;
   return <>
+    {loaded.view.incompatibleLists?.length ? <p role="alert">Часть старых списков требует проверки администратора и недоступна для редактирования: {loaded.view.incompatibleLists.map(field => listLabels[field]).join(', ')}. Остальные настройки не изменены.</p> : null}
     <DesignerTextEditor view={loaded.view} onSave={makeDesignerTextSave(token)} images={previewImages} />
     <DesignerAppearanceEditor view={loaded.view} onSave={makeDesignerAppearanceSave(token)} images={previewImages} />
     {!guideOpened && <button type="button" onClick={() => setGuideOpened(true)}>Карточки и разделы гида</button>}

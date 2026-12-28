@@ -145,6 +145,18 @@ test('experimental workspace uses scoped HTTP, preserves edits on conflict and r
     assert.equal(win.document.querySelector<HTMLSelectElement>('select[aria-label="Выбрать изображение"]')!.value, logo.id, 'draft survives switching targets');
     assert.equal(db.getPropertyById(hotel.id)!.logoUrl, undefined);
     assert.deepEqual(deliveries, [hotel.id, hotel.id]);
+
+    conn.prepare('UPDATE amenities SET id = ? WHERE property_id = ? AND sort_order = 0').run('historical-amenity', hotel.id);
+    const legacyRows = conn.prepare('SELECT * FROM amenities WHERE property_id = ? ORDER BY sort_order').all(hotel.id);
+    const reloaded = await nativeFetch(`${base}/api/designer/view`, { headers: { Authorization: `Bearer ${token}` } });
+    const legacyView = await reloaded.json() as { amenities: unknown[]; incompatibleLists: string[] };
+    assert.equal(reloaded.status, 200); assert.deepEqual(legacyView.amenities, []); assert.ok(legacyView.incompatibleLists.includes('amenities'));
+    const rejected = await nativeFetch(`${base}/api/designer/view`, { method: 'PUT', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ patch: { amenities: [] }, expected: { amenities: [] } }) });
+    assert.equal(rejected.status, 400); assert.deepEqual(conn.prepare('SELECT * FROM amenities WHERE property_id = ? ORDER BY sort_order').all(hotel.id), legacyRows);
+    assert.deepEqual(deliveries, [hotel.id, hotel.id]);
+    await act(async () => root.render(createElement(MemoryRouter, { key: 'legacy' }, createElement(DesignerTextWorkspace, { token }))));
+    await until(() => Boolean(win.document.querySelector('[role="alert"]')?.textContent?.includes('удобства')));
+    assert.doesNotMatch(win.document.body.textContent!, /historical-amenity|secret-wifi|secret-contact/);
   } finally {
     await act(async () => root.unmount());
     for (const [name, descriptor] of old) { if (descriptor) Object.defineProperty(globalThis, name, descriptor); else Reflect.deleteProperty(globalThis, name); }

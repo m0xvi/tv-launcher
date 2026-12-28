@@ -2,8 +2,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { getDb, getPropertyById, logAudit, updateDesignerProperty } from './db.js';
 import { InvalidDesignerPatch, parseDesignerPatch } from './designerPatch.js';
 import { validateTvAppearance } from './tvAppearance.js';
-import { compatibleDesignerGuide } from './designerView.js';
-import { designerGuideStorageSafe, projectStoredDesignerView } from './designerGuideStorage.js';
+import { compatibleDesignerGuide, compatibleDesignerList } from './designerView.js';
+import { designerGuideStorageSafe, designerListStorageSafe, projectStoredDesignerView } from './designerGuideStorage.js';
 
 export class DesignerSaveForbidden extends Error {
   constructor() { super('Designer access denied'); }
@@ -43,6 +43,11 @@ export function saveDesignerTextPatch(actorId: string, propertyId: string, input
     if (keys.some(key => key === 'guestGuide' || key === 'customGuide') &&
         (!compatibleDesignerGuide(current.guestGuide, 'guestGuide') || !compatibleDesignerGuide(current.customGuide, 'customGuide') || !designerGuideStorageSafe(current))) {
       throw new InvalidDesignerPatch('Stored guide requires review');
+    }
+    for (const field of ['amenities', 'houseRules', 'checkoutChecklist'] as const) {
+      if (keys.includes(field) && (!compatibleDesignerList(current[field], field) || !designerListStorageSafe(current, field))) {
+        throw new InvalidDesignerPatch('Stored list requires review');
+      }
     }
     const projected = projectStoredDesignerView(current) as unknown as Record<string, unknown>;
     const expectedFields = baseline as Record<string, unknown>;

@@ -19,15 +19,20 @@ function visualAppearance(value: Property['tvAppearance']): TvAppearance | null 
 
 // Only expose and edit a list if the strict parser can reproduce it exactly.
 // A truncated or lossy projection must never become the baseline for a write.
-export function compatibleDesignerGuide(value: unknown, field: 'guestGuide' | 'customGuide'): boolean {
+export type DesignerListField = 'guestGuide' | 'customGuide' | 'amenities' | 'houseRules' | 'checkoutChecklist';
+export type DesignerOtherListField = Exclude<DesignerListField, 'guestGuide' | 'customGuide'>;
+export function compatibleDesignerList(value: unknown, field: DesignerListField): boolean {
   try { return isDeepStrictEqual(parseDesignerPatch({ [field]: value })[field], value); }
   catch { return false; }
 }
+export const compatibleDesignerGuide = compatibleDesignerList;
 
 export function projectDesignerView(property: Property) {
   const guestGuideSafe = compatibleDesignerGuide(property.guestGuide, 'guestGuide');
   const customGuide = property.customGuide === undefined ? [] : property.customGuide;
   const customGuideSafe = compatibleDesignerGuide(customGuide, 'customGuide');
+  const otherLists: DesignerOtherListField[] = ['amenities', 'houseRules', 'checkoutChecklist'];
+  const incompatibleLists = otherLists.filter(field => !compatibleDesignerList(property[field], field));
   return {
     id: property.id,
     name: property.name,
@@ -39,9 +44,10 @@ export function projectDesignerView(property: Property) {
     tvAppearance: visualAppearance(property.tvAppearance),
     defaultWelcomeNote: property.defaultWelcomeNote,
     farewellMessage: property.farewellMessage,
-    checkoutChecklist: property.checkoutChecklist.map(item => item),
-    amenities: property.amenities.map(item => ({ id: item.id, icon: item.icon, title: item.title, subtitle: item.subtitle })),
-    houseRules: property.houseRules.map(item => ({ id: item.id, icon: item.icon, label: item.label })),
+    checkoutChecklist: incompatibleLists.includes('checkoutChecklist') ? [] : parseDesignerPatch({ checkoutChecklist: property.checkoutChecklist }).checkoutChecklist!,
+    amenities: incompatibleLists.includes('amenities') ? [] : parseDesignerPatch({ amenities: property.amenities }).amenities!,
+    houseRules: incompatibleLists.includes('houseRules') ? [] : parseDesignerPatch({ houseRules: property.houseRules }).houseRules!,
+    ...(incompatibleLists.length ? { incompatibleLists } : {}),
     guestGuide: guestGuideSafe ? parseDesignerPatch({ guestGuide: property.guestGuide }).guestGuide! : [],
     customGuide: customGuideSafe ? parseDesignerPatch({ customGuide }).customGuide! : [],
     ...(!guestGuideSafe || !customGuideSafe ? { guideReadOnly: true as const } : {}),
