@@ -1,5 +1,6 @@
 import type { DesignerPreviewView } from './designerSamplePreview';
 import type { DesignerTextSave } from '../components/admin/DesignerTextEditor';
+import type { DesignerAppearanceSave } from '../components/admin/DesignerAppearanceEditor';
 
 /** Inactive integration candidate; the application does not mount this endpoint. */
 const VIEW_URL = '/api/designer/view';
@@ -23,7 +24,7 @@ export async function fetchDesignerView(token: string, signal?: AbortSignal): Pr
   return viewFrom(await response.json());
 }
 /** propertyId is checked against the response only; the server derives scope from the account. */
-export function makeDesignerTextSave(token: string): DesignerTextSave {
+function makeSave(token: string): DesignerTextSave & DesignerAppearanceSave {
   return async (propertyId, patch, expected) => {
     const response = await fetch(VIEW_URL, { method: 'PUT', headers: headers(token), body: JSON.stringify({ patch, expected }), cache: 'no-store', credentials: 'omit', redirect: 'error' });
     if (!response.ok) throw new DesignerRequestError(response.status);
@@ -33,3 +34,5 @@ export function makeDesignerTextSave(token: string): DesignerTextSave {
     return { view, liveUpdate: result.liveUpdate };
   };
 }
+export const makeDesignerTextSave = (token: string): DesignerTextSave => makeSave(token);
+export const makeDesignerAppearanceSave = (token: string): DesignerAppearanceSave => makeSave(token);

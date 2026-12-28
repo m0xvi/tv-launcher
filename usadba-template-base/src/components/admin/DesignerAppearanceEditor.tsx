@@ -1,0 +1,114 @@
+import { useEffect, useRef, useState } from 'react';
+import type { TvAppearance } from '../../../server/tvAppearance';
+import { designerSampleMessage, type DesignerPreviewView } from '../../lib/designerSamplePreview';
+import { designPreviewScreen, type DesignPreviewScreen } from '../../lib/designPreview';
+import { HOME_SIZE_CONTROLS, ORNAMENT_CONTROLS, homeSize, setHomeSize, type HomeSizeControl } from '../../lib/tvAppearanceControls';
+import { getHomeOffset, MOVABLE_ELEMENTS, OFFSET_LIMIT, setHomeOffset, type MovableHomeElement } from '../../lib/tvAppearancePosition';
+
+export type DesignerAppearanceSave = (propertyId: string, patch: { tvAppearance: TvAppearance | null }, expected: { tvAppearance: TvAppearance | null }) => Promise<{ view: DesignerPreviewView; liveUpdate: 'requested' | 'failed' }>;
+const MOVABLE = MOVABLE_ELEMENTS.filter(item => item.id !== 'guideCard' && item.id !== 'guideAppTile' && item.id !== 'guidePanel');
+
+function SizeControl({ control, value, change }: { control: HomeSizeControl; value: TvAppearance | null; change: (next: TvAppearance | null) => void }) {
+  const chosen = homeSize(value, control.id); const number = chosen ?? control.fallback;
+  const [text, setText] = useState(String(number));
+  useEffect(() => setText(String(number)), [number]);
+  return <div>
+    <label>{control.label} <span>{number} {control.unit}</span>
+      <input aria-label={`${control.label}, ползунок`} type="range" min={control.min} max={control.max} step={control.step} value={number} onChange={e => change(setHomeSize(value, control, e.target.valueAsNumber))} />
+      <input aria-label={`${control.label}, число`} type="number" min={control.min} max={control.max} step={control.step} value={text} required onChange={e => {
+        setText(e.target.value);
+        if (e.target.validity.valid && Number.isFinite(e.target.valueAsNumber)) change(setHomeSize(value, control, e.target.valueAsNumber));
+      }} onBlur={() => setText(String(number))} />
+    </label>
+    <button type="button" disabled={chosen === undefined} onClick={() => change(setHomeSize(value, control, null))}>Исходный размер</button>
+  </div>;
+}
+
+function PositionControl({ axis, selected, value, change }: { axis: 'x' | 'y'; selected: MovableHomeElement; value: TvAppearance | null; change: (next: TvAppearance | null) => void }) {
+  const offset = getHomeOffset(value, selected); const number = offset[axis];
+  const [text, setText] = useState(String(number));
+  useEffect(() => setText(String(number)), [number, selected]);
+  return <label>{axis === 'x' ? 'Горизонтальный сдвиг' : 'Вертикальный сдвиг'}
+    <input aria-label={axis === 'x' ? 'Горизонтальный сдвиг' : 'Вертикальный сдвиг'} type="number" min={-OFFSET_LIMIT} max={OFFSET_LIMIT} step="0.1" value={text} required onChange={e => {
+      setText(e.target.value);
+      if (e.target.validity.valid && Number.isFinite(e.target.valueAsNumber)) change(setHomeOffset(value, selected, { ...offset, [axis]: e.target.valueAsNumber }));
+    }} onBlur={() => setText(String(number))} /> % экрана
+  </label>;
+}
+
+/** Isolated UI candidate: not mounted in the production app or an account route. */
+export function DesignerAppearanceEditor({ view, onSave }: { view: DesignerPreviewView; onSave: DesignerAppearanceSave }) {
+  return <Editor key={view.id} view={view} onSave={onSave} />;
+}
+function Editor({ view, onSave }: { view: DesignerPreviewView; onSave: DesignerAppearanceSave }) {
+  const [baseline, setBaseline] = useState<TvAppearance | null>(() => view.tvAppearance ?? null);
+  const [draft, setDraft] = useState<TvAppearance | null>(() => view.tvAppearance ?? null);
+  const [screen, setScreen] = useState<DesignPreviewScreen>('home');
+  const [selected, setSelected] = useState<MovableHomeElement>('heading');
+  const [notice, setNotice] = useState(''); const [pending, setPending] = useState(false);
+  const [scale, setScale] = useState(0);
+  const container = useRef<HTMLDivElement>(null);
+  const frame = useRef<HTMLIFrameElement>(null); const alive = useRef(false); const busy = useRef(false);
+  const latest = useRef({ view, draft, screen }); latest.current = { view, draft, screen };
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  useEffect(() => {
+    const element = container.current; if (!element) return;
+    const resize = () => setScale(element.clientWidth / 1280);
+    resize();
+    if (typeof ResizeObserver === 'undefined') { window.addEventListener('resize', resize); return () => window.removeEventListener('resize', resize); }
+    const observer = new ResizeObserver(resize); observer.observe(element); return () => observer.disconnect();
+  }, []);
+  function sendPreview() {
+    const next = latest.current;
+    const message = designerSampleMessage(next.view, next.draft, next.screen);
+    if (message) frame.current?.contentWindow?.postMessage(message, window.location.origin);
+  }
+  useEffect(() => {
+    const receive = (event: MessageEvent) => {
+      if (event.origin === window.location.origin && event.source === frame.current?.contentWindow && event.data?.type === 'hotel-tv-design-preview-ready') sendPreview();
+    };
+    window.addEventListener('message', receive); return () => window.removeEventListener('message', receive);
+  }, []);
+  useEffect(() => { sendPreview(); }, [view, draft, screen]);
+  // Preserve a non-null shell when clearing the last visible setting: hidden
+  // custom font/image selections must not be mistaken for a full reset.
+  const change = (next: TvAppearance | null) => setDraft(next ?? (baseline ? { version: 1, elements: {} } : null));
+  const changed = JSON.stringify(draft) !== JSON.stringify(baseline);
+  async function save(event: React.FormEvent) {
+    event.preventDefault(); if (!changed || busy.current) return;
+    busy.current = true; setPending(true); setNotice('');
+    try {
+      const result = await onSave(view.id, { tvAppearance: draft }, { tvAppearance: baseline });
+      if (!alive.current) return;
+      if (result.view.id !== view.id) throw new Error('Unexpected property');
+      const next = result.view.tvAppearance ?? null;
+      setBaseline(next); setDraft(next);
+      setNotice(result.liveUpdate === 'failed'
+        ? 'Оформление сохранено, но отправка обновления ТВ не удалась. Получение на ТВ не подтверждено.'
+        : 'Оформление сохранено; обновление запрошено. Получение на ТВ не подтверждено.');
+    } catch {
+      if (alive.current) setNotice('Не удалось подтвердить сохранение. Ваши изменения остаются в форме; результат записи и возможный конфликт нужно проверить перед повтором.');
+    } finally { busy.current = false; if (alive.current) setPending(false); }
+  }
+  return <section aria-label="Редактор оформления ТВ">
+    <h2>Размеры и расположение</h2>
+    <p>Образец не содержит данных гостей. Изображения и собственные шрифты пока не отображаются; сохранённые выборы не изменяются.</p>
+    <label>Экран образца <select aria-label="Экран образца оформления" value={screen} onChange={e => { const next = designPreviewScreen(e.target.value); if (next) setScreen(next); }}>
+      <option value="home">Главный</option><option value="story">Об отеле</option><option value="guide">Гид</option><option value="guide-detail">Подробности</option><option value="apps">Приложения</option>
+    </select></label>
+    <div ref={container} className="tv-editor-preview" style={{ width: '100%', height: `${scale * 720}px`, overflow: 'hidden', position: 'relative' }}>
+      <iframe ref={frame} title="Образец оформления ТВ" src="/admin/design-preview" onLoad={sendPreview} style={{ position: 'absolute', top: 0, left: 0, width: '1280px', height: '720px', border: 0, transform: `scale(${scale})`, transformOrigin: 'top left' }} />
+    </div>
+    <form onSubmit={save}>
+      <fieldset disabled={pending}>
+        {([...HOME_SIZE_CONTROLS, ...ORNAMENT_CONTROLS]).map(control => <SizeControl key={control.id} control={control} value={draft} change={change} />)}
+        <label>Элемент для перемещения <select aria-label="Элемент для перемещения" value={selected} onChange={e => {
+          const match = MOVABLE.find(item => item.id === e.target.value); if (match) setSelected(match.id);
+        }}>{MOVABLE.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
+        {(['x', 'y'] as const).map(axis => <PositionControl key={axis} axis={axis} selected={selected} value={draft} change={change} />)}
+        <button type="submit" disabled={!changed}>{pending ? 'Сохранение…' : 'Сохранить оформление'}</button>
+      </fieldset>
+    </form>
+    {notice && <p role="status">{notice}</p>}
+  </section>;
+}

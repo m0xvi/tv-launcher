@@ -77,6 +77,36 @@ test('experimental workspace uses scoped HTTP, preserves edits on conflict and r
     assert.equal(field()!.value, 'Designer draft');
     assert.equal(db.getPropertyById(hotel.id)!.name, 'Manager edit');
     assert.deepEqual(deliveries, [hotel.id], 'conflict does not send an update');
+
+    const visual = win.document.querySelector<HTMLElement>('section[aria-label="Редактор оформления ТВ"]')!;
+    const number = visual.querySelector<HTMLInputElement>('input[aria-label="Размер приветственного заголовка, число"]')!;
+    const range = visual.querySelector<HTMLInputElement>('input[aria-label="Размер приветственного заголовка, ползунок"]')!;
+    const inputValue = async (element: HTMLInputElement, value: string) => act(async () => {
+      Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value')!.set!.call(element, value);
+      element.dispatchEvent(new win.Event('input', { bubbles: true }));
+    });
+    await inputValue(number, '5'); assert.equal(number.value, '5', 'intermediate invalid numeric input can be edited'); assert.equal(range.value, '72');
+    await inputValue(number, '56'); assert.equal(range.value, '56');
+    await inputValue(range, '58'); assert.equal(number.value, '58');
+    await inputValue(visual.querySelector<HTMLInputElement>('input[aria-label="Горизонтальный сдвиг"]')!, '4.5');
+    assert.equal(db.getPropertyById(hotel.id)!.tvAppearance, null, 'preview does not write');
+    const frame = visual.querySelector('iframe')!; const messages: unknown[] = [];
+    frame.contentWindow!.postMessage = ((value: unknown) => { messages.push(value); }) as typeof frame.contentWindow.postMessage;
+    await act(async () => { win.dispatchEvent(new win.MessageEvent('message', { origin: win.location.origin, source: frame.contentWindow, data: { type: 'hotel-tv-design-preview-ready' } })); });
+    assert.match(JSON.stringify(messages.at(-1)), /"fontSize":58/);
+    assert.doesNotMatch(JSON.stringify(messages), /secret-wifi|secret-contact|Bearer/);
+    await act(async () => { visual.querySelector('form')!.dispatchEvent(new win.Event('submit', { bubbles: true, cancelable: true })); });
+    await until(() => Boolean(visual.querySelector('[role="status"]')?.textContent?.includes('Оформление сохранено')));
+    assert.equal(db.getPropertyById(hotel.id)!.tvAppearance!.elements.heading!.fontSize, 58);
+    assert.equal(db.getPropertyById(hotel.id)!.tvAppearance!.elements.heading!.offsetX, 4.5);
+    assert.deepEqual(deliveries, [hotel.id, hotel.id]);
+    await inputValue(number, '64');
+    db.updateProperty(hotel.id, { tvAppearance: { version: 1, elements: { heading: { fontSize: 70 } } } });
+    await act(async () => { visual.querySelector('form')!.dispatchEvent(new win.Event('submit', { bubbles: true, cancelable: true })); });
+    await until(() => Boolean(visual.querySelector('[role="status"]')?.textContent?.includes('Не удалось подтвердить сохранение')));
+    assert.equal(number.value, '64');
+    assert.equal(db.getPropertyById(hotel.id)!.tvAppearance!.elements.heading!.fontSize, 70);
+    assert.deepEqual(deliveries, [hotel.id, hotel.id]);
   } finally {
     await act(async () => root.unmount());
     for (const [name, descriptor] of old) { if (descriptor) Object.defineProperty(globalThis, name, descriptor); else Reflect.deleteProperty(globalThis, name); }

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { fetchDesignerView, makeDesignerTextSave } from '../../lib/designerApi';
+import { fetchDesignerView, makeDesignerTextSave, makeDesignerAppearanceSave } from '../../lib/designerApi';
 import type { DesignerPreviewView } from '../../lib/designerSamplePreview';
 import { DesignerTextEditor } from './DesignerTextEditor';
+import { DesignerAppearanceEditor } from './DesignerAppearanceEditor';
 
 /** Experimental wiring only: not a route and not mounted by the current app. */
 export function DesignerTextWorkspace({ token }: { token: string }) {
@@ -18,5 +19,8 @@ export function DesignerTextWorkspace({ token }: { token: string }) {
   // Never render a previous session's hotel while a new session is loading.
   if (failedToken === token) return <div role="alert">Не удалось загрузить настройки дизайнера.</div>;
   if (!loaded || loaded.token !== token) return <div role="status">Загрузка…</div>;
-  return <DesignerTextEditor view={loaded.view} onSave={makeDesignerTextSave(token)} />;
+  return <>
+    <DesignerTextEditor view={loaded.view} onSave={makeDesignerTextSave(token)} />
+    <DesignerAppearanceEditor view={loaded.view} onSave={makeDesignerAppearanceSave(token)} />
+  </>;
 }
