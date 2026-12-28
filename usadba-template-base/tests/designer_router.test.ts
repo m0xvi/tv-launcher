@@ -1,3 +1,4 @@
+import { assignTestDesigner } from './helpers/designerFixture';
 import assert from 'node:assert/strict';
 import express from 'express';
 import fs from 'node:fs';
@@ -23,9 +24,7 @@ test('unmounted designer router enforces current identity, tenant, conflicts and
   const manager = db.createUser({ email: 'designer-manager@invalid.test', name: 'Manager', password: 'test-password-123', role: 'manager', propertyId: a.id });
   const token = issueUserToken(user); const managerToken = issueUserToken(manager);
   const conn = db.getDb();
-  conn.exec('PRAGMA ignore_check_constraints = ON');
-  try { conn.prepare("UPDATE users SET role = 'designer' WHERE id = ?").run(user.id); }
-  finally { conn.exec('PRAGMA ignore_check_constraints = OFF'); }
+  assignTestDesigner(conn, user.id);
   const calls: string[] = []; let fail = false; let waiting: (() => void) | undefined; let started: (() => void) | undefined;
   const app = express(); app.use(express.json());
   app.use('/experiment/designer', createDesignerRouter(async id => {
@@ -74,7 +73,21 @@ test('unmounted designer router enforces current identity, tenant, conflicts and
     assert.equal(db.getPropertyById(a.id)!.name, 'Before revoked', 'commit was not falsely rolled back');
     assert.equal((await fetch(base, { headers: headers(token) })).status, 401);
     assert.equal((await put({ patch: { name: 'no' }, expected: { name: 'Before revoked' } })).status, 401);
+    conn.prepare('UPDATE users SET is_active = 1 WHERE id = ?').run(user.id);
+    const membership = conn.prepare('SELECT * FROM property_memberships WHERE user_id = ?').get(user.id) as { id: string; user_id: string; property_id: string; role_id: string; created_at: string };
+    const oldSubtitle = db.getPropertyById(a.id)!.subtitle;
+    const membershipReady = new Promise<void>(resolve => { started = resolve; });
+    const membershipInflight = put({ patch: { subtitle: 'Committed before membership revoke' }, expected: { subtitle: oldSubtitle } });
+    await membershipReady;
+    conn.prepare('DELETE FROM property_memberships WHERE user_id = ?').run(user.id); waiting!();
+    const membershipResponse = await membershipInflight;
+    assert.equal(membershipResponse.status, 401); assert.doesNotMatch(await membershipResponse.text(), /Committed before membership revoke/);
+    assert.equal(db.getPropertyById(a.id)!.subtitle, 'Committed before membership revoke');
+    conn.prepare('INSERT INTO property_memberships VALUES (?,?,?,?,?)').run(membership.id, membership.user_id, membership.property_id, membership.role_id, membership.created_at);
+    started = undefined; waiting = undefined;
     conn.prepare('UPDATE users SET is_active = 1, property_id = ? WHERE id = ?').run(b.id, user.id);
+    assert.equal((await fetch(base, { headers: headers(token) })).status, 401, 'account move alone invalidates the old membership');
+    conn.prepare('UPDATE property_memberships SET property_id = ? WHERE user_id = ?').run(b.id, user.id);
     const moved = await fetch(base, { headers: headers(token) });
     assert.equal((await moved.json() as { id: string }).id, b.id);
     conn.prepare('UPDATE properties SET archived_at = ? WHERE id = ?').run('now', b.id);

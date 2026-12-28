@@ -1,3 +1,4 @@
+import { assignTestDesigner } from './helpers/designerFixture';
 import assert from 'node:assert/strict';
 import express from 'express';
 import fs from 'node:fs';
@@ -19,9 +20,7 @@ test('image selections are authorized, preserve settings, handle conflicts and p
   const user = db.createUser({ email: 'select@invalid.test', name: 'Designer', password: 'test-password-123', role: 'manager', propertyId: a.id });
   const manager = db.createUser({ email: 'select-manager@invalid.test', name: 'Manager', password: 'test-password-123', role: 'manager', propertyId: a.id });
   const token = issueUserToken(user); const managerToken = issueUserToken(manager); const conn = db.getDb();
-  conn.exec('PRAGMA ignore_check_constraints = ON');
-  try { conn.prepare("UPDATE users SET role = 'designer' WHERE id = ?").run(user.id); }
-  finally { conn.exec('PRAGMA ignore_check_constraints = OFF'); }
+  assignTestDesigner(conn, user.id);
   const make = (category: 'logo' | 'background' | 'other' | 'guest_photo', propertyId = a.id, privateImage = false, disk = true) => {
     const filename = `${Math.random().toString(36).slice(2)}.png`;
     if (disk) fs.writeFileSync(path.join(process.env.UPLOADS_DIR!, filename), 'synthetic file');

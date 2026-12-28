@@ -1,3 +1,4 @@
+import { assignTestDesigner } from './helpers/designerFixture';
 import assert from 'node:assert/strict';
 import express from 'express';
 import fs from 'node:fs';
@@ -28,9 +29,7 @@ test('guide editor previews and saves cards and nested sections without guest or
   const beforeB = db.getPropertyById(b.id)!;
   const user = db.createUser({ email: 'guide@invalid.test', name: 'User', password: 'test-password-123', role: 'manager', propertyId: a.id });
   const token = issueUserToken(user); const conn = db.getDb();
-  conn.exec('PRAGMA ignore_check_constraints = ON');
-  try { conn.prepare("UPDATE users SET role = 'designer' WHERE id = ?").run(user.id); }
-  finally { conn.exec('PRAGMA ignore_check_constraints = OFF'); }
+  assignTestDesigner(conn, user.id);
   const deliveries: string[] = []; const app = express(); app.use(express.json());
   app.use('/api/designer', createDesignerRouter(async id => { deliveries.push(id); }));
   const server = app.listen(0); await new Promise<void>(resolve => server.once('listening', resolve));

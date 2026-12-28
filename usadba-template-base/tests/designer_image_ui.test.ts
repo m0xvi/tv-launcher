@@ -1,3 +1,4 @@
+import { assignTestDesigner } from './helpers/designerFixture';
 import assert from 'node:assert/strict';
 import express from 'express';
 import fs from 'node:fs';
@@ -21,8 +22,7 @@ test('designer image editor uploads publicly without applying, then applies sele
   db.updateProperty(a.id, { wifiPassword: 'secret-wifi', defaultWelcomeImage: 'https://legacy.invalid/?token=SECRET' });
   const manager = db.createUser({ email: 'image-ui@invalid.test', name: 'User', password: 'test-password-123', role: 'manager', propertyId: a.id });
   const token = issueUserToken(manager); const conn = db.getDb();
-  conn.exec('PRAGMA ignore_check_constraints = ON');
-  try { conn.prepare("UPDATE users SET role = 'designer' WHERE id = ?").run(manager.id); } finally { conn.exec('PRAGMA ignore_check_constraints = OFF'); }
+  assignTestDesigner(conn, manager.id);
   const foreign = db.createMediaAsset({ propertyId: b.id, roomId: null, category: 'logo', filename: 'foreign.png', mimeType: 'image/png', sizeBytes: 1, isPrivate: false });
   const deliveries: string[] = []; const app = express(); app.use(express.json());
   app.use('/api/designer', createDesignerMediaRouter(reencodeUploadedImage, async id => { deliveries.push(id); }));

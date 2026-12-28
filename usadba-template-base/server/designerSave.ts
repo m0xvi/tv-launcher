@@ -5,6 +5,7 @@ import { validateTvAppearance } from './tvAppearance.js';
 import { compatibleDesignerGuide, compatibleDesignerList } from './designerView.js';
 import { designerGuideStorageSafe, projectStoredDesignerView } from './designerGuideStorage.js';
 import { designerListStorageSafe } from './designerListStorage.js';
+import { getDesignerIdentity } from './designerIdentity.js';
 
 export class DesignerSaveForbidden extends Error {
   constructor() { super('Designer access denied'); }
@@ -28,12 +29,7 @@ export function saveDesignerTextPatch(actorId: string, propertyId: string, input
   db.exec('BEGIN IMMEDIATE');
   try {
     // Read fresh identity and scope under the same write transaction as the change.
-    const authorized = db.prepare(`
-      SELECT u.id FROM users u JOIN properties p ON p.id = u.property_id
-      WHERE u.id = ? AND u.is_active = 1 AND u.role = 'designer'
-        AND u.property_id = ? AND p.archived_at IS NULL
-    `).get(actorId, propertyId);
-    if (!authorized) throw new DesignerSaveForbidden();
+    if (getDesignerIdentity(actorId)?.propertyId !== propertyId) throw new DesignerSaveForbidden();
     const patch = parseDesignerPatch(input);
     const baseline = parseDesignerPatch(expected);
     const keys = Object.keys(patch).sort();

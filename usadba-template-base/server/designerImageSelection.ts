@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { getDb, getMediaAssetById, getPropertyById, logAudit, updateDesignerProperty, UPLOADS_DIR } from './db.js';
 import { findDesignerImage } from './designerResources.js';
+import { getDesignerIdentity } from './designerIdentity.js';
 import { validateTvAppearance } from './tvAppearance.js';
 import type { Property } from './types.js';
 
@@ -16,8 +17,7 @@ export function isImageTarget(value: string): value is DesignerImageTarget {
   return value === 'logo' || value === 'welcome' || value === 'checkout' || value === 'ornament';
 }
 function actorAllowed(actorId: string, propertyId: string): boolean {
-  return Boolean(getDb().prepare(`SELECT u.id FROM users u JOIN properties p ON p.id = u.property_id
-    WHERE u.id = ? AND u.role = 'designer' AND u.is_active = 1 AND u.property_id = ? AND p.archived_at IS NULL`).get(actorId, propertyId));
+  return getDesignerIdentity(actorId)?.propertyId === propertyId;
 }
 function targetPurpose(target: DesignerImageTarget) { return target === 'ornament' ? 'ornament' : target === 'logo' ? 'logo' : 'background'; }
 

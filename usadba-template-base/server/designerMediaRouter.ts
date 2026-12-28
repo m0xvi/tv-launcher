@@ -3,7 +3,7 @@ import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import multer from 'multer';
-import { verifyUserToken } from './auth.js';
+import { designerRequestIdentity } from './designerIdentity.js';
 import { createMediaAsset, getDb, logAudit, UPLOADS_DIR } from './db.js';
 import { reencodeUploadedImage } from './images.js';
 import { findDesignerImage } from './designerResources.js';
@@ -25,14 +25,7 @@ function sniff(bytes: Buffer): string | null {
   if (bytes.length >= 12 && bytes.subarray(0, 4).toString('latin1') === 'RIFF' && bytes.subarray(8, 12).toString('latin1') === 'WEBP') return 'image/webp';
   return null;
 }
-function identity(req: express.Request): { id: string; propertyId: string } | null {
-  const header = req.headers.authorization || '';
-  const user = header.startsWith('Bearer ') ? verifyUserToken(header.slice(7).trim()) : null;
-  if (!user || typeof user.sub !== 'string' || !user.sub) return null;
-  const row = getDb().prepare(`SELECT u.id, u.property_id FROM users u JOIN properties p ON p.id = u.property_id
-    WHERE u.id = ? AND u.role = 'designer' AND u.is_active = 1 AND p.archived_at IS NULL`).get(user.sub) as { id: string; property_id: string } | undefined;
-  return row ? { id: row.id, propertyId: row.property_id } : null;
-}
+const identity = designerRequestIdentity;
 function purpose(value: string): value is Purpose { return Object.hasOwn(categoryFor, value); }
 
 export function createDesignerMediaRouter(encodeImage: typeof reencodeUploadedImage = reencodeUploadedImage, onCommitted?: (propertyId: string) => Promise<void>) {

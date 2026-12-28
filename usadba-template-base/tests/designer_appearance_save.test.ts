@@ -1,3 +1,4 @@
+import { assignTestDesigner } from './helpers/designerFixture';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -22,9 +23,7 @@ test('designer geometry preserves hidden resources, other settings, scope and co
     for (const id of [font1, font2]) conn.prepare('INSERT INTO tv_fonts VALUES (?, ?, ?, ?, ?)').run(id, a.id, 'font/ttf', Buffer.from('000100000000000000000000', 'hex'), 'now');
     const current = { version: 1 as const, elements: { heading: { fontSize: 48 } }, ornamentStyle: 'custom' as const, ornamentImageId: image.id, customFonts: { body: font1 } };
     db.updateProperty(a.id, { tvAppearance: current, wifiPassword: 'secret-wifi' });
-    conn.exec('PRAGMA ignore_check_constraints = ON');
-    try { conn.prepare("UPDATE users SET role = 'designer' WHERE id = ?").run(person.id); }
-    finally { conn.exec('PRAGMA ignore_check_constraints = OFF'); }
+    assignTestDesigner(conn, person.id);
     const baseline = projectDesignerView(db.getPropertyById(a.id)!).tvAppearance;
     assert.ok(baseline);
     assert.doesNotMatch(JSON.stringify(baseline), /ornamentImageId|customFonts/);

@@ -1,3 +1,4 @@
+import { assignTestDesigner } from './helpers/designerFixture';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -20,10 +21,8 @@ test('experimental save validates current role and tenant, keeps closed fields, 
     db.updateProperty(a.id, { wifiSsid: 'private-network', wifiPassword: 'private-password', whatsappContact: 'private-contact', defaultWelcomeImage: '/backgrounds/welcome-suite.svg' });
     const manager = db.createUser({ email: 'designer-save@invalid.test', name: 'Person', password: 'test-password-123', role: 'manager', propertyId: a.id });
     const connection = db.getDb();
-    // Test-only simulation: designer is not a permitted database role yet.
-    connection.exec('PRAGMA ignore_check_constraints = ON');
-    try { connection.prepare("UPDATE users SET role = 'designer' WHERE id = ?").run(manager.id); }
-    finally { connection.exec('PRAGMA ignore_check_constraints = OFF'); }
+    // Test-only schema candidate; the real application still does not permit this role.
+    assignTestDesigner(connection, manager.id);
     const beforeB = db.getPropertyById(b.id)!;
     const result = saveDesignerTextPatch(manager.id, a.id, { subtitle: 'new subtitle', customGuide: [{ id: 'x', title: 'Guide', description: 'Public text', children: [] }] }, { subtitle: db.getPropertyById(a.id)!.subtitle, customGuide: [] });
     assert.equal(result.subtitle, 'new subtitle');
@@ -67,9 +66,7 @@ test('designer stale edits conflict atomically while unrelated changes are retai
     const hotel = db.addProperty({ name: 'Concurrent hotel', type: 'hotel' });
     const user = db.createUser({ email: 'designer-conflict@invalid.test', name: 'Person', password: 'test-password-123', role: 'manager', propertyId: hotel.id });
     const conn = db.getDb();
-    conn.exec('PRAGMA ignore_check_constraints = ON');
-    try { conn.prepare("UPDATE users SET role = 'designer' WHERE id = ?").run(user.id); }
-    finally { conn.exec('PRAGMA ignore_check_constraints = OFF'); }
+    assignTestDesigner(conn, user.id);
     const snapshot = db.getPropertyById(hotel.id)!;
     // Another editor saves a different field and a secret setting after the snapshot.
     db.updateProperty(hotel.id, { subtitle: 'Manager changed this', wifiPassword: 'manager-wifi' });

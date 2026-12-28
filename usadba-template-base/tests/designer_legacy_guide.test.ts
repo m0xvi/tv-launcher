@@ -1,3 +1,4 @@
+import { assignTestDesigner } from './helpers/designerFixture';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -19,9 +20,7 @@ test('legacy guide is blocked without exposing hidden fields, and other designer
   try {
     const hotel = db.addProperty({ name: 'Legacy', type: 'hotel' });
     const user = db.createUser({ email: 'legacy@invalid.test', name: 'Person', password: 'test-password-123', role: 'manager', propertyId: hotel.id });
-    const conn = db.getDb(); conn.exec('PRAGMA ignore_check_constraints = ON');
-    try { conn.prepare("UPDATE users SET role = 'designer' WHERE id = ?").run(user.id); }
-    finally { conn.exec('PRAGMA ignore_check_constraints = OFF'); }
+    const conn = db.getDb(); assignTestDesigner(conn, user.id);
     const historical = [{ id: 'one', title: 'Public', description: '', children: [{ id: 'two', title: 'Two', description: '', children: [{ id: 'three', title: 'Three', description: '', children: [{ id: 'four', title: 'PRIVATE-DEEP', description: '', children: [] }] }] }], privateField: 'PRIVATE-EXTRA' }];
     const rawJson = JSON.stringify(historical, null, 2);
     conn.prepare('UPDATE properties SET custom_guide_json = ? WHERE id = ?').run(rawJson, hotel.id);

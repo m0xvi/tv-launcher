@@ -1,6 +1,7 @@
 import express from 'express';
 import { hashPassword, issueUserToken, verifyPassword } from './auth.js';
 import { findUserByEmail, getDb, logAudit } from './db.js';
+import { getDesignerIdentity } from './designerIdentity.js';
 
 /** Laboratory-only router, never mounted in createApp. The role is not enabled. */
 const WINDOW_MS = 5 * 60_000;
@@ -67,17 +68,13 @@ export function createDesignerLoginRouter() {
       let token: string | undefined;
       try {
         // Recheck scope, revocation, membership and password hash under the write lock.
-        const row = db.prepare(`SELECT u.id, u.property_id FROM users u
-          JOIN properties p ON p.id = u.property_id AND p.archived_at IS NULL
-          JOIN roles r ON r.id = u.role_id AND r.id = 'role-designer' AND r.name = 'designer' AND r.permissions_json = '[]'
-          JOIN property_memberships m ON m.user_id = u.id AND m.property_id = u.property_id AND m.role_id = r.id
-          WHERE u.id = ? AND u.is_active = 1 AND u.role = 'designer' AND u.password_hash = ? AND lower(u.email) = lower(?)
-            AND (SELECT count(*) FROM property_memberships all_members WHERE all_members.user_id = u.id) = 1`).get(candidate.id, candidate.passwordHash, candidate.email) as { id: string; property_id: string } | undefined;
-        if (!row || row.property_id !== candidate.propertyId) {
+        const identity = getDesignerIdentity(candidate.id);
+        const unchanged = db.prepare('SELECT 1 FROM users WHERE id = ? AND password_hash = ? AND lower(email) = lower(?)').get(candidate.id, candidate.passwordHash, candidate.email);
+        if (!identity || !unchanged || identity.propertyId !== candidate.propertyId) {
           db.exec('ROLLBACK'); res.status(401).json({ error: 'Invalid email or password' }); return;
         }
         token = issueUserToken(candidate);
-        logAudit({ actor: row.id, action: 'DESIGNER_LOGIN', propertyId: row.property_id });
+        logAudit({ actor: identity.id, action: 'DESIGNER_LOGIN', propertyId: identity.propertyId });
         db.exec('COMMIT');
       } catch (error) {
         if (db.isTransaction) db.exec('ROLLBACK');

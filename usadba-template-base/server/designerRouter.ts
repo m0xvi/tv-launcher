@@ -1,6 +1,6 @@
 import express from 'express';
-import { verifyUserToken } from './auth.js';
-import { getDb, getPropertyById } from './db.js';
+import { getPropertyById } from './db.js';
+import { designerRequestIdentity } from './designerIdentity.js';
 import { InvalidDesignerPatch } from './designerPatch.js';
 import { DesignerSaveConflict, DesignerSaveForbidden, saveDesignerTextPatch } from './designerSave.js';
 import { projectStoredDesignerView } from './designerGuideStorage.js';
@@ -14,19 +14,8 @@ export function createDesignerRouter(onCommitted: (propertyId: string) => Promis
   const router = express.Router();
   router.use((_, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); });
 
-  // Verify the signed token AND independently fetch the active account/scope from
-  // SQLite, rather than trusting role or property fields in the token or body.
-  function identity(req: express.Request): { id: string; propertyId: string } | null {
-    const header = req.headers.authorization || '';
-    const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
-    const user = token ? verifyUserToken(token) : null;
-    if (!user || typeof user.sub !== 'string' || !user.sub) return null;
-    const row = getDb().prepare(`
-      SELECT u.id, u.property_id FROM users u JOIN properties p ON p.id = u.property_id
-      WHERE u.id = ? AND u.role = 'designer' AND u.is_active = 1 AND p.archived_at IS NULL
-    `).get(user.sub) as { id: string; property_id: string } | undefined;
-    return row ? { id: row.id, propertyId: row.property_id } : null;
-  }
+  // Revalidate bearer, active role, exact hotel and sole membership on every use.
+  const identity = designerRequestIdentity;
 
   router.get('/view', (req, res) => {
     const who = identity(req);

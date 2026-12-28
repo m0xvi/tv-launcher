@@ -1,3 +1,4 @@
+import { assignTestDesigner } from './helpers/designerFixture';
 import assert from 'node:assert/strict';
 import express from 'express';
 import fs from 'node:fs';
@@ -32,9 +33,7 @@ test('experimental workspace uses scoped HTTP, preserves edits on conflict and r
   const background = db.createMediaAsset({ propertyId: hotel.id, roomId: null, category: 'background', filename: 'bg.png', mimeType: 'image/png', sizeBytes: 15, isPrivate: false });
   const ornament = db.createMediaAsset({ propertyId: hotel.id, roomId: null, category: 'other', filename: 'ornament.png', mimeType: 'image/png', sizeBytes: 15, isPrivate: false });
   const foreignLogo = db.createMediaAsset({ propertyId: other.id, roomId: null, category: 'logo', filename: 'other.png', mimeType: 'image/png', sizeBytes: 15, isPrivate: false });
-  conn.exec('PRAGMA ignore_check_constraints = ON');
-  try { conn.prepare("UPDATE users SET role = 'designer' WHERE id = ?").run(user.id); }
-  finally { conn.exec('PRAGMA ignore_check_constraints = OFF'); }
+  assignTestDesigner(conn, user.id);
   let failDelivery = false; const deliveries: string[] = [];
   const app = express(); app.use(express.json());
   app.use('/api/designer', createDesignerRouter(async id => { deliveries.push(id); if (failDelivery) throw new Error('delivery failed'); }));

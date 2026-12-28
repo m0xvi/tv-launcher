@@ -1,3 +1,4 @@
+import { assignTestDesigner } from './helpers/designerFixture';
 import assert from 'node:assert/strict';
 import express from 'express';
 import fs from 'node:fs';
@@ -21,9 +22,7 @@ test('test-only designer media uploads are sanitized, scoped, audited and revoke
   const user = db.createUser({ email: 'media@invalid.test', name: 'Designer', password: 'test-password-123', role: 'manager', propertyId: a.id });
   const manager = db.createUser({ email: 'manager@invalid.test', name: 'Manager', password: 'test-password-123', role: 'manager', propertyId: a.id });
   const token = issueUserToken(user); const managerToken = issueUserToken(manager); const conn = db.getDb();
-  conn.exec('PRAGMA ignore_check_constraints = ON');
-  try { conn.prepare("UPDATE users SET role = 'designer' WHERE id = ?").run(user.id); }
-  finally { conn.exec('PRAGMA ignore_check_constraints = OFF'); }
+  assignTestDesigner(conn, user.id);
   const png = await sharp({ create: { width: 3, height: 3, channels: 3, background: '#aabbcc' } }).png().withMetadata().toBuffer();
   const file = () => new Blob([Uint8Array.from(png)], { type: 'image/png' });
   let paused = false; let resume: (() => void) | undefined; let signal: (() => void) | undefined;
@@ -83,11 +82,20 @@ test('test-only designer media uploads are sanitized, scoped, audited and revoke
     assert.deepEqual(fs.readdirSync(process.env.UPLOADS_DIR!).sort(), snapshot);
     assert.equal((await fetch(`${base}/ornament`, { headers: auth })).status, 401);
     conn.prepare('UPDATE users SET is_active = 1, property_id = ? WHERE id = ?').run(a.id, user.id);
+    const membership = conn.prepare('SELECT * FROM property_memberships WHERE user_id = ?').get(user.id) as { id: string; user_id: string; property_id: string; role_id: string; created_at: string };
+    const readyMembership = new Promise<void>(resolve => { signal = resolve; });
+    const membershipUpload = post(); await readyMembership;
+    conn.prepare('DELETE FROM property_memberships WHERE user_id = ?').run(user.id); resume!();
+    assert.equal((await membershipUpload).status, 401, 'membership revoked during decode');
+    assert.deepEqual(fs.readdirSync(process.env.UPLOADS_DIR!).sort(), snapshot);
+    conn.prepare('INSERT INTO property_memberships VALUES (?,?,?,?,?)').run(membership.id, membership.user_id, membership.property_id, membership.role_id, membership.created_at);
     const readyMove = new Promise<void>(resolve => { signal = resolve; });
     const moving = post(); await readyMove;
     conn.prepare('UPDATE users SET property_id = ? WHERE id = ?').run(b.id, user.id); resume!();
     assert.equal((await moving).status, 401);
     assert.deepEqual(fs.readdirSync(process.env.UPLOADS_DIR!).sort(), snapshot);
+    assert.equal((await fetch(`${base}/ornament/${asset.id}`, { headers: auth })).status, 401, 'membership still points to the old hotel');
+    conn.prepare('UPDATE property_memberships SET property_id = ? WHERE user_id = ?').run(b.id, user.id);
     assert.equal((await fetch(`${base}/ornament/${asset.id}`, { headers: auth })).status, 404);
     conn.prepare('UPDATE properties SET archived_at = ? WHERE id = ?').run('now', b.id);
     assert.equal((await post()).status, 401);

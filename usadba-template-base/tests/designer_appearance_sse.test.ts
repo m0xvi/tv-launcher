@@ -1,3 +1,4 @@
+import { assignTestDesigner } from './helpers/designerFixture';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -20,9 +21,7 @@ test('experimental visual save sends only the correct hotel streams after commit
   const rooms = [db.addRoom(a.id, 'A1', '1')!, db.addRoom(a.id, 'A2', '2')!, db.addRoom(b.id, 'B1', '1')!];
   const user = db.createUser({ email: 'sse-design@invalid.test', name: 'Test', password: 'test-password-123', role: 'manager', propertyId: a.id });
   const token = issueUserToken(user); const conn = db.getDb();
-  conn.exec('PRAGMA ignore_check_constraints = ON');
-  try { conn.prepare("UPDATE users SET role = 'designer' WHERE id = ?").run(user.id); }
-  finally { conn.exec('PRAGMA ignore_check_constraints = OFF'); }
+  assignTestDesigner(conn, user.id);
   const ctx = createApp(); const delivered: string[] = [];
   ctx.app.use('/api/designer', createDesignerRouter(async propertyId => {
     assert.equal(conn.isTransaction, false);

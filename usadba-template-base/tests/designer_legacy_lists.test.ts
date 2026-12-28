@@ -1,3 +1,4 @@
+import { assignTestDesigner } from './helpers/designerFixture';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -25,9 +26,7 @@ test('each legacy normalized list is blocked independently, without rewriting ot
       const hotel = db.addProperty({ name: `Hotel ${i}`, type: 'hotel' });
       const other = db.addProperty({ name: `Other ${i}`, type: 'hotel' });
       const user = db.createUser({ email: `list${i}@invalid.test`, name: 'Person', password: 'test-password-123', role: 'manager', propertyId: hotel.id });
-      conn.exec('PRAGMA ignore_check_constraints = ON');
-      try { conn.prepare("UPDATE users SET role = 'designer' WHERE id = ?").run(user.id); }
-      finally { conn.exec('PRAGMA ignore_check_constraints = OFF'); }
+      assignTestDesigner(conn, user.id);
       db.updateProperty(hotel.id, { [item.field]: item.entry });
       conn.prepare(`UPDATE ${item.table} SET id = ? WHERE property_id = ? AND sort_order = 0`).run(`historical-${i}`, hotel.id);
       const raw = (id: string) => tables.map(table => conn.prepare(`SELECT * FROM ${table} WHERE property_id = ? ORDER BY rowid`).all(id));
