@@ -30,11 +30,11 @@ test('designer projection is a detached explicit allowlist, excluding secrets an
   }
   assert.equal(projected.name, 'Hotel A');
   assert.equal(projected.amenities[0].title, 'Pool');
-  assert.equal(projected.guestGuide[0].title, 'Museum');
-  assert.equal(projected.customGuide[0].children[0].children[0].children.length, 0);
+  assert.deepEqual(projected.guestGuide, []);
+  assert.deepEqual(projected.customGuide, []);
+  assert.equal(projected.guideReadOnly, true);
   assert.deepEqual(projected.tvAppearance, { version: 1, elements: { heading: { fontSize: 48 } }, ornamentStyle: 'custom', fonts: { display: 'georgia' } });
   projected.amenities[0].title = 'Changed';
-  projected.customGuide[0].children[0].title = 'Changed';
   projected.tvAppearance!.elements.heading!.fontSize = 99;
   projected.checkoutChecklist[0] = 'Changed';
   assert.equal(property.amenities[0].title, 'Pool');

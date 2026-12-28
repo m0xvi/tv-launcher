@@ -13,6 +13,7 @@ const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b
 
 /** Unconnected designer UI candidate; scope and identity remain server responsibilities. */
 export function DesignerGuideEditor({ view, onSave, onRead, images }: { view: DesignerPreviewView; onSave: DesignerGuideSave; onRead?: DesignerGuideRead; images?: DesignerPreviewImages }) {
+  if (view.guideReadOnly) return <section aria-label="Редактор гида отеля"><h2>Карточки и разделы гида</h2><p role="alert">Гид содержит старые или неподдерживаемые данные. Редактирование заблокировано, чтобы не потерять их. Требуется проверка администратором.</p></section>;
   return <Editor key={view.id} view={view} onSave={onSave} onRead={onRead} images={images} />;
 }
 function Editor({ view, onSave, onRead, images }: { view: DesignerPreviewView; onSave: DesignerGuideSave; onRead?: DesignerGuideRead; images?: DesignerPreviewImages }) {
@@ -69,7 +70,7 @@ function Editor({ view, onSave, onRead, images }: { view: DesignerPreviewView; o
     try {
       const current = await onRead(controller.signal);
       if (!alive.current || controller.signal.aborted) return;
-      if (current.id !== view.id) throw new Error('Unexpected property');
+      if (current.id !== view.id || current.guideReadOnly) throw new Error('Unexpected or incompatible guide');
       const parsed = validateGuidePreviewDraft({ guestGuide: current.guestGuide, customGuide: current.customGuide });
       if (!parsed) throw new Error('Invalid guide');
       setCurrentGuide(JSON.parse(JSON.stringify(parsed)));

@@ -676,46 +676,57 @@ const PROPERTY_COLUMNS: Array<[column: string, value: (p: Property) => string | 
   ['guide_inactivity_seconds', (p) => Number(p.guideInactivitySeconds ?? 120)],
 ];
 
-function syncNormalizedPropertyTables(property: Property) {
+function syncNormalizedPropertyTables(property: Property, only?: ReadonlySet<keyof Property>) {
   const db = getDb();
-  db.prepare('DELETE FROM amenities WHERE property_id = ?').run(property.id);
-  const insAm = db.prepare(
-    'INSERT INTO amenities (id, property_id, icon, title, subtitle, sort_order) VALUES (?, ?, ?, ?, ?, ?)'
-  );
-  (property.amenities || []).forEach((a, i) =>
-    insAm.run(`${property.id}-${a.id || `am-${i}`}`, property.id, a.icon, a.title ?? '', a.subtitle ?? '', i)
-  );
+  const includes = (key: keyof Property) => !only || only.has(key);
+  if (includes('amenities')) {
+    db.prepare('DELETE FROM amenities WHERE property_id = ?').run(property.id);
+    const insAm = db.prepare(
+      'INSERT INTO amenities (id, property_id, icon, title, subtitle, sort_order) VALUES (?, ?, ?, ?, ?, ?)'
+    );
+    (property.amenities || []).forEach((a, i) =>
+      insAm.run(`${property.id}-${a.id || `am-${i}`}`, property.id, a.icon, a.title ?? '', a.subtitle ?? '', i)
+    );
 
-  db.prepare('DELETE FROM house_rules WHERE property_id = ?').run(property.id);
-  const insHr = db.prepare('INSERT INTO house_rules (id, property_id, icon, label, sort_order) VALUES (?, ?, ?, ?, ?)');
-  (property.houseRules || []).forEach((h, i) =>
-    insHr.run(`${property.id}-${h.id || `hr-${i}`}`, property.id, h.icon, h.label ?? '', i)
-  );
+  }
+  if (includes('houseRules')) {
+    db.prepare('DELETE FROM house_rules WHERE property_id = ?').run(property.id);
+    const insHr = db.prepare('INSERT INTO house_rules (id, property_id, icon, label, sort_order) VALUES (?, ?, ?, ?, ?)');
+    (property.houseRules || []).forEach((h, i) =>
+      insHr.run(`${property.id}-${h.id || `hr-${i}`}`, property.id, h.icon, h.label ?? '', i)
+    );
 
-  db.prepare('DELETE FROM guest_guide_content WHERE property_id = ?').run(property.id);
-  const insGg = db.prepare(
-    'INSERT INTO guest_guide_content (id, property_id, category, title, description, highlight, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?)'
-  );
-  (property.guestGuide || []).forEach((g, i) =>
-    insGg.run(`${property.id}-${g.id || `gg-${i}`}`, property.id, g.category, g.title ?? '', g.description ?? '', g.highlight ?? null, i)
-  );
+  }
+  if (includes('guestGuide')) {
+    db.prepare('DELETE FROM guest_guide_content WHERE property_id = ?').run(property.id);
+    const insGg = db.prepare(
+      'INSERT INTO guest_guide_content (id, property_id, category, title, description, highlight, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?)'
+    );
+    (property.guestGuide || []).forEach((g, i) =>
+      insGg.run(`${property.id}-${g.id || `gg-${i}`}`, property.id, g.category, g.title ?? '', g.description ?? '', g.highlight ?? null, i)
+    );
 
-  db.prepare('DELETE FROM checkout_checklist_items WHERE property_id = ?').run(property.id);
-  const insCl = db.prepare('INSERT INTO checkout_checklist_items (id, property_id, label, sort_order) VALUES (?, ?, ?, ?)');
-  (property.checkoutChecklist || []).forEach((label, i) => insCl.run(`${property.id}-cl-${i}`, property.id, String(label), i));
+  }
+  if (includes('checkoutChecklist')) {
+    db.prepare('DELETE FROM checkout_checklist_items WHERE property_id = ?').run(property.id);
+    const insCl = db.prepare('INSERT INTO checkout_checklist_items (id, property_id, label, sort_order) VALUES (?, ?, ?, ?)');
+    (property.checkoutChecklist || []).forEach((label, i) => insCl.run(`${property.id}-cl-${i}`, property.id, String(label), i));
 
-  db.prepare('DELETE FROM wifi_configurations WHERE property_id = ? AND room_id IS NULL').run(property.id);
-  db.prepare(
-    'INSERT INTO wifi_configurations (id, property_id, room_id, ssid, password, security_type, hidden, updated_at) VALUES (?, ?, NULL, ?, ?, ?, ?, ?)'
-  ).run(
-    `wifi-${property.id}`,
-    property.id,
-    property.wifiSsid ?? '',
-    property.wifiPassword ?? '',
-    effectiveWifiSecurity(property.wifiSecurity, property.wifiPassword),
-    property.wifiHidden ? 1 : 0,
-    new Date().toISOString()
-  );
+  }
+  if (includes('wifiSsid') || includes('wifiPassword') || includes('wifiSecurity') || includes('wifiHidden')) {
+    db.prepare('DELETE FROM wifi_configurations WHERE property_id = ? AND room_id IS NULL').run(property.id);
+    db.prepare(
+      'INSERT INTO wifi_configurations (id, property_id, room_id, ssid, password, security_type, hidden, updated_at) VALUES (?, ?, NULL, ?, ?, ?, ?, ?)'
+    ).run(
+      `wifi-${property.id}`,
+      property.id,
+      property.wifiSsid ?? '',
+      property.wifiPassword ?? '',
+      effectiveWifiSecurity(property.wifiSecurity, property.wifiPassword),
+      property.wifiHidden ? 1 : 0,
+      new Date().toISOString()
+    );
+  }
 }
 
 function inTransaction<T>(fn: () => T): T {
@@ -814,7 +825,26 @@ export function validatePropertyPatch(patch: Partial<Property>): void {
   }
 }
 
+// Restricted writer for the experimental designer services. Explicit mapping
+// prevents unrelated scalar columns and normalized tables (especially Wi-Fi)
+// being rewritten as a side effect of a visual edit.
+const DESIGNER_COLUMN_KEYS: Record<string, keyof Property> = {
+  custom_guide_json: 'customGuide', name: 'name', subtitle: 'subtitle', location_label: 'locationLabel',
+  logo_text: 'logoText', logo_url: 'logoUrl', accent_color: 'accentColor', font_theme: 'fontTheme',
+  tv_appearance_json: 'tvAppearance', show_weather: 'showWeather', show_amenities: 'showAmenities',
+  show_house_rules: 'showHouseRules', default_welcome_image: 'defaultWelcomeImage',
+  default_checkout_image: 'defaultCheckoutImage', default_welcome_note: 'defaultWelcomeNote', farewell_message: 'farewellMessage',
+};
+const DESIGNER_NORMALIZED_KEYS: Array<keyof Property> = ['amenities', 'houseRules', 'guestGuide', 'checkoutChecklist'];
+export function updateDesignerProperty(propertyId: string, patch: Partial<Property>): Property | null {
+  const allowed = new Set<keyof Property>([...Object.values(DESIGNER_COLUMN_KEYS), ...DESIGNER_NORMALIZED_KEYS]);
+  if (!Object.keys(patch).length || Object.keys(patch).some(key => !allowed.has(key as keyof Property))) throw new ValidationError('Unsupported designer field');
+  return updatePropertyInternal(propertyId, patch, true);
+}
 export function updateProperty(propertyId: string, patch: Partial<Property>): Property | null {
+  return updatePropertyInternal(propertyId, patch, false);
+}
+function updatePropertyInternal(propertyId: string, patch: Partial<Property>, designerOnly: boolean): Property | null {
   const current = getPropertyById(propertyId);
   if (!current) return null;
   assertPropertyActive(propertyId);
@@ -836,10 +866,12 @@ export function updateProperty(propertyId: string, patch: Partial<Property>): Pr
         throw new ValidationError('Invalid or unauthorized custom font');
       }
     }
-    getDb()
-      .prepare(`UPDATE properties SET updated_at = ?, ${PROPERTY_COLUMNS.map(([c]) => `${c} = ?`).join(', ')} WHERE id = ?`)
-      .run(new Date().toISOString(), ...PROPERTY_COLUMNS.map(([, v]) => v(updated)), propertyId);
-    syncNormalizedPropertyTables(updated);
+    const fields = new Set(Object.keys(safePatch) as Array<keyof Property>);
+    const columns = designerOnly ? PROPERTY_COLUMNS.filter(([column]) => DESIGNER_COLUMN_KEYS[column] && fields.has(DESIGNER_COLUMN_KEYS[column])) : PROPERTY_COLUMNS;
+    const assignments = ['updated_at = ?', ...columns.map(([column]) => `${column} = ?`)];
+    getDb().prepare(`UPDATE properties SET ${assignments.join(', ')} WHERE id = ?`)
+      .run(new Date().toISOString(), ...columns.map(([, value]) => value(updated)), propertyId);
+    syncNormalizedPropertyTables(updated, designerOnly ? fields : undefined);
     return getPropertyById(propertyId)!;
   });
 }

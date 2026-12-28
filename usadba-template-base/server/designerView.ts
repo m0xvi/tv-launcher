@@ -1,4 +1,6 @@
-import type { Property, CustomGuideNode } from './types.js';
+import { isDeepStrictEqual } from 'node:util';
+import type { Property } from './types.js';
+import { parseDesignerPatch } from './designerPatch.js';
 import { validateTvAppearance, type TvAppearance } from './tvAppearance.js';
 
 /**
@@ -15,16 +17,17 @@ function visualAppearance(value: Property['tvAppearance']): TvAppearance | null 
   return JSON.parse(JSON.stringify(safe)) as TvAppearance;
 }
 
-function guideNode(node: CustomGuideNode, depth: number): CustomGuideNode {
-  return {
-    id: node.id,
-    title: node.title,
-    description: node.description,
-    children: depth < 3 ? node.children.map(child => guideNode(child, depth + 1)) : [],
-  };
+// Only expose and edit a list if the strict parser can reproduce it exactly.
+// A truncated or lossy projection must never become the baseline for a write.
+export function compatibleDesignerGuide(value: unknown, field: 'guestGuide' | 'customGuide'): boolean {
+  try { return isDeepStrictEqual(parseDesignerPatch({ [field]: value })[field], value); }
+  catch { return false; }
 }
 
 export function projectDesignerView(property: Property) {
+  const guestGuideSafe = compatibleDesignerGuide(property.guestGuide, 'guestGuide');
+  const customGuide = property.customGuide === undefined ? [] : property.customGuide;
+  const customGuideSafe = compatibleDesignerGuide(customGuide, 'customGuide');
   return {
     id: property.id,
     name: property.name,
@@ -39,8 +42,9 @@ export function projectDesignerView(property: Property) {
     checkoutChecklist: property.checkoutChecklist.map(item => item),
     amenities: property.amenities.map(item => ({ id: item.id, icon: item.icon, title: item.title, subtitle: item.subtitle })),
     houseRules: property.houseRules.map(item => ({ id: item.id, icon: item.icon, label: item.label })),
-    guestGuide: property.guestGuide.map(item => ({ id: item.id, category: item.category, title: item.title, description: item.description, ...(item.highlight === undefined ? {} : { highlight: item.highlight }) })),
-    customGuide: (property.customGuide ?? []).map(item => guideNode(item, 1)),
+    guestGuide: guestGuideSafe ? parseDesignerPatch({ guestGuide: property.guestGuide }).guestGuide! : [],
+    customGuide: customGuideSafe ? parseDesignerPatch({ customGuide }).customGuide! : [],
+    ...(!guestGuideSafe || !customGuideSafe ? { guideReadOnly: true as const } : {}),
     showWeather: property.showWeather,
     showAmenities: property.showAmenities,
     showHouseRules: property.showHouseRules,

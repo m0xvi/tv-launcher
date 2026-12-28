@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import fs from 'node:fs';
 import path from 'node:path';
-import { getDb, getMediaAssetById, getPropertyById, logAudit, updateProperty, UPLOADS_DIR } from './db.js';
+import { getDb, getMediaAssetById, getPropertyById, logAudit, updateDesignerProperty, UPLOADS_DIR } from './db.js';
 import { findDesignerImage } from './designerResources.js';
 import { validateTvAppearance } from './tvAppearance.js';
 import type { Property } from './types.js';
@@ -74,7 +74,7 @@ export function selectDesignerImage(actorId: string, propertyId: string, target:
       : target === 'welcome' ? { defaultWelcomeImage: url }
       : target === 'checkout' ? { defaultCheckoutImage: url }
       : { tvAppearance: { ...(property.tvAppearance ?? { version: 1, elements: {} }), ornamentImageId: imageId, ornamentStyle: 'custom' } };
-    const saved = updateProperty(propertyId, patch);
+    const saved = updateDesignerProperty(propertyId, patch);
     if (!saved) throw new DesignerImageDenied();
     logAudit({ actor: actorId, action: 'DESIGNER_IMAGE_SELECTED', propertyId, details: JSON.stringify({ target, assetId: imageId }) });
     const selection = describe(saved, target);

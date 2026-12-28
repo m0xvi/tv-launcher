@@ -1,8 +1,9 @@
 import { isDeepStrictEqual } from 'node:util';
-import { getDb, getPropertyById, logAudit, updateProperty } from './db.js';
+import { getDb, getPropertyById, logAudit, updateDesignerProperty } from './db.js';
 import { InvalidDesignerPatch, parseDesignerPatch } from './designerPatch.js';
 import { validateTvAppearance } from './tvAppearance.js';
-import { projectDesignerView } from './designerView.js';
+import { compatibleDesignerGuide } from './designerView.js';
+import { designerGuideStorageSafe, projectStoredDesignerView } from './designerGuideStorage.js';
 
 export class DesignerSaveForbidden extends Error {
   constructor() { super('Designer access denied'); }
@@ -38,7 +39,12 @@ export function saveDesignerTextPatch(actorId: string, propertyId: string, input
     if (!isDeepStrictEqual(keys, Object.keys(baseline).sort())) throw new DesignerSaveConflict();
     const current = getPropertyById(propertyId);
     if (!current) throw new DesignerSaveForbidden();
-    const projected = projectDesignerView(current) as unknown as Record<string, unknown>;
+    // Never replace a stored guide list through a lossy or invalid projection.
+    if (keys.some(key => key === 'guestGuide' || key === 'customGuide') &&
+        (!compatibleDesignerGuide(current.guestGuide, 'guestGuide') || !compatibleDesignerGuide(current.customGuide, 'customGuide') || !designerGuideStorageSafe(current))) {
+      throw new InvalidDesignerPatch('Stored guide requires review');
+    }
+    const projected = projectStoredDesignerView(current) as unknown as Record<string, unknown>;
     const expectedFields = baseline as Record<string, unknown>;
     if (keys.some(key => !isDeepStrictEqual(projected[key], expectedFields[key]))) throw new DesignerSaveConflict();
     if (Object.hasOwn(patch, 'tvAppearance')) {
@@ -56,11 +62,11 @@ export function saveDesignerTextPatch(actorId: string, propertyId: string, input
         patch.tvAppearance = { ...patch.tvAppearance, ...(hiddenImage ? { ornamentImageId: hiddenImage } : {}), ...(hasHiddenFonts ? { customFonts: hiddenFonts } : {}) };
       }
     }
-    const property = updateProperty(propertyId, patch);
+    const property = updateDesignerProperty(propertyId, patch);
     if (!property) throw new DesignerSaveForbidden();
     // Log field names only, never their values, tokens, Wi-Fi or guest data.
     logAudit({ actor: actorId, action: 'DESIGNER_UPDATE', propertyId, details: JSON.stringify({ fields: Object.keys(patch).sort() }) });
-    const view = projectDesignerView(property);
+    const view = projectStoredDesignerView(property);
     db.exec('COMMIT');
     return view;
   } catch (error) {

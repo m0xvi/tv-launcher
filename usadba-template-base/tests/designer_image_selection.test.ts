@@ -54,7 +54,11 @@ test('image selections are authorized, preserve settings, handle conflicts and p
     for (const bad of [foreign.id, privateImage.id, guest.id, missing.id, symlink.id, roomImage.id, logo.id]) assert.equal((await put('welcome', bad, initial)).status, 400);
     assert.equal((await put('welcome', background.id, initial, { propertyId: b.id })).status, 400);
     assert.equal(delivery.length, 0);
+    const preservedTables = ['guest_guide_content', 'wifi_configurations', 'amenities', 'house_rules', 'checkout_checklist_items'];
+    const rawRows = () => preservedTables.map(table => conn.prepare(`SELECT * FROM ${table} WHERE property_id = ? ORDER BY rowid`).all(a.id));
+    const beforeImageSelection = rawRows();
     const selected = await put('welcome', background.id, initial); assert.equal(selected.status, 200);
+    assert.deepEqual(rawRows(), beforeImageSelection, 'image selection does not rewrite unrelated rows');
     assert.deepEqual(await selected.json(), { selection: { kind: 'asset', id: background.id }, liveUpdate: 'requested' });
     assert.equal(db.getPropertyById(a.id)!.defaultWelcomeImage, `/api/media/${background.id}`);
     assert.equal(db.getPropertyById(a.id)!.wifiPassword, 'secret-wifi'); assert.equal(db.getPropertyById(b.id)!.name, 'B');

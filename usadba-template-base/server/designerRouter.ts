@@ -3,7 +3,7 @@ import { verifyUserToken } from './auth.js';
 import { getDb, getPropertyById } from './db.js';
 import { InvalidDesignerPatch } from './designerPatch.js';
 import { DesignerSaveConflict, DesignerSaveForbidden, saveDesignerTextPatch } from './designerSave.js';
-import { projectDesignerView } from './designerView.js';
+import { projectStoredDesignerView } from './designerGuideStorage.js';
 
 /**
  * Test-only integration candidate: NOT mounted by createApp and not a completed API.
@@ -33,7 +33,7 @@ export function createDesignerRouter(onCommitted: (propertyId: string) => Promis
     if (!who) { res.status(401).json({ error: 'Designer access required' }); return; }
     const property = getPropertyById(who.propertyId);
     if (!property) { res.status(401).json({ error: 'Designer access required' }); return; }
-    res.json(projectDesignerView(property));
+    res.json(projectStoredDesignerView(property));
   });
 
   router.put('/view', async (req, res) => {
