@@ -44,12 +44,19 @@ export function readDesignerImageSelection(actorId: string, propertyId: string, 
   if (db.isTransaction) throw new Error('Selection read must own its transaction');
   db.exec('BEGIN');
   try {
-    if (!isImageTarget(target) || !actorAllowed(actorId, propertyId)) throw new DesignerImageDenied();
-    const property = getPropertyById(propertyId);
-    if (!property) throw new DesignerImageDenied();
-    const selection = describe(property, target);
+    const selection = readDesignerImageSelectionInTransaction(actorId, propertyId, target);
     db.exec('COMMIT'); return selection;
   } catch (error) { db.exec('ROLLBACK'); throw error; }
+}
+
+/** Caller must authenticate the request in the same transaction. */
+export function readDesignerImageSelectionInTransaction(actorId: string, propertyId: string, target: DesignerImageTarget) {
+  const db = getDb();
+  if (!db.isTransaction) throw new Error('Selection read requires a transaction');
+  if (!isImageTarget(target) || !actorAllowed(actorId, propertyId)) throw new DesignerImageDenied();
+  const property = getPropertyById(propertyId);
+  if (!property) throw new DesignerImageDenied();
+  return describe(property, target);
 }
 
 /** Scope, expected old selection, image state, write and audit share one transaction. */
@@ -58,27 +65,33 @@ export function selectDesignerImage(actorId: string, propertyId: string, target:
   if (db.isTransaction) throw new Error('Selection must own its transaction');
   db.exec('BEGIN IMMEDIATE');
   try {
-    if (!isImageTarget(target) || !actorAllowed(actorId, propertyId)) throw new DesignerImageDenied();
-    const property = getPropertyById(propertyId);
-    if (!property) throw new DesignerImageDenied();
-    const current = describe(property, target);
-    if (current.kind === 'legacy') throw new DesignerImageLegacy();
-    if (!isDeepStrictEqual(current, expected)) throw new DesignerImageConflict();
-    if (typeof imageId !== 'string' || !findDesignerImage(propertyId, imageId, targetPurpose(target))) throw new DesignerImageInvalid();
-    const asset = getMediaAssetById(imageId);
-    if (!asset || !asset.filename || path.basename(asset.filename) !== asset.filename) throw new DesignerImageInvalid();
-    try { if (!fs.lstatSync(path.join(UPLOADS_DIR, asset.filename)).isFile()) throw new DesignerImageInvalid(); }
-    catch { throw new DesignerImageInvalid(); }
-    const url = `/api/media/${imageId}`;
-    const patch: Partial<Property> = target === 'logo' ? { logoUrl: url }
-      : target === 'welcome' ? { defaultWelcomeImage: url }
-      : target === 'checkout' ? { defaultCheckoutImage: url }
-      : { tvAppearance: { ...(property.tvAppearance ?? { version: 1, elements: {} }), ornamentImageId: imageId, ornamentStyle: 'custom' } };
-    const saved = updateDesignerProperty(propertyId, patch);
-    if (!saved) throw new DesignerImageDenied();
-    logAudit({ actor: actorId, action: 'DESIGNER_IMAGE_SELECTED', propertyId, details: JSON.stringify({ target, assetId: imageId }) });
-    const selection = describe(saved, target);
-    db.exec('COMMIT');
-    return selection;
+    const selection = selectDesignerImageInTransaction(actorId, propertyId, target, imageId, expected);
+    db.exec('COMMIT'); return selection;
   } catch (error) { db.exec('ROLLBACK'); throw error; }
+}
+
+/** Caller must authenticate the request in the same write transaction. */
+export function selectDesignerImageInTransaction(actorId: string, propertyId: string, target: DesignerImageTarget, imageId: unknown, expected: unknown) {
+  const db = getDb();
+  if (!db.isTransaction) throw new Error('Selection requires a transaction');
+  if (!isImageTarget(target) || !actorAllowed(actorId, propertyId)) throw new DesignerImageDenied();
+  const property = getPropertyById(propertyId);
+  if (!property) throw new DesignerImageDenied();
+  const current = describe(property, target);
+  if (current.kind === 'legacy') throw new DesignerImageLegacy();
+  if (!isDeepStrictEqual(current, expected)) throw new DesignerImageConflict();
+  if (typeof imageId !== 'string' || !findDesignerImage(propertyId, imageId, targetPurpose(target))) throw new DesignerImageInvalid();
+  const asset = getMediaAssetById(imageId);
+  if (!asset || !asset.filename || path.basename(asset.filename) !== asset.filename) throw new DesignerImageInvalid();
+  try { if (!fs.lstatSync(path.join(UPLOADS_DIR, asset.filename)).isFile()) throw new DesignerImageInvalid(); }
+  catch { throw new DesignerImageInvalid(); }
+  const url = `/api/media/${imageId}`;
+  const patch: Partial<Property> = target === 'logo' ? { logoUrl: url }
+    : target === 'welcome' ? { defaultWelcomeImage: url }
+    : target === 'checkout' ? { defaultCheckoutImage: url }
+    : { tvAppearance: { ...(property.tvAppearance ?? { version: 1, elements: {} }), ornamentImageId: imageId, ornamentStyle: 'custom' } };
+  const saved = updateDesignerProperty(propertyId, patch);
+  if (!saved) throw new DesignerImageDenied();
+  logAudit({ actor: actorId, action: 'DESIGNER_IMAGE_SELECTED', propertyId, details: JSON.stringify({ target, assetId: imageId }) });
+  return describe(saved, target);
 }
