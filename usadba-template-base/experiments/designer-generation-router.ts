@@ -3,13 +3,14 @@ import { reencodeUploadedImage } from '../server/images.js';
 import { createLabDesignerSessionRouter, type LabSessionPolicy } from './designer-session-router.js';
 import { createLabDesignerSessionMediaRouter } from './designer-session-media-router.js';
 import { issueGenerationLabSession, revokeGenerationLabSession, verifyGenerationLabSession, type LabGenerationSource } from './designer-session-generation.js';
+import { createLabLoginLimiter } from './designer-login-limiter.js';
 
 /**
  * Synthetic experiment only. No real generation source, network hardening,
  * coordinated restore, production migration, or mount in createApp is supplied.
  * Do not mount older JWT/unbound routers alongside this experiment.
  */
-export function createGenerationLabRouter(source: LabGenerationSource, onCommitted: (propertyId: string) => Promise<void>, encodeImage = reencodeUploadedImage) {
+export function createGenerationLabRouter(source: LabGenerationSource, onCommitted: (propertyId: string) => Promise<void>, encodeImage = reencodeUploadedImage, limiterClock?: () => number) {
   if (!source || typeof source.readCurrent !== 'function' || typeof onCommitted !== 'function') throw new Error('Generation source and delivery required');
   const policy: LabSessionPolicy = {
     issue: (db, userId) => issueGenerationLabSession(db, source, userId),
@@ -24,6 +25,8 @@ export function createGenerationLabRouter(source: LabGenerationSource, onCommitt
     revoke: (db, token) => revokeGenerationLabSession(db, source, token),
   };
   const router = express.Router();
+  // Place the limiter before JSON parsing or password hashing.
+  router.post('/login', createLabLoginLimiter(limiterClock));
   router.use('/media', createLabDesignerSessionMediaRouter(onCommitted, encodeImage, policy.verify));
   router.use('/', createLabDesignerSessionRouter(onCommitted, policy));
   return router;
