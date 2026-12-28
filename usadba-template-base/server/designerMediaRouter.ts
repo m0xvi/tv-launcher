@@ -1,0 +1,110 @@
+import crypto from 'node:crypto';
+import express from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
+import multer from 'multer';
+import { verifyUserToken } from './auth.js';
+import { createMediaAsset, getDb, logAudit, UPLOADS_DIR } from './db.js';
+import { reencodeUploadedImage } from './images.js';
+import { findDesignerImage } from './designerResources.js';
+
+/** Experimental router only; not mounted by createApp. Public hotel media, never guest-photo categories. */
+const categoryFor = { logo: 'logo', background: 'background', ornament: 'other' } as const;
+type Purpose = keyof typeof categoryFor;
+const MAX_UPLOAD = 8 * 1024 * 1024;
+const MAX_OUTPUT = 8 * 1024 * 1024;
+const MAX_ASSETS = 100;
+const MAX_TOTAL = 200 * 1024 * 1024;
+const MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
+
+function sniff(bytes: Buffer): string | null {
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+  if (bytes.length >= 8 && bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) return 'image/png';
+  if (bytes.length >= 6 && /^GIF8[79]a$/.test(bytes.subarray(0, 6).toString('latin1'))) return 'image/gif';
+  if (bytes.length >= 12 && bytes.subarray(0, 4).toString('latin1') === 'RIFF' && bytes.subarray(8, 12).toString('latin1') === 'WEBP') return 'image/webp';
+  return null;
+}
+function identity(req: express.Request): { id: string; propertyId: string } | null {
+  const header = req.headers.authorization || '';
+  const user = header.startsWith('Bearer ') ? verifyUserToken(header.slice(7).trim()) : null;
+  if (!user || typeof user.sub !== 'string' || !user.sub) return null;
+  const row = getDb().prepare(`SELECT u.id, u.property_id FROM users u JOIN properties p ON p.id = u.property_id
+    WHERE u.id = ? AND u.role = 'designer' AND u.is_active = 1 AND p.archived_at IS NULL`).get(user.sub) as { id: string; property_id: string } | undefined;
+  return row ? { id: row.id, propertyId: row.property_id } : null;
+}
+function purpose(value: string): value is Purpose { return Object.hasOwn(categoryFor, value); }
+
+export function createDesignerMediaRouter(encodeImage: typeof reencodeUploadedImage = reencodeUploadedImage) {
+  const router = express.Router();
+  const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_UPLOAD, files: 1, fields: 0, parts: 1 } }).single('image');
+  router.use((_, res, next) => { res.setHeader('Cache-Control', 'no-store'); res.setHeader('X-Content-Type-Options', 'nosniff'); next(); });
+  router.get('/images/:purpose', (req, res) => {
+    const who = identity(req); if (!who) { res.status(401).json({ error: 'Designer access required' }); return; }
+    if (!purpose(req.params.purpose)) { res.status(400).json({ error: 'Invalid image purpose' }); return; }
+    const rows = getDb().prepare(`SELECT id, mime_type, size_bytes FROM media_assets
+      WHERE property_id = ? AND room_id IS NULL AND is_private = 0 AND deleted_at IS NULL AND category = ?
+        AND mime_type IN ('image/jpeg','image/png','image/webp')
+      ORDER BY created_at DESC, id DESC LIMIT 100`).all(who.propertyId, categoryFor[req.params.purpose]) as Array<{ id: string; mime_type: string; size_bytes: number }>;
+    res.json({ images: rows.map(row => ({ id: row.id, mime: row.mime_type, size: Number(row.size_bytes), url: `/api/media/${encodeURIComponent(row.id)}` })) });
+  });
+  router.get('/images/:purpose/:assetId', (req, res) => {
+    const who = identity(req); if (!who) { res.status(401).json({ error: 'Designer access required' }); return; }
+    if (!purpose(req.params.purpose)) { res.status(400).json({ error: 'Invalid image purpose' }); return; }
+    const image = findDesignerImage(who.propertyId, req.params.assetId, req.params.purpose);
+    if (!image) { res.status(404).json({ error: 'Image unavailable' }); return; }
+    res.json({ ...image, url: `/api/media/${encodeURIComponent(image.id)}` });
+  });
+  router.post('/images/:purpose', (req, res) => {
+    const who = identity(req); if (!who) { res.status(401).json({ error: 'Designer access required' }); return; }
+    const use = req.params.purpose; if (!purpose(use)) { res.status(400).json({ error: 'Invalid image purpose' }); return; }
+    if (!req.is('multipart/form-data')) { res.status(415).json({ error: 'Image upload required' }); return; }
+    upload(req, res, async err => {
+      if (err || !req.file || !MIMES.has(req.file.mimetype)) { res.status(400).json({ error: 'Invalid image' }); return; }
+      const kind = sniff(req.file.buffer);
+      if (!kind || kind !== req.file.mimetype) { res.status(400).json({ error: 'Invalid image' }); return; }
+      const afterUpload = identity(req);
+      if (res.destroyed || !afterUpload || afterUpload.id !== who.id || afterUpload.propertyId !== who.propertyId) {
+        if (!res.destroyed) res.status(401).json({ error: 'Designer access required' }); return;
+      }
+      let temp: string | null = null; let output: string | null = null; let committed = false;
+      try {
+        // Random name and exclusive create; never trust the browser's filename.
+        temp = path.join(UPLOADS_DIR, `.designer-${crypto.randomBytes(16).toString('hex')}.tmp`);
+        fs.writeFileSync(temp, req.file.buffer, { flag: 'wx', mode: 0o600 });
+        const result = await encodeImage(temp, kind);
+        temp = null; // reencodeUploadedImage always removes its input.
+        if (!result || result.sizeBytes > MAX_OUTPUT) { if (result) output = path.join(UPLOADS_DIR, result.filename); res.status(400).json({ error: 'Invalid image' }); return; }
+        output = path.join(UPLOADS_DIR, result.filename);
+        // Roles, scope and active property are rechecked after asynchronous decoding.
+        const current = identity(req);
+        if (res.destroyed || !current || current.id !== who.id || current.propertyId !== who.propertyId) {
+          if (!res.destroyed) res.status(401).json({ error: 'Designer access required' }); return;
+        }
+        const db = getDb();
+        if (db.isTransaction) throw new Error('Upload must own its transaction');
+        db.exec('BEGIN IMMEDIATE');
+        let asset;
+        try {
+          const fresh = identity(req);
+          if (!fresh || fresh.id !== who.id || fresh.propertyId !== who.propertyId) throw new Error('Access changed');
+          const totals = db.prepare(`SELECT count(*) AS n, coalesce(sum(size_bytes), 0) AS size FROM media_assets
+            WHERE property_id = ? AND room_id IS NULL AND is_private = 0 AND deleted_at IS NULL
+              AND category IN ('logo', 'background', 'other')`).get(who.propertyId) as { n: number; size: number };
+          if (Number(totals.n) >= MAX_ASSETS || Number(totals.size) + result.sizeBytes > MAX_TOTAL) throw new Error('Quota reached');
+          asset = createMediaAsset({ propertyId: who.propertyId, roomId: null, category: categoryFor[use], filename: result.filename, mimeType: result.mimeType, sizeBytes: result.sizeBytes, isPrivate: false });
+          logAudit({ actor: who.id, action: 'DESIGNER_IMAGE_UPLOADED', propertyId: who.propertyId, details: JSON.stringify({ assetId: asset.id, purpose: use }) });
+          db.exec('COMMIT'); committed = true;
+        } catch (error) { db.exec('ROLLBACK'); throw error; }
+        res.status(201).json({ id: asset.id, mime: asset.mimeType, size: asset.sizeBytes, url: `/api/media/${encodeURIComponent(asset.id)}` });
+      } catch { if (!res.destroyed) res.status(400).json({ error: 'Upload failed' }); }
+      finally {
+        for (const file of [temp, committed ? null : output]) {
+          if (!file) continue;
+          try { fs.rmSync(file, { force: true }); }
+          catch { console.error('[designer-media] Temporary image cleanup failed'); }
+        }
+      }
+    });
+  });
+  return router;
+}
