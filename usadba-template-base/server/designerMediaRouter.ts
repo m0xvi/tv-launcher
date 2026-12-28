@@ -7,6 +7,7 @@ import { verifyUserToken } from './auth.js';
 import { createMediaAsset, getDb, logAudit, UPLOADS_DIR } from './db.js';
 import { reencodeUploadedImage } from './images.js';
 import { findDesignerImage } from './designerResources.js';
+import { DesignerImageConflict, DesignerImageDenied, DesignerImageInvalid, DesignerImageLegacy, isImageTarget, readDesignerImageSelection, selectDesignerImage } from './designerImageSelection.js';
 
 /** Experimental router only; not mounted by createApp. Public hotel media, never guest-photo categories. */
 const categoryFor = { logo: 'logo', background: 'background', ornament: 'other' } as const;
@@ -34,10 +35,39 @@ function identity(req: express.Request): { id: string; propertyId: string } | nu
 }
 function purpose(value: string): value is Purpose { return Object.hasOwn(categoryFor, value); }
 
-export function createDesignerMediaRouter(encodeImage: typeof reencodeUploadedImage = reencodeUploadedImage) {
+export function createDesignerMediaRouter(encodeImage: typeof reencodeUploadedImage = reencodeUploadedImage, onCommitted?: (propertyId: string) => Promise<void>) {
   const router = express.Router();
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_UPLOAD, files: 1, fields: 0, parts: 1 } }).single('image');
   router.use((_, res, next) => { res.setHeader('Cache-Control', 'no-store'); res.setHeader('X-Content-Type-Options', 'nosniff'); next(); });
+  router.get('/selection/:target', (req, res) => {
+    const who = identity(req); if (!who) { res.status(401).json({ error: 'Designer access required' }); return; }
+    if (!isImageTarget(req.params.target)) { res.status(400).json({ error: 'Invalid image target' }); return; }
+    try { res.json({ selection: readDesignerImageSelection(who.id, who.propertyId, req.params.target) }); }
+    catch (error) { res.status(error instanceof DesignerImageDenied ? 401 : 500).json({ error: 'Selection unavailable' }); }
+  });
+  router.put('/selection/:target', async (req, res) => {
+    const who = identity(req); if (!who) { res.status(401).json({ error: 'Designer access required' }); return; }
+    if (!isImageTarget(req.params.target)) { res.status(400).json({ error: 'Invalid image target' }); return; }
+    if (!onCommitted) { res.status(503).json({ error: 'Update delivery unavailable' }); return; }
+    const body: unknown = req.body;
+    if (!body || typeof body !== 'object' || Array.isArray(body) || Object.getPrototypeOf(body) !== Object.prototype ||
+        Object.keys(body).length !== 2 || !Object.hasOwn(body, 'assetId') || !Object.hasOwn(body, 'expected')) {
+      res.status(400).json({ error: 'Invalid request' }); return;
+    }
+    const input = body as { assetId: unknown; expected: unknown };
+    let selection;
+    try { selection = selectDesignerImage(who.id, who.propertyId, req.params.target, input.assetId, input.expected); }
+    catch (error) {
+      const status = error instanceof DesignerImageDenied ? 401 : error instanceof DesignerImageInvalid ? 400
+        : error instanceof DesignerImageConflict || error instanceof DesignerImageLegacy ? 409 : 500;
+      res.status(status).json({ error: status === 409 ? 'Selection changed or requires administrator review' : 'Selection unavailable' }); return;
+    }
+    let liveUpdate: 'requested' | 'failed' = 'requested';
+    try { await onCommitted(who.propertyId); } catch { liveUpdate = 'failed'; }
+    const current = identity(req);
+    if (!current || current.id !== who.id || current.propertyId !== who.propertyId) { res.status(401).json({ error: 'Designer access required' }); return; }
+    res.json({ selection, liveUpdate });
+  });
   router.get('/images/:purpose', (req, res) => {
     const who = identity(req); if (!who) { res.status(401).json({ error: 'Designer access required' }); return; }
     if (!purpose(req.params.purpose)) { res.status(400).json({ error: 'Invalid image purpose' }); return; }
