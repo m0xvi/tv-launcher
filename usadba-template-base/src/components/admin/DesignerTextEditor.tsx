@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { DesignerPreviewView } from '../../lib/designerSamplePreview';
+import type { DesignerPreviewImages, DesignerPreviewView } from '../../lib/designerSamplePreview';
 import { DesignerSamplePreview } from './DesignerSamplePreview';
 
 type TextDraft = Pick<DesignerPreviewView, 'name' | 'subtitle' | 'defaultWelcomeNote'>;
@@ -12,12 +12,12 @@ function texts(view: DesignerPreviewView): TextDraft {
 }
 
 /** Unconnected UI building block. Never give it a full Property or real room payload. */
-export function DesignerTextEditor({ view, onSave }: { view: DesignerPreviewView; onSave: DesignerTextSave }) {
+export function DesignerTextEditor({ view, onSave, images }: { view: DesignerPreviewView; onSave: DesignerTextSave; images?: DesignerPreviewImages }) {
   // Remount on scope changes: drafts and in-flight responses cannot cross hotels.
-  return <DesignerTextEditorForProperty key={view.id} view={view} onSave={onSave} />;
+  return <DesignerTextEditorForProperty key={view.id} view={view} onSave={onSave} images={images} />;
 }
 
-function DesignerTextEditorForProperty({ view, onSave }: { view: DesignerPreviewView; onSave: DesignerTextSave }) {
+function DesignerTextEditorForProperty({ view, onSave, images }: { view: DesignerPreviewView; onSave: DesignerTextSave; images?: DesignerPreviewImages }) {
   const [baseline, setBaseline] = useState(() => texts(view));
   const [draft, setDraft] = useState(() => texts(view));
   const [pending, setPending] = useState(false);
@@ -62,6 +62,6 @@ function DesignerTextEditorForProperty({ view, onSave }: { view: DesignerPreview
       </fieldset>
     </form>
     {notice && <p role="status">{notice}</p>}
-    <div aria-label="Образец экрана"><DesignerSamplePreview view={{ ...view, ...draft }} draft={view.tvAppearance ?? null} screen="home" /></div>
+    <div aria-label="Образец экрана"><DesignerSamplePreview view={{ ...view, ...draft }} draft={view.tvAppearance ?? null} screen="home" images={images} /></div>
   </section>;
 }

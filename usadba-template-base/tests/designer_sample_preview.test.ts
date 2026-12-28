@@ -65,3 +65,21 @@ test('mounted sample does not fetch room data, save, subscribe, or invoke device
     win.close();
   }
 });
+
+test('sample uses only explicitly provided local image IDs without modifying the draft', () => {
+  const before = JSON.stringify(draft);
+  const images = { logo: 'med-logo-abcd', welcome: 'med-hero-ab12', ornament: 'med-swirl-cdef' };
+  const message = designerSampleMessage(view, draft, 'home', images)!;
+  assert.equal(message.logoUrl, '/api/media/med-logo-abcd');
+  assert.equal(message.defaultWelcomeImage, '/api/media/med-hero-ab12');
+  assert.equal(message.tvAppearance!.ornamentImageId, 'med-swirl-cdef');
+  assert.equal(message.tvAppearance!.customFonts, undefined);
+  assert.equal(JSON.stringify(draft), before);
+  const output = renderToStaticMarkup(createElement(MemoryRouter, null, createElement(DesignerSamplePreview, { view, draft, screen: 'home', images })));
+  assert.match(output, /src="\/api\/media\/med-logo-abcd"/);
+  assert.match(output, /\/api\/media\/med-hero-ab12/);
+  assert.match(output, /src="\/api\/media\/med-swirl-cdef"/);
+  assert.doesNotMatch(output, /med-secret|font-012345/);
+  const bad = designerSampleMessage(view, null, 'home', { logo: '../../api/media/secret', welcome: 'https://invalid.test/pixel', ornament: 'med-other-aa?secret=1' })!;
+  assert.equal(bad.logoUrl, ''); assert.equal(bad.defaultWelcomeImage, '/backgrounds/welcome-suite.svg'); assert.equal(bad.tvAppearance, null);
+});

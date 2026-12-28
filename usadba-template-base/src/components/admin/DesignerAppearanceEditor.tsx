@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { TvAppearance } from '../../../server/tvAppearance';
-import { designerSampleMessage, type DesignerPreviewView } from '../../lib/designerSamplePreview';
+import { designerSampleMessage, type DesignerPreviewImages, type DesignerPreviewView } from '../../lib/designerSamplePreview';
 import { designPreviewScreen, type DesignPreviewScreen } from '../../lib/designPreview';
 import { HOME_SIZE_CONTROLS, ORNAMENT_CONTROLS, homeSize, setHomeSize, type HomeSizeControl } from '../../lib/tvAppearanceControls';
 import { getHomeOffset, MOVABLE_ELEMENTS, OFFSET_LIMIT, setHomeOffset, type MovableHomeElement } from '../../lib/tvAppearancePosition';
@@ -37,10 +37,10 @@ function PositionControl({ axis, selected, value, change }: { axis: 'x' | 'y'; s
 }
 
 /** Isolated UI candidate: not mounted in the production app or an account route. */
-export function DesignerAppearanceEditor({ view, onSave }: { view: DesignerPreviewView; onSave: DesignerAppearanceSave }) {
-  return <Editor key={view.id} view={view} onSave={onSave} />;
+export function DesignerAppearanceEditor({ view, onSave, images }: { view: DesignerPreviewView; onSave: DesignerAppearanceSave; images?: DesignerPreviewImages }) {
+  return <Editor key={view.id} view={view} onSave={onSave} images={images} />;
 }
-function Editor({ view, onSave }: { view: DesignerPreviewView; onSave: DesignerAppearanceSave }) {
+function Editor({ view, onSave, images }: { view: DesignerPreviewView; onSave: DesignerAppearanceSave; images?: DesignerPreviewImages }) {
   const [baseline, setBaseline] = useState<TvAppearance | null>(() => view.tvAppearance ?? null);
   const [draft, setDraft] = useState<TvAppearance | null>(() => view.tvAppearance ?? null);
   const [screen, setScreen] = useState<DesignPreviewScreen>('home');
@@ -49,7 +49,7 @@ function Editor({ view, onSave }: { view: DesignerPreviewView; onSave: DesignerA
   const [scale, setScale] = useState(0);
   const container = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null); const alive = useRef(false); const busy = useRef(false);
-  const latest = useRef({ view, draft, screen }); latest.current = { view, draft, screen };
+  const latest = useRef({ view, draft, screen, images }); latest.current = { view, draft, screen, images };
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   useEffect(() => {
     const element = container.current; if (!element) return;
@@ -60,7 +60,7 @@ function Editor({ view, onSave }: { view: DesignerPreviewView; onSave: DesignerA
   }, []);
   function sendPreview() {
     const next = latest.current;
-    const message = designerSampleMessage(next.view, next.draft, next.screen);
+    const message = designerSampleMessage(next.view, next.draft, next.screen, next.images);
     if (message) frame.current?.contentWindow?.postMessage(message, window.location.origin);
   }
   useEffect(() => {
@@ -69,7 +69,7 @@ function Editor({ view, onSave }: { view: DesignerPreviewView; onSave: DesignerA
     };
     window.addEventListener('message', receive); return () => window.removeEventListener('message', receive);
   }, []);
-  useEffect(() => { sendPreview(); }, [view, draft, screen]);
+  useEffect(() => { sendPreview(); }, [view, draft, screen, images]);
   // Preserve a non-null shell when clearing the last visible setting: hidden
   // custom font/image selections must not be mistaken for a full reset.
   const change = (next: TvAppearance | null) => setDraft(next ?? (baseline ? { version: 1, elements: {} } : null));
@@ -92,7 +92,7 @@ function Editor({ view, onSave }: { view: DesignerPreviewView; onSave: DesignerA
   }
   return <section aria-label="Редактор оформления ТВ">
     <h2>Размеры и расположение</h2>
-    <p>Образец не содержит данных гостей. Изображения и собственные шрифты пока не отображаются; сохранённые выборы не изменяются.</p>
+    <p>Образец не содержит данных гостей. Выбранные публичные изображения можно увидеть до применения; собственные шрифты пока не отображаются.</p>
     <label>Экран образца <select aria-label="Экран образца оформления" value={screen} onChange={e => { const next = designPreviewScreen(e.target.value); if (next) setScreen(next); }}>
       <option value="home">Главный</option><option value="story">Об отеле</option><option value="guide">Гид</option><option value="guide-detail">Подробности</option><option value="apps">Приложения</option>
     </select></label>

@@ -30,7 +30,7 @@ function selection(value: unknown): ImageSelection {
 }
 async function checked(response: Response) { if (!response.ok) throw new Error('Designer request failed'); return response.json(); }
 const options = (token: string, signal?: AbortSignal): RequestInit => ({ headers: header(token), signal, cache: 'no-store', credentials: 'omit', redirect: 'error' });
-export async function loadDesignerImages(token: string, target: ImageTarget, signal?: AbortSignal) {
+export async function loadDesignerImages(token: string, target: ImageTarget, signal?: AbortSignal): Promise<{ images: DesignerImage[]; selection: ImageSelection }> {
   const [list, selected] = await Promise.all([
     fetch(`/api/designer/images/${imagePurpose(target)}`, options(token, signal)).then(checked),
     fetch(`/api/designer/selection/${target}`, options(token, signal)).then(checked),

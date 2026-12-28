@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { fetchDesignerView, makeDesignerTextSave, makeDesignerAppearanceSave } from '../../lib/designerApi';
-import type { DesignerPreviewView } from '../../lib/designerSamplePreview';
+import type { DesignerPreviewImages, DesignerPreviewView } from '../../lib/designerSamplePreview';
 import { DesignerTextEditor } from './DesignerTextEditor';
 import { DesignerAppearanceEditor } from './DesignerAppearanceEditor';
 import { DesignerImageEditor } from './DesignerImageEditor';
@@ -10,9 +10,10 @@ export function DesignerTextWorkspace({ token }: { token: string }) {
   const [loaded, setLoaded] = useState<{ token: string; view: DesignerPreviewView } | null>(null);
   const [failedToken, setFailedToken] = useState<string | null>(null);
   const [imagesOpened, setImagesOpened] = useState(false);
+  const [previewImages, setPreviewImages] = useState<DesignerPreviewImages>({});
   useEffect(() => {
     const controller = new AbortController();
-    setLoaded(null); setFailedToken(null); setImagesOpened(false);
+    setLoaded(null); setFailedToken(null); setImagesOpened(false); setPreviewImages({});
     void fetchDesignerView(token, controller.signal).then(view => {
       if (!controller.signal.aborted) setLoaded({ token, view });
     }).catch(() => { if (!controller.signal.aborted) setFailedToken(token); });
@@ -22,9 +23,15 @@ export function DesignerTextWorkspace({ token }: { token: string }) {
   if (failedToken === token) return <div role="alert">Не удалось загрузить настройки дизайнера.</div>;
   if (!loaded || loaded.token !== token) return <div role="status">Загрузка…</div>;
   return <>
-    <DesignerTextEditor view={loaded.view} onSave={makeDesignerTextSave(token)} />
-    <DesignerAppearanceEditor view={loaded.view} onSave={makeDesignerAppearanceSave(token)} />
+    <DesignerTextEditor view={loaded.view} onSave={makeDesignerTextSave(token)} images={previewImages} />
+    <DesignerAppearanceEditor view={loaded.view} onSave={makeDesignerAppearanceSave(token)} images={previewImages} />
     {!imagesOpened && <button type="button" onClick={() => setImagesOpened(true)}>Изображения отеля</button>}
-    {imagesOpened && <DesignerImageEditor token={token} />}
+    {imagesOpened && <DesignerImageEditor token={token} onPreview={(target, id) => {
+      if (target === 'checkout') return;
+      setPreviewImages(current => {
+        if ((current[target] ?? null) === id) return current;
+        const next = { ...current }; if (id) next[target] = id; else delete next[target]; return next;
+      });
+    }} />}
   </>;
 }

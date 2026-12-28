@@ -18,6 +18,8 @@ process.env.DEFAULT_ADMIN_PASSWORD = 'designer-workspace-bootstrap-password';
 const db = await import('../server/db');
 const { issueUserToken } = await import('../server/auth');
 const { createDesignerRouter } = await import('../server/designerRouter');
+const { createDesignerMediaRouter } = await import('../server/designerMediaRouter');
+const { reencodeUploadedImage } = await import('../server/images');
 
 test('experimental workspace uses scoped HTTP, preserves edits on conflict and reports delivery failure', async () => {
   const hotel = db.addProperty({ name: 'Hotel A', type: 'hotel' });
@@ -25,12 +27,18 @@ test('experimental workspace uses scoped HTTP, preserves edits on conflict and r
   db.updateProperty(hotel.id, { wifiPassword: 'secret-wifi', whatsappContact: 'secret-contact' });
   const user = db.createUser({ email: 'workspace@invalid.test', name: 'Person', password: 'test-password-123', role: 'manager', propertyId: hotel.id });
   const token = issueUserToken(user); const conn = db.getDb();
+  fs.writeFileSync(path.join(process.env.UPLOADS_DIR!, 'logo.png'), 'preview fixture');
+  const logo = db.createMediaAsset({ propertyId: hotel.id, roomId: null, category: 'logo', filename: 'logo.png', mimeType: 'image/png', sizeBytes: 15, isPrivate: false });
+  const background = db.createMediaAsset({ propertyId: hotel.id, roomId: null, category: 'background', filename: 'bg.png', mimeType: 'image/png', sizeBytes: 15, isPrivate: false });
+  const ornament = db.createMediaAsset({ propertyId: hotel.id, roomId: null, category: 'other', filename: 'ornament.png', mimeType: 'image/png', sizeBytes: 15, isPrivate: false });
+  const foreignLogo = db.createMediaAsset({ propertyId: other.id, roomId: null, category: 'logo', filename: 'other.png', mimeType: 'image/png', sizeBytes: 15, isPrivate: false });
   conn.exec('PRAGMA ignore_check_constraints = ON');
   try { conn.prepare("UPDATE users SET role = 'designer' WHERE id = ?").run(user.id); }
   finally { conn.exec('PRAGMA ignore_check_constraints = OFF'); }
   let failDelivery = false; const deliveries: string[] = [];
   const app = express(); app.use(express.json());
   app.use('/api/designer', createDesignerRouter(async id => { deliveries.push(id); if (failDelivery) throw new Error('delivery failed'); }));
+  app.use('/api/designer', createDesignerMediaRouter(reencodeUploadedImage, async id => { deliveries.push(id); }));
   const server = app.listen(0); await new Promise<void>(resolve => server.once('listening', resolve));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: base, pretendToBeVisual: true });
@@ -106,6 +114,36 @@ test('experimental workspace uses scoped HTTP, preserves edits on conflict and r
     await until(() => Boolean(visual.querySelector('[role="status"]')?.textContent?.includes('Не удалось подтвердить сохранение')));
     assert.equal(number.value, '64');
     assert.equal(db.getPropertyById(hotel.id)!.tvAppearance!.elements.heading!.fontSize, 70);
+    assert.deepEqual(deliveries, [hotel.id, hotel.id]);
+
+    const openImages = [...win.document.querySelectorAll('button')].find(button => button.textContent === 'Изображения отеля')!;
+    await act(async () => { openImages.click(); });
+    await until(() => Boolean(win.document.querySelector(`select[aria-label="Выбрать изображение"] option[value="${logo.id}"]`)));
+    const picker = win.document.querySelector<HTMLSelectElement>('select[aria-label="Выбрать изображение"]')!;
+    assert.equal(Boolean(picker.querySelector(`option[value="${foreignLogo.id}"]`)), false);
+    await act(async () => { picker.value = logo.id; picker.dispatchEvent(new win.Event('change', { bubbles: true })); });
+    assert.equal(db.getPropertyById(hotel.id)!.logoUrl, undefined, 'choosing preview does not apply it');
+    assert.equal(win.document.querySelector('[aria-label="Образец экрана"] [data-testid="tv-property-logo"]')!.getAttribute('src'), `/api/media/${logo.id}`);
+    assert.equal((messages.at(-1) as { logoUrl: string }).logoUrl, `/api/media/${logo.id}`);
+    assert.doesNotMatch(JSON.stringify(messages), /secret-wifi|secret-contact|Bearer/);
+    const target = win.document.querySelector<HTMLSelectElement>('select[aria-label="Назначение изображения"]')!;
+    await act(async () => { target.value = 'welcome'; target.dispatchEvent(new win.Event('change', { bubbles: true })); });
+    await until(() => Boolean(win.document.querySelector(`select[aria-label="Выбрать изображение"] option[value="${background.id}"]`)));
+    const bgPicker = win.document.querySelector<HTMLSelectElement>('select[aria-label="Выбрать изображение"]')!;
+    await act(async () => { bgPicker.value = background.id; bgPicker.dispatchEvent(new win.Event('change', { bubbles: true })); });
+    assert.equal((messages.at(-1) as { defaultWelcomeImage: string }).defaultWelcomeImage, `/api/media/${background.id}`);
+    await act(async () => { target.value = 'ornament'; target.dispatchEvent(new win.Event('change', { bubbles: true })); });
+    await until(() => Boolean(win.document.querySelector(`select[aria-label="Выбрать изображение"] option[value="${ornament.id}"]`)));
+    const ornamentPicker = win.document.querySelector<HTMLSelectElement>('select[aria-label="Выбрать изображение"]')!;
+    await act(async () => { ornamentPicker.value = ornament.id; ornamentPicker.dispatchEvent(new win.Event('change', { bubbles: true })); });
+    const previewAppearance = (messages.at(-1) as { tvAppearance: { ornamentImageId: string; elements: { heading: { fontSize: number } } } }).tvAppearance;
+    assert.equal(previewAppearance.ornamentImageId, ornament.id); assert.equal(previewAppearance.elements.heading.fontSize, 64);
+    assert.notEqual(db.getPropertyById(hotel.id)!.defaultWelcomeImage, `/api/media/${background.id}`);
+    assert.equal(db.getPropertyById(hotel.id)!.tvAppearance!.ornamentImageId, undefined);
+    await act(async () => { target.value = 'logo'; target.dispatchEvent(new win.Event('change', { bubbles: true })); });
+    await until(() => Boolean(win.document.querySelector(`select[aria-label="Выбрать изображение"] option[value="${logo.id}"]`)));
+    assert.equal(win.document.querySelector<HTMLSelectElement>('select[aria-label="Выбрать изображение"]')!.value, logo.id, 'draft survives switching targets');
+    assert.equal(db.getPropertyById(hotel.id)!.logoUrl, undefined);
     assert.deepEqual(deliveries, [hotel.id, hotel.id]);
   } finally {
     await act(async () => root.unmount());
