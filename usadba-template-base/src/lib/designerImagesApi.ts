@@ -28,25 +28,28 @@ function selection(value: unknown): ImageSelection {
   }
   throw new Error('Invalid selection');
 }
-async function checked(response: Response) { if (!response.ok) throw new Error('Designer request failed'); return response.json(); }
+async function checked(response: Response, onUnauthorized?: () => void, signal?: AbortSignal) {
+  if (!response.ok) { if (response.status === 401 && !signal?.aborted) onUnauthorized?.(); throw new Error('Designer request failed'); }
+  return response.json();
+}
 const options = (token: string, signal?: AbortSignal): RequestInit => ({ headers: header(token), signal, cache: 'no-store', credentials: 'omit', redirect: 'error' });
-export async function loadDesignerImages(token: string, target: ImageTarget, signal?: AbortSignal): Promise<{ images: DesignerImage[]; selection: ImageSelection }> {
+export async function loadDesignerImages(token: string, target: ImageTarget, signal?: AbortSignal, onUnauthorized?: () => void): Promise<{ images: DesignerImage[]; selection: ImageSelection }> {
   const [list, selected] = await Promise.all([
-    fetch(`/api/designer/images/${imagePurpose(target)}`, options(token, signal)).then(checked),
-    fetch(`/api/designer/selection/${target}`, options(token, signal)).then(checked),
+    fetch(`/api/designer/images/${imagePurpose(target)}`, options(token, signal)).then(response => checked(response, onUnauthorized, signal)),
+    fetch(`/api/designer/selection/${target}`, options(token, signal)).then(response => checked(response, onUnauthorized, signal)),
   ]);
   if (!list || !Array.isArray(list.images) || list.images.length > 100) throw new Error('Invalid image list');
   return { images: list.images.map(image), selection: selection(selected?.selection) };
 }
-export async function uploadDesignerImage(token: string, target: ImageTarget, file: File, signal?: AbortSignal): Promise<DesignerImage> {
+export async function uploadDesignerImage(token: string, target: ImageTarget, file: File, signal?: AbortSignal, onUnauthorized?: () => void): Promise<DesignerImage> {
   const body = new FormData(); body.set('image', file);
   const response = await fetch(`/api/designer/images/${imagePurpose(target)}`, { ...options(token, signal), method: 'POST', body });
-  return image(await checked(response));
+  return image(await checked(response, onUnauthorized, signal));
 }
-export async function selectDesignerImage(token: string, target: ImageTarget, id: string, expected: ImageSelection, signal?: AbortSignal) {
+export async function selectDesignerImage(token: string, target: ImageTarget, id: string, expected: ImageSelection, signal?: AbortSignal, onUnauthorized?: () => void) {
   imagePurpose(target); // Runtime allowlist: never interpolate an arbitrary path into an authenticated request.
   const response = await fetch(`/api/designer/selection/${target}`, { ...options(token, signal), method: 'PUT', headers: { ...header(token), 'Content-Type': 'application/json' }, body: JSON.stringify({ assetId: id, expected }) });
-  const result = await checked(response);
+  const result = await checked(response, onUnauthorized, signal);
   if (result?.liveUpdate !== 'requested' && result?.liveUpdate !== 'failed') throw new Error('Invalid save response');
   return { selection: selection(result.selection), liveUpdate: result.liveUpdate as 'requested' | 'failed' };
 }

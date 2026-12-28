@@ -50,7 +50,7 @@ test('generation-bound test API rejects restored sessions on every exposed opera
   })); return app; };
   const login = (base: string) => fetch(`${base}/lab/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: designer.email, password: 'designer-password-123' }) });
   const form = () => { const data = new FormData(); data.set('image', new Blob([Uint8Array.from(png)], { type: 'image/png' }), 'test.png'); return data; };
-  const upload = (base: string, token: string) => fetch(`${base}/lab/media/images/logo`, { method: 'POST', headers: auth(token), body: form() });
+  const upload = (base: string, token: string) => fetch(`${base}/lab/images/logo`, { method: 'POST', headers: auth(token), body: form() });
   const get = (base: string, route: string, token: string) => fetch(`${base}/lab/${route}`, { headers: auth(token) });
   const put = (base: string, route: string, token: string, body: unknown) => fetch(`${base}/lab/${route}`, { method: 'PUT', headers: { ...auth(token), 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const logout = (base: string, token: string) => fetch(`${base}/lab/logout`, { method: 'POST', headers: auth(token) });
@@ -62,7 +62,7 @@ test('generation-bound test API rejects restored sessions on every exposed opera
       assert.equal((await get(base, 'view', issueUserToken({ ...manager, id: designer.id }))).status, 401, 'old JWT rejected');
       const response = await login(base); assert.equal(response.status, 200); oldToken = (await response.json() as { token: string }).token;
       const uploadResponse = await upload(base, oldToken); assert.equal(uploadResponse.status, 201); assetId = (await uploadResponse.json() as { id: string }).id;
-      const selected = await put(base, 'media/selection/logo', oldToken, { assetId, expected: { kind: 'none' } }); assert.equal(selected.status, 200);
+      const selected = await put(base, 'selection/logo', oldToken, { assetId, expected: { kind: 'none' } }); assert.equal(selected.status, 200);
       assert.equal((await get(base, 'view', oldToken)).status, 200);
       await backup(db.getDb(), snapshot);
       assert.equal((await logout(base, oldToken)).status, 204);
@@ -72,16 +72,16 @@ test('generation-bound test API rejects restored sessions on every exposed opera
     db.resetDbConnection(); fs.rmSync(`${filename}-wal`, { force: true }); fs.rmSync(`${filename}-shm`, { force: true }); fs.copyFileSync(snapshot, filename);
     generation = G2; conn = db.getDb();
     await serve(makeApp(), async base => {
-      for (const route of ['view', 'media/selection/logo', 'media/images/logo', `media/images/logo/${assetId}`]) assert.equal((await get(base, route, oldToken)).status, 401, route);
+      for (const route of ['view', 'selection/logo', 'images/logo', `images/logo/${assetId}`]) assert.equal((await get(base, route, oldToken)).status, 401, route);
       assert.equal((await put(base, 'view', oldToken, { patch: { name: 'Unauthorized' }, expected: { name: 'Own' } })).status, 401);
-      assert.equal((await put(base, 'media/selection/logo', oldToken, { assetId, expected: { kind: 'asset', id: assetId } })).status, 401);
+      assert.equal((await put(base, 'selection/logo', oldToken, { assetId, expected: { kind: 'asset', id: assetId } })).status, 401);
       assert.equal((await upload(base, oldToken)).status, 401); assert.equal((await logout(base, oldToken)).status, 401);
       assert.equal((await get(base, 'view', unbound)).status, 401);
       assert.equal(db.getPropertyById(own.id)!.name, 'Own'); assert.equal(db.getPropertyById(foreign.id)!.name, 'Foreign');
       const newLogin = await login(base); assert.equal(newLogin.status, 200); const token = (await newLogin.json() as { token: string }).token;
-      assert.equal((await get(base, 'view', token)).status, 200); assert.equal((await get(base, 'media/images/logo', token)).status, 200);
+      assert.equal((await get(base, 'view', token)).status, 200); assert.equal((await get(base, 'images/logo', token)).status, 200);
       assert.equal((await put(base, 'view', token, { patch: { name: 'Updated' }, expected: { name: 'Own' } })).status, 200);
-      assert.equal((await put(base, 'media/selection/logo', token, { assetId, expected: { kind: 'asset', id: assetId } })).status, 200);
+      assert.equal((await put(base, 'selection/logo', token, { assetId, expected: { kind: 'asset', id: assetId } })).status, 200);
       sourceAvailable = false;
       assert.equal((await get(base, 'view', token)).status, 401);
       assert.equal((await upload(base, token)).status, 401);
@@ -93,7 +93,7 @@ test('generation-bound test API rejects restored sessions on every exposed opera
       assert.equal(db.getPropertyById(own.id)!.name, 'Already saved', 'commit predates generation change');
       const thirdLogin = await login(base); assert.equal(thirdLogin.status, 200); const third = (await thirdLogin.json() as { token: string }).token;
       changeOnDelivery = 'gen_44444444444444444444444444444444';
-      const duringImageDelivery = await put(base, 'media/selection/logo', third, { assetId, expected: { kind: 'asset', id: assetId } });
+      const duringImageDelivery = await put(base, 'selection/logo', third, { assetId, expected: { kind: 'asset', id: assetId } });
       assert.equal(duringImageDelivery.status, 401); assert.doesNotMatch(await duringImageDelivery.text(), new RegExp(assetId));
       assert.equal(db.getPropertyById(own.id)!.logoUrl, `/api/media/${assetId}`);
       const fourthLogin = await login(base); assert.equal(fourthLogin.status, 200); const fourth = (await fourthLogin.json() as { token: string }).token;

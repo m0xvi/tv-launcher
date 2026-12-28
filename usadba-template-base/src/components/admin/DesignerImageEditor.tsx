@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { loadDesignerImages, selectDesignerImage, uploadDesignerImage, type DesignerImage, type ImageSelection, type ImageTarget } from '../../lib/designerImagesApi';
 
 /** Inactive UI candidate. Files are PUBLIC; category checks cannot identify guest photographs. */
-export function DesignerImageEditor({ token, onPreview }: { token: string; onPreview?: (target: ImageTarget, id: string | null) => void }) {
+export function DesignerImageEditor({ token, onPreview, onUnauthorized }: { token: string; onPreview?: (target: ImageTarget, id: string | null) => void; onUnauthorized?: () => void }) {
   const session = useRef({ token, version: 0 });
   if (session.current.token !== token) session.current = { token, version: session.current.version + 1 };
-  return <ImageEditorSession key={session.current.version} token={token} onPreview={onPreview} />;
+  return <ImageEditorSession key={session.current.version} token={token} onPreview={onPreview} onUnauthorized={onUnauthorized} />;
 }
-function ImageEditorSession({ token, onPreview }: { token: string; onPreview?: (target: ImageTarget, id: string | null) => void }) {
+function ImageEditorSession({ token, onPreview, onUnauthorized }: { token: string; onPreview?: (target: ImageTarget, id: string | null) => void; onUnauthorized?: () => void }) {
   const [target, setTarget] = useState<ImageTarget>('logo');
   const [choices, setChoices] = useState<Partial<Record<ImageTarget, string>>>({});
   const choose = (kind: ImageTarget, id: string) => { setChoices(current => ({ ...current, [kind]: id })); onPreview?.(kind, id || null); };
@@ -17,18 +17,20 @@ function ImageEditorSession({ token, onPreview }: { token: string; onPreview?: (
     <label>Назначение <select aria-label="Назначение изображения" value={target} onChange={e => {
       if (e.target.value === 'logo' || e.target.value === 'welcome' || e.target.value === 'checkout' || e.target.value === 'ornament') setTarget(e.target.value);
     }}><option value="logo">Логотип</option><option value="welcome">Фон приветствия</option><option value="checkout">Фон выезда</option><option value="ornament">Завиток</option></select></label>
-    <Images key={target} token={token} target={target} remembered={choices[target]} onChoose={id => choose(target, id)} />
+    <Images key={target} token={token} target={target} remembered={choices[target]} onChoose={id => choose(target, id)} onUnauthorized={onUnauthorized} />
   </section>;
 }
-function Images({ token, target, remembered, onChoose }: { token: string; target: ImageTarget; remembered?: string; onChoose: (id: string) => void }) {
+function Images({ token, target, remembered, onChoose, onUnauthorized }: { token: string; target: ImageTarget; remembered?: string; onChoose: (id: string) => void; onUnauthorized?: () => void }) {
   const [data, setData] = useState<{ images: DesignerImage[]; selection: ImageSelection } | null>(null);
   const [selected, setSelected] = useState(''); const [notice, setNotice] = useState('');
   const rememberedAtOpen = useRef(remembered); const chooseRef = useRef(onChoose); chooseRef.current = onChoose;
+  const unauthorizedRef = useRef(onUnauthorized); unauthorizedRef.current = onUnauthorized;
+  const unauthorized = () => unauthorizedRef.current?.();
   const [pending, setPending] = useState(false); const busy = useRef(false); const alive = useRef(false);
   const activeRequest = useRef<AbortController | null>(null);
   useEffect(() => {
     alive.current = true; const controller = new AbortController();
-    void loadDesignerImages(token, target, controller.signal).then(result => {
+    void loadDesignerImages(token, target, controller.signal, unauthorized).then(result => {
       if (!alive.current || controller.signal.aborted) return;
       setData(result);
       const active = result.selection.kind === 'asset' && (target !== 'ornament' || result.selection.style === 'custom') ? result.selection.id : '';
@@ -42,7 +44,7 @@ function Images({ token, target, remembered, onChoose }: { token: string; target
     if (!data || data.selection.kind === 'legacy' || busy.current) return;
     busy.current = true; setPending(true); setNotice(''); const controller = new AbortController(); activeRequest.current = controller;
     try {
-      const result = await uploadDesignerImage(token, target, file, controller.signal);
+      const result = await uploadDesignerImage(token, target, file, controller.signal, unauthorized);
       if (!alive.current || controller.signal.aborted) return;
       setData(current => current ? { ...current, images: [result, ...current.images.filter(item => item.id !== result.id)] } : current);
       setSelected(result.id); chooseRef.current(result.id); setNotice('Файл загружен публично. Чтобы изменить экран, нажмите «Применить изображение».');
@@ -53,7 +55,7 @@ function Images({ token, target, remembered, onChoose }: { token: string; target
     event.preventDefault(); if (!data || data.selection.kind === 'legacy' || !selected || busy.current) return;
     busy.current = true; setPending(true); setNotice(''); const controller = new AbortController(); activeRequest.current = controller;
     try {
-      const result = await selectDesignerImage(token, target, selected, data.selection, controller.signal);
+      const result = await selectDesignerImage(token, target, selected, data.selection, controller.signal, unauthorized);
       if (!alive.current || controller.signal.aborted) return;
       setData(current => current ? { ...current, selection: result.selection } : current);
       setNotice(result.liveUpdate === 'failed' ? 'Изображение сохранено, но отправка обновления ТВ не удалась.' : 'Изображение сохранено; обновление запрошено. Получение на ТВ не подтверждено.');

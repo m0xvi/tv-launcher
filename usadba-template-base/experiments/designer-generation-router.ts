@@ -27,7 +27,7 @@ export function createGenerationLabRouter(source: LabGenerationSource, onCommitt
   const router = express.Router();
   // Place the limiter before JSON parsing or password hashing.
   router.post('/login', createLabLoginLimiter(limiterClock));
-  router.use('/media', createLabDesignerSessionMediaRouter(onCommitted, encodeImage, policy.verify));
+  router.use('/', createLabDesignerSessionMediaRouter(onCommitted, encodeImage, policy.verify));
   router.use('/', createLabDesignerSessionRouter(onCommitted, policy));
   return router;
 }
