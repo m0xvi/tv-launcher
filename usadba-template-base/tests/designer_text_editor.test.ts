@@ -26,7 +26,7 @@ test('text editor previews locally, sends only changed values with baselines, ha
   const { createRoot } = await import('react-dom/client');
   const root = createRoot(win.document.getElementById('root')!);
   const calls: Array<{ id: string; patch: unknown; expected: unknown }> = [];
-  let resolveSave: ((value: DesignerPreviewView) => void) | undefined;
+  let resolveSave: ((value: { view: DesignerPreviewView; liveUpdate: 'requested' | 'failed' }) => void) | undefined;
   let rejectSave: ((error: Error) => void) | undefined;
   const onSave: DesignerTextSave = (id, patch, expected) => {
     calls.push({ id, patch, expected });
@@ -52,7 +52,7 @@ test('text editor previews locally, sends only changed values with baselines, ha
     assert.equal(input('Название отеля').value, 'Unsaved A');
     assert.match(win.document.querySelector('[role="status"]')!.textContent!, /правки сохранены в форме/);
     await submit();
-    await act(async () => resolveSave!({ ...view, name: 'Unsaved A' }));
+    await act(async () => resolveSave!({ view: { ...view, name: 'Unsaved A' }, liveUpdate: 'requested' }));
     assert.match(win.document.querySelector('[role="status"]')!.textContent!, /Изменения сохранены/);
     assert.equal((win.document.querySelector('button[type="submit"]') as HTMLButtonElement).disabled, true);
     await set(input('Название отеля'), 'Pending A'); await submit();
@@ -60,7 +60,7 @@ test('text editor previews locally, sends only changed values with baselines, ha
     const b = { ...view, id: 'hotel-b', name: 'Hotel B' };
     await render(b);
     assert.equal(input('Название отеля').value, 'Hotel B');
-    await act(async () => pendingResolve({ ...view, name: 'Pending A' }));
+    await act(async () => pendingResolve({ view: { ...view, name: 'Pending A' }, liveUpdate: 'requested' }));
     assert.equal(input('Название отеля').value, 'Hotel B');
     assert.doesNotMatch(win.document.body.textContent!, /Pending A/);
     assert.equal(fetchCalls, 0);

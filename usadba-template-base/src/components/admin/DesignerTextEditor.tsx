@@ -5,7 +5,7 @@ import { DesignerSamplePreview } from './DesignerSamplePreview';
 type TextDraft = Pick<DesignerPreviewView, 'name' | 'subtitle' | 'defaultWelcomeNote'>;
 type TextPatch = Partial<TextDraft>;
 /** The parent must authenticate and scope the request; these are not security checks. */
-export type DesignerTextSave = (propertyId: string, patch: TextPatch, expected: TextPatch) => Promise<DesignerPreviewView>;
+export type DesignerTextSave = (propertyId: string, patch: TextPatch, expected: TextPatch) => Promise<{ view: DesignerPreviewView; liveUpdate: 'requested' | 'failed' }>;
 
 function texts(view: DesignerPreviewView): TextDraft {
   return { name: view.name, subtitle: view.subtitle, defaultWelcomeNote: view.defaultWelcomeNote };
@@ -38,11 +38,14 @@ function DesignerTextEditorForProperty({ view, onSave }: { view: DesignerPreview
     try {
       const saved = await onSave(view.id, patch, expected);
       if (!alive.current) return;
-      if (saved.id !== view.id) throw new Error('Unexpected property');
-      const savedTexts = texts(saved);
-      setBaseline(savedTexts); setDraft(savedTexts); setNotice('Изменения сохранены.');
+      if (saved.view.id !== view.id) throw new Error('Unexpected property');
+      const savedTexts = texts(saved.view);
+      setBaseline(savedTexts); setDraft(savedTexts);
+      setNotice(saved.liveUpdate === 'failed'
+        ? 'Изменения сохранены, но отправка обновления ТВ не удалась. Получение на ТВ не подтверждено.'
+        : 'Изменения сохранены; обновление запрошено. Получение на ТВ не подтверждено.');
     } catch {
-      if (alive.current) setNotice('Не удалось сохранить. Возможно, данные изменились. Ваши правки сохранены в форме; скопируйте их перед обновлением данных и проверьте перед повтором.');
+      if (alive.current) setNotice('Не удалось подтвердить сохранение. Возможно, данные изменились или связь прервалась после записи. Ваши правки сохранены в форме; скопируйте их перед обновлением данных и проверьте перед повтором.');
     } finally {
       busy.current = false;
       if (alive.current) setPending(false);
