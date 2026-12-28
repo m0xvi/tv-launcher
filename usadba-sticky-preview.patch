@@ -1,0 +1,149 @@
+diff --git a/usadba-template-base/docs/TV_VISUAL_EDITOR_PLAN.md b/usadba-template-base/docs/TV_VISUAL_EDITOR_PLAN.md
+index ec8827c..68fa85a 100644
+--- a/usadba-template-base/docs/TV_VISUAL_EDITOR_PLAN.md
++++ b/usadba-template-base/docs/TV_VISUAL_EDITOR_PLAN.md
+@@ -222,3 +222,7 @@
+ ### Частичная проверка загрузки: предварительный разбор тела
+ 
+ Глобальный JSON-разборщик ранее мог прочитать и разобрать до 10 МиБ на адресе загрузки шрифта до проверки прав и типа содержимого. Для POST этого маршрута (включая регистр и завершающий слеш, допускаемые Express) он отключён: сначала работают проверка доступа и отказ не-бинарному содержимому, после чего разрешённый бинарный запрос читается отдельным ограниченным разборщиком. Тест проверяет неавторизованный и авторизованный некорректный JSON, а также JSON больше глобального лимита; обычный JSON на остальных маршрутах не менялся. Это уменьшает ненужное буферирование в приложении, но не заменяет ограничения запросов, соединений и таймаутов на внешнем прокси/сервере. Проверка не является полным аудитом; загрузка остаётся выключенной по умолчанию, экспериментальная конфигурация не согласована для production.
++
++### Закрепление предпросмотра
++
++В редакторе размеров панель предпросмотра закреплена в прокручиваемом окне настроек: на широком экране она находится рядом с полями, на узком — сверху и ограничена по высоте; само изображение остаётся закреплённым при прокрутке длинных дополнительных полей панели. Панель и изображение ограничиваются размерами окна, чтобы оставить место настройкам. Превью остаётся изолированным и не сохраняет изменения само. Проверены структура, сохранение текущего iframe и передача несохранённых изменений в jsdom, typecheck и сборка; реальная прокрутка, масштаб и доступность на разных устройствах/браузерах ещё требуют проверки.
+diff --git a/usadba-template-base/src/components/admin/AppearancePreview.tsx b/usadba-template-base/src/components/admin/AppearancePreview.tsx
+index ec0bd92..8404f0f 100644
+--- a/usadba-template-base/src/components/admin/AppearancePreview.tsx
++++ b/usadba-template-base/src/components/admin/AppearancePreview.tsx
+@@ -208,10 +208,12 @@ export function AppearancePreview({ property, value, onChange }: { property: Pro
+   const selectedBox = boxes[selected];
+   const isTile = sizeOnly(selected);
+   return <section aria-label="Предпросмотр оформления" className="space-y-2">
++    <div className="tv-editor-preview-screen space-y-2">
++    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+     <h4 className="font-semibold">Предпросмотр экранов ТВ</h4>
+     <label className="block text-sm">Экран <select aria-label="Экран предпросмотра" value={screen} className="ml-2 rounded bg-neutral-950 px-2 py-1" onChange={e => { const next = designPreviewScreen(e.target.value) ?? 'home'; setScreen(next); setSelected(next === 'home' ? 'heading' : next === 'story' ? 'storyHeading' : 'guideHeading'); setBoxes({}); drag.current = null; }}><option value="home">Главный экран</option><option value="story">Страница об отеле</option><option value="guide">Гид: карточки</option><option value="guide-detail">Гид: подробности</option><option value="apps">Приложения</option></select></label>
+-    <p className="text-xs text-white/70">{screen === 'home' ? 'Вид 1280×720. Перетаскивайте рамки и тяните угол для изменения размера. У текста и часов угол меняет размер шрифта. Данные Wi-Fi и погоды примерные.' : screen === 'story' ? 'Вид 1280×720. Перетаскивайте рамки; угол меняет размер шрифта. Текст — пример на основе приветственного сообщения.' : 'Вид 1280×720. Тяните угол для размера; текст также можно перемещать. Размер карточек ограничен ячейками сетки. Изменения общие для однотипных элементов. Данные демонстрационные.'}</p>
+-    <div ref={container} className="relative w-full overflow-hidden rounded-md border border-white/20 bg-[#172019]" style={{ aspectRatio: '16 / 9' }}>
++    </div>
++    <div ref={container} className="tv-editor-canvas relative w-full overflow-hidden rounded-md border border-white/20 bg-[#172019]" style={{ aspectRatio: '16 / 9' }}>
+       <iframe ref={frame} title="Предпросмотр оформления экрана ТВ" src="/admin/design-preview" onLoad={() => { setFrameVersion(n => n + 1); frame.current?.contentWindow?.postMessage({ type: 'hotel-tv-design-preview-hello' }, window.location.origin); }} tabIndex={-1} aria-hidden="true"
+         className="pointer-events-none absolute left-0 top-0 border-0" style={{ width: PREVIEW_WIDTH, height: PREVIEW_HEIGHT, transform: `scale(${scale})`, transformOrigin: 'top left' }} />
+       {elements.map(item => {
+@@ -225,6 +227,8 @@ export function AppearancePreview({ property, value, onChange }: { property: Pro
+         className="absolute z-10 h-4 w-4 -translate-x-1/2 -translate-y-1/2 cursor-nwse-resize rounded-sm border border-black bg-amber-300 focus:ring-2 focus:ring-white"
+         style={{ left: `${selectedBox.right / PREVIEW_WIDTH * 100}%`, top: `${selectedBox.bottom / PREVIEW_HEIGHT * 100}%`, touchAction: 'none' }} />}
+     </div>
++    </div>
++    <p className="tv-editor-preview-hint text-xs text-white/70">{screen === 'home' ? 'Вид 1280×720. Перетаскивайте рамки и тяните угол для изменения размера. У текста и часов угол меняет размер шрифта. Данные Wi-Fi и погоды примерные.' : screen === 'story' ? 'Вид 1280×720. Перетаскивайте рамки; угол меняет размер шрифта. Текст — пример на основе приветственного сообщения.' : 'Вид 1280×720. Тяните угол для размера; текст также можно перемещать. Размер карточек ограничен ячейками сетки. Изменения общие для однотипных элементов. Данные демонстрационные.'}</p>
+     {fontPreviewError && <p role="status" className="text-xs text-amber-200">Собственный шрифт не удалось показать в предпросмотре; используется встроенный запасной.</p>}
+     {elements.length > 0 && <div className="flex flex-wrap items-center gap-3 rounded-xl border border-white/15 p-3">
+       <label className="text-xs">Элемент <select aria-label="Выбранный элемент" value={selected} onChange={e => setSelected(e.target.value as MovableHomeElement)} className="ml-1 rounded bg-neutral-950 px-2 py-1">{elements.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
+diff --git a/usadba-template-base/src/components/admin/HomeSizeEditor.tsx b/usadba-template-base/src/components/admin/HomeSizeEditor.tsx
+index e8198e3..eddfbf7 100644
+--- a/usadba-template-base/src/components/admin/HomeSizeEditor.tsx
++++ b/usadba-template-base/src/components/admin/HomeSizeEditor.tsx
+@@ -64,7 +64,11 @@ export function HomeSizeEditor({ property, value, onChange, onUploadOrnament, up
+       <h3 className="text-lg font-semibold">Размеры экранов ТВ</h3>
+       <p className="mt-1 text-sm text-white/70">Изменения применяются ко всем ТВ отеля после сохранения. Существующий вид сохраняется, пока вы не изменили настройку. Поддерживаются перечисленные элементы главного экрана, гида и страницы об отеле.</p>
+     </div>
+-    <AppearancePreview property={property} value={value} onChange={onChange} />
++    <div className="tv-editor-layout">
++      <div className="tv-editor-preview" data-testid="sticky-appearance-preview">
++        <AppearancePreview property={property} value={value} onChange={onChange} />
++      </div>
++      <div className="tv-editor-controls space-y-4">
+     <div className="space-y-2 rounded-xl border border-white/15 bg-black/20 p-3">
+       <h4 className="text-sm font-semibold">Сброс настроек редактора</h4>
+       <p className="text-xs text-white/70">Сброс затрагивает размеры, расположение, встроенные и собственные шрифты и настройки завитков в этом редакторе. Тема бренда, текст, Wi-Fi и другие настройки не меняются; загруженные файлы не удаляются с сервера.</p>
+@@ -111,5 +115,7 @@ export function HomeSizeEditor({ property, value, onChange, onUploadOrnament, up
+     {ORNAMENT_CONTROLS.map(control => <SizeField key={control.id} control={control} value={value} onChange={onChange} />)}
+     <CornerEditor value={value} onChange={onChange} />
+     <p className="text-xs text-amber-200/80">Предпросмотр гида и приложений использует примеры; настройка остальных элементов разрабатывается. После сохранения проверьте читаемость и навигацию на пилотном ТВ.</p>
++      </div>
++    </div>
+   </section>;
+ }
+diff --git a/usadba-template-base/src/components/admin/PropertySettingsModal.tsx b/usadba-template-base/src/components/admin/PropertySettingsModal.tsx
+index c78e021..ce2161b 100644
+--- a/usadba-template-base/src/components/admin/PropertySettingsModal.tsx
++++ b/usadba-template-base/src/components/admin/PropertySettingsModal.tsx
+@@ -206,7 +206,7 @@ export function PropertySettingsModal({
+       onClick={onClose}
+     >
+       <div
+-        className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-white/15 bg-neutral-900 p-6 text-white shadow-2xl"
++        className={`max-h-[90vh] w-full ${tab === 'appearance' ? 'max-w-7xl' : 'max-w-3xl'} overflow-y-auto rounded-2xl border border-white/15 bg-neutral-900 p-6 text-white shadow-2xl`}
+         onClick={(e) => e.stopPropagation()}
+       >
+         <div className="flex items-center justify-between border-b border-white/10 pb-4">
+diff --git a/usadba-template-base/src/index.css b/usadba-template-base/src/index.css
+index 4839aee..3014672 100644
+--- a/usadba-template-base/src/index.css
++++ b/usadba-template-base/src/index.css
+@@ -165,3 +165,16 @@
+   .tv-side-nav button { height: min(64px, 9vh); }
+   .tv-side-nav { gap: min(12px, 1.5vh); }
+ }
++
++/* Keep the live, isolated design preview visible while the settings list scrolls. */
++.tv-editor-layout { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
++.tv-editor-preview { position: sticky; top: 0; z-index: 20; min-width: 0; max-height: calc(90vh - 3rem); overflow-y: auto; background: #171717; border: 1px solid rgba(255,255,255,.15); border-radius: .75rem; padding: .75rem; }
++.tv-editor-preview-screen { position: sticky; top: 0; z-index: 1; background: #171717; padding-bottom: .5rem; }
++.tv-editor-canvas { max-width: max(120px, calc(140vh - 180px)); margin-inline: auto; }
++.tv-editor-controls { min-width: 0; }
++@media (max-width: 900px) {
++  .tv-editor-layout { display: block; }
++  .tv-editor-preview { max-height: 45vh; margin-bottom: 1rem; }
++  .tv-editor-preview-hint { display: none; }
++  .tv-editor-canvas { max-width: max(120px, calc(60vh - 96px)); margin-inline: auto; }
++}
+diff --git a/usadba-template-base/tests/tv_fonts_editor_interaction.test.ts b/usadba-template-base/tests/tv_fonts_editor_interaction.test.ts
+index 272de25..2aeed8f 100644
+--- a/usadba-template-base/tests/tv_fonts_editor_interaction.test.ts
++++ b/usadba-template-base/tests/tv_fonts_editor_interaction.test.ts
+@@ -22,7 +22,13 @@ test('editor previews unsaved theme and font choices without saving', async () =
+     await act(async () => { theme.value = 'editorial'; theme.dispatchEvent(new win.Event('change', { bubbles: true })); });
+     const sizes = [...win.document.querySelectorAll('button')].find(button => button.textContent === 'Размеры ТВ')!;
+     await act(async () => sizes.click());
++    const previewPanel = win.document.querySelector('[data-testid="sticky-appearance-preview"]')!;
++    const controls = win.document.querySelector('.tv-editor-controls')!;
+     const frame = win.document.querySelector('iframe')!;
++    assert.ok(previewPanel.contains(frame));
++    assert.equal(previewPanel.contains(controls), false);
++    assert.ok(win.document.querySelector('.max-w-7xl'), 'appearance editor gets room for the side-by-side view');
++    await act(async () => { previewPanel.dispatchEvent(new win.Event('scroll')); });
+     const messages: Array<{ fontTheme?: string; tvAppearance?: { fonts?: { display?: string } } }> = [];
+     frame.contentWindow!.postMessage = ((data: typeof messages[number]) => { messages.push(data); }) as typeof frame.contentWindow.postMessage;
+     await act(async () => win.dispatchEvent(new win.MessageEvent('message', { origin: win.location.origin, source: frame.contentWindow, data: { type: 'hotel-tv-design-preview-ready' } })));
+@@ -30,6 +36,7 @@ test('editor previews unsaved theme and font choices without saving', async () =
+     const display = win.document.querySelector<HTMLSelectElement>('select[aria-label="Шрифт декоративного текста"]')!;
+     await act(async () => { display.value = 'inter'; display.dispatchEvent(new win.Event('change', { bubbles: true })); });
+     assert.equal(messages.at(-1)?.tvAppearance?.fonts?.display, 'inter');
++    assert.equal(win.document.querySelector('iframe'), frame, 'editing keeps the same live preview mounted');
+     assert.equal(messages.at(-1)?.fontTheme, 'editorial');
+     assert.equal(saved, 0);
+     assert.equal(property.tvAppearance, null);
+diff --git a/usadba-template-base/tests/tv_home_size_editor.test.ts b/usadba-template-base/tests/tv_home_size_editor.test.ts
+index 6b7533a..06b48d4 100644
+--- a/usadba-template-base/tests/tv_home_size_editor.test.ts
++++ b/usadba-template-base/tests/tv_home_size_editor.test.ts
+@@ -16,6 +16,19 @@ test('home size editor exposes precise values, sliders and a separate reset for
+   assert.match(html, /Сдержанный/);
+ });
+ 
++test('editor keeps the preview in a bounded sticky panel with a narrow-screen layout', () => {
++  const html = renderToStaticMarkup(createElement(HomeSizeEditor, { property: {} as import('../server/types').Property, value: null, onChange: () => {} }));
++  assert.match(html, /data-testid="sticky-appearance-preview"/);
++  assert.match(html, /class="tv-editor-layout"/);
++  assert.match(html, /class="tv-editor-controls space-y-4"/);
++  const css = fs.readFileSync('src/index.css', 'utf8');
++  assert.match(css, /\.tv-editor-preview\s*\{[^}]*position:\s*sticky;[^}]*top:\s*0;[^}]*max-height:[^}]*overflow-y:\s*auto/s);
++  assert.match(css, /@media\s*\(max-width:\s*900px\)[\s\S]*?\.tv-editor-preview\s*\{[^}]*max-height:\s*45vh/s);
++  assert.match(css, /\.tv-editor-canvas\s*\{[^}]*max-width:/s);
++  assert.match(css, /\.tv-editor-preview-screen\s*\{[^}]*position:\s*sticky;[^}]*top:\s*0/s);
++  assert.match(html, /class="tv-editor-preview-screen space-y-2"/);
++});
++
+ test('size edits and individual reset preserve unrelated settings', () => {
+   const heading = HOME_SIZE_CONTROLS[0];
+   const wifi = HOME_SIZE_CONTROLS[5];
