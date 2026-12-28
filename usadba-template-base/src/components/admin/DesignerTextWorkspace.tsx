@@ -28,7 +28,7 @@ export function DesignerTextWorkspace({ token }: { token: string }) {
     <DesignerTextEditor view={loaded.view} onSave={makeDesignerTextSave(token)} images={previewImages} />
     <DesignerAppearanceEditor view={loaded.view} onSave={makeDesignerAppearanceSave(token)} images={previewImages} />
     {!guideOpened && <button type="button" onClick={() => setGuideOpened(true)}>Карточки и разделы гида</button>}
-    {guideOpened && <DesignerGuideEditor view={loaded.view} onSave={makeDesignerGuideSave(token)} images={previewImages} />}
+    {guideOpened && <DesignerGuideEditor view={loaded.view} onSave={makeDesignerGuideSave(token)} onRead={signal => fetchDesignerView(token, signal)} images={previewImages} />}
     {!imagesOpened && <button type="button" onClick={() => setImagesOpened(true)}>Изображения отеля</button>}
     {imagesOpened && <DesignerImageEditor token={token} onPreview={(target, id) => {
       if (target === 'checkout') return;

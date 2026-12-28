@@ -94,6 +94,25 @@ test('guide editor previews and saves cards and nested sections without guest or
     await until(() => Boolean([...section.querySelectorAll('[role="status"]')].some(node => node.textContent?.includes('Не удалось подтвердить сохранение'))));
     assert.equal(title.value, 'Designer unsaved'); assert.equal(db.getPropertyById(a.id)!.guestGuide[0].title, 'Manager edit');
     assert.deepEqual(deliveries, [a.id]);
+    const findButton = (text: string) => [...section.querySelectorAll('button')].find(button => button.textContent === text)!;
+    await act(async () => findButton('Загрузить текущий гид для сравнения').click());
+    await until(() => Boolean(section.querySelector('pre[aria-label="Текущий гид на момент загрузки"]')));
+    const comparison = section.querySelector('pre')!.textContent!;
+    assert.match(comparison, /Manager edit/); assert.doesNotMatch(comparison, /PRIVATE-WIFI|PRIVATE-CONTACT/);
+    assert.equal(title.value, 'Designer unsaved');
+    win.confirm = () => false;
+    await act(async () => findButton('Отбросить правки и открыть снимок').click());
+    assert.equal(title.value, 'Designer unsaved');
+    win.confirm = () => true;
+    await act(async () => findButton('Отбросить правки и открыть снимок').click());
+    assert.equal(title.value, 'Manager edit');
+    await changeInput(title, 'Next designer edit');
+    db.updateProperty(a.id, { guestGuide: saved.map(item => ({ ...item, title: 'Second manager edit' })) });
+    await act(async () => { section.querySelector('form')!.dispatchEvent(new win.Event('submit', { bubbles: true, cancelable: true })); });
+    await until(() => Boolean([...section.querySelectorAll('[role="status"]')].some(node => node.textContent?.includes('Не удалось подтвердить сохранение'))));
+    assert.equal(title.value, 'Next designer edit');
+    assert.equal(db.getPropertyById(a.id)!.guestGuide[0].title, 'Second manager edit');
+    assert.deepEqual(deliveries, [a.id]);
   } finally {
     await act(async () => root.unmount());
     for (const [name, descriptor] of old) { if (descriptor) Object.defineProperty(globalThis, name, descriptor); else Reflect.deleteProperty(globalThis, name); }
@@ -149,5 +168,33 @@ test('guide cards can be added, reordered and removed locally before saving', as
     await act(async () => root.unmount());
     for (const [name, descriptor] of old) { if (descriptor) Object.defineProperty(globalThis, name, descriptor); else Reflect.deleteProperty(globalThis, name); }
     win.close();
+  }
+});
+
+test('guide comparison rejects a different hotel and aborts pending reads on unmount', async () => {
+  const { DesignerGuideEditor } = await import('../src/components/admin/DesignerGuideEditor');
+  const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: 'http://localhost/', pretendToBeVisual: true });
+  const win = dom.window;
+  const names = ['window', 'document', 'navigator', 'HTMLElement', 'IS_REACT_ACT_ENVIRONMENT'] as const;
+  const old = new Map(names.map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
+  Object.defineProperties(globalThis, { window: { value: win, configurable: true }, document: { value: win.document, configurable: true }, navigator: { value: win.navigator, configurable: true }, HTMLElement: { value: win.HTMLElement, configurable: true }, IS_REACT_ACT_ENVIRONMENT: { value: true, configurable: true } });
+  const { createRoot } = await import('react-dom/client'); const root = createRoot(win.document.getElementById('root')!);
+  const view = { id: 'hotel', name: 'Test', subtitle: '', locationLabel: '', logoText: '', accentColor: '#123456', fontTheme: 'heritage' as const, tvAppearance: null,
+    defaultWelcomeNote: '', farewellMessage: '', checkoutChecklist: [], amenities: [], houseRules: [], guestGuide: [], customGuide: [], showWeather: true, showAmenities: true, showHouseRules: true };
+  let signal: AbortSignal | undefined; let release!: (value: typeof view) => void; let reads = 0;
+  const onRead = (s: AbortSignal) => { signal = s; return ++reads === 1 ? Promise.resolve({ ...view, id: 'other', guestGuide: [{ id: 'x', title: 'FOREIGN', description: '', category: 'local' as const }] }) : new Promise<typeof view>(resolve => { release = resolve; }); };
+  const onSave = async () => ({ view, liveUpdate: 'requested' as const });
+  try {
+    await act(async () => root.render(createElement(DesignerGuideEditor, { view, onRead, onSave })));
+    const read = () => [...win.document.querySelectorAll('button')].find(button => button.textContent === 'Загрузить текущий гид для сравнения')!;
+    await act(async () => read().click());
+    assert.match(win.document.body.textContent!, /Не удалось загрузить текущий гид/);
+    assert.doesNotMatch(win.document.body.textContent!, /FOREIGN/);
+    await act(async () => read().click()); assert.equal(signal!.aborted, false);
+    await act(async () => root.unmount()); assert.equal(signal!.aborted, true);
+    await act(async () => release(view));
+    assert.doesNotMatch(win.document.body.textContent!, /FOREIGN/);
+  } finally {
+    win.close(); for (const name of names) { const desc = old.get(name); if (desc) Object.defineProperty(globalThis, name, desc); else Reflect.deleteProperty(globalThis, name); }
   }
 });

@@ -7,22 +7,25 @@ import { CustomGuideEditor } from './CustomGuideEditor';
 
 type GuidePatch = Partial<GuidePreviewDraft>;
 export type DesignerGuideSave = (propertyId: string, patch: GuidePatch, expected: GuidePatch) => Promise<{ view: DesignerPreviewView; liveUpdate: 'requested' | 'failed' }>;
+type DesignerGuideRead = (signal: AbortSignal) => Promise<DesignerPreviewView>;
 const snapshot = (view: DesignerPreviewView): GuidePreviewDraft => JSON.parse(JSON.stringify({ guestGuide: view.guestGuide, customGuide: view.customGuide }));
 const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** Unconnected designer UI candidate; scope and identity remain server responsibilities. */
-export function DesignerGuideEditor({ view, onSave, images }: { view: DesignerPreviewView; onSave: DesignerGuideSave; images?: DesignerPreviewImages }) {
-  return <Editor key={view.id} view={view} onSave={onSave} images={images} />;
+export function DesignerGuideEditor({ view, onSave, onRead, images }: { view: DesignerPreviewView; onSave: DesignerGuideSave; onRead?: DesignerGuideRead; images?: DesignerPreviewImages }) {
+  return <Editor key={view.id} view={view} onSave={onSave} onRead={onRead} images={images} />;
 }
-function Editor({ view, onSave, images }: { view: DesignerPreviewView; onSave: DesignerGuideSave; images?: DesignerPreviewImages }) {
+function Editor({ view, onSave, onRead, images }: { view: DesignerPreviewView; onSave: DesignerGuideSave; onRead?: DesignerGuideRead; images?: DesignerPreviewImages }) {
   const [baseline, setBaseline] = useState(() => snapshot(view));
   const [draft, setDraft] = useState(() => snapshot(view));
   const [notice, setNotice] = useState(''); const [pending, setPending] = useState(false);
+  const [currentGuide, setCurrentGuide] = useState<GuidePreviewDraft | null>(null);
+  const readController = useRef<AbortController | null>(null);
   const [scale, setScale] = useState(0);
   const container = useRef<HTMLDivElement>(null); const frame = useRef<HTMLIFrameElement>(null);
   const alive = useRef(false); const busy = useRef(false); const nextId = useRef(0);
   const latest = useRef({ view, draft, images }); latest.current = { view, draft, images };
-  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; readController.current?.abort(); }; }, []);
   useEffect(() => {
     const element = container.current; if (!element) return;
     const resize = () => setScale(element.clientWidth / 1280); resize();
@@ -59,9 +62,28 @@ function Editor({ view, onSave, images }: { view: DesignerPreviewView; onSave: D
     do { id = `guide-${Date.now().toString(36)}-${(nextId.current++).toString(36)}`; } while (ids.has(id));
     setDraft(current => ({ ...current, guestGuide: [...current.guestGuide, { id, category: 'room', title: 'Новая карточка', description: '' }] }));
   }
+  async function readCurrent() {
+    if (!onRead || busy.current) return;
+    const controller = new AbortController(); readController.current = controller;
+    busy.current = true; setPending(true); setNotice(''); setCurrentGuide(null);
+    try {
+      const current = await onRead(controller.signal);
+      if (!alive.current || controller.signal.aborted) return;
+      if (current.id !== view.id) throw new Error('Unexpected property');
+      const parsed = validateGuidePreviewDraft({ guestGuide: current.guestGuide, customGuide: current.customGuide });
+      if (!parsed) throw new Error('Invalid guide');
+      setCurrentGuide(JSON.parse(JSON.stringify(parsed)));
+      setNotice('Текущий гид загружен для сравнения. Ваши правки не изменены.');
+    } catch {
+      if (alive.current && !controller.signal.aborted) setNotice('Не удалось загрузить текущий гид. Ваши правки не изменены.');
+    } finally {
+      if (readController.current === controller) readController.current = null;
+      busy.current = false; if (alive.current && !controller.signal.aborted) setPending(false);
+    }
+  }
   async function save(event: React.FormEvent) {
     event.preventDefault(); if (!valid || busy.current) return;
-    busy.current = true; setPending(true); setNotice('');
+    busy.current = true; setPending(true); setNotice(''); setCurrentGuide(null);
     try {
       const result = await onSave(view.id, patch, expected);
       if (!alive.current) return;
@@ -106,5 +128,17 @@ function Editor({ view, onSave, images }: { view: DesignerPreviewView; onSave: D
       </fieldset>
     </form>
     {notice && <p role="status">{notice}</p>}
+    {onRead && <div aria-label="Сравнение с текущим гидом">
+      <button type="button" disabled={pending} onClick={() => void readCurrent()}>Загрузить текущий гид для сравнения</button>
+      {currentGuide && <>
+        <p>Снимок на момент загрузки; позже гид мог снова измениться. Ваши правки остаются в форме. Автоматического объединения нет.</p>
+        <pre aria-label="Текущий гид на момент загрузки" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '24rem', overflow: 'auto' }}>{JSON.stringify(currentGuide, null, 2)}</pre>
+        <button type="button" disabled={pending} onClick={() => {
+          if (!window.confirm('Отбросить все несохранённые правки гида и заменить форму загруженным снимком?')) return;
+          setBaseline(currentGuide); setDraft(currentGuide); setCurrentGuide(null);
+          setNotice('Форма заменена загруженным снимком. Если гид снова изменился, сохранение будет отклонено.');
+        }}>Отбросить правки и открыть снимок</button>
+      </>}
+    </div>}
   </section>;
 }
