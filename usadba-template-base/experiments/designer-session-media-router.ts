@@ -3,16 +3,18 @@ import { getDb } from '../server/db.js';
 import { createDesignerMediaRouter } from '../server/designerMediaRouter.js';
 import { reencodeUploadedImage } from '../server/images.js';
 import { verifyLabDesignerSession } from './designer-session-service.js';
+import type { LabSessionPolicy } from './designer-session-router.js';
 
 /** Synthetic experiment only: never mounted in createApp. */
 export function createLabDesignerSessionMediaRouter(
   onCommitted: (propertyId: string) => Promise<void>,
   encodeImage: typeof reencodeUploadedImage = reencodeUploadedImage,
+  verify: LabSessionPolicy['verify'] = verifyLabDesignerSession,
 ) {
   const router = express.Router();
   const identity = (req: express.Request) => {
     const header = req.headers.authorization || '';
-    return verifyLabDesignerSession(getDb(), header.startsWith('Bearer ') ? header.slice(7).trim() : '');
+    return verify(getDb(), header.startsWith('Bearer ') ? header.slice(7).trim() : '');
   };
   router.use((_, res, next) => { res.setHeader('Cache-Control', 'no-store'); res.setHeader('X-Content-Type-Options', 'nosniff'); next(); });
   router.put('/selection/:target', (req, res, next) => {

@@ -1,4 +1,5 @@
 import express from 'express';
+import type { DatabaseSync } from 'node:sqlite';
 import { hashPassword, verifyPassword } from '../server/auth.js';
 import { findUserByEmail, getDb, getPropertyById, logAudit } from '../server/db.js';
 import { projectStoredDesignerView } from '../server/designerGuideStorage.js';
@@ -15,7 +16,13 @@ function bearer(req: express.Request): string {
   const header = req.headers.authorization || '';
   return header.startsWith('Bearer ') ? header.slice(7).trim() : '';
 }
-export function createLabDesignerSessionRouter(onCommitted?: (propertyId: string) => Promise<void>) {
+export type LabSessionPolicy = {
+  issue(db: DatabaseSync, userId: string): string;
+  verify(db: DatabaseSync, token: string): { id: string; propertyId: string } | null;
+  revoke(db: DatabaseSync, token: string): boolean;
+};
+const legacyPolicy: LabSessionPolicy = { issue: issueLabDesignerSession, verify: verifyLabDesignerSession, revoke: revokeLabDesignerSession };
+export function createLabDesignerSessionRouter(onCommitted?: (propertyId: string) => Promise<void>, policy: LabSessionPolicy = legacyPolicy) {
   const router = express.Router();
   router.use((_, res, next) => { res.setHeader('Cache-Control', 'no-store'); res.setHeader('Pragma', 'no-cache'); res.setHeader('X-Content-Type-Options', 'nosniff'); next(); });
   router.post('/login', (req, res, next) => {
@@ -44,8 +51,8 @@ export function createLabDesignerSessionRouter(onCommitted?: (propertyId: string
       try {
         const unchanged = db.prepare('SELECT 1 FROM users WHERE id=? AND password_hash=? AND lower(email)=lower(?)').get(candidate.id, candidate.passwordHash, candidate.email);
         if (!unchanged) { db.exec('ROLLBACK'); res.status(401).json({ error: 'Invalid email or password' }); return; }
-        token = issueLabDesignerSession(db, candidate.id);
-        const identity = verifyLabDesignerSession(db, token);
+        token = policy.issue(db, candidate.id);
+        const identity = policy.verify(db, token);
         if (!identity || identity.propertyId !== candidate.propertyId) throw new Error('Identity unavailable');
         logAudit({ actor: identity.id, action: 'DESIGNER_LAB_LOGIN', propertyId: identity.propertyId });
         db.exec('COMMIT');
@@ -59,7 +66,7 @@ export function createLabDesignerSessionRouter(onCommitted?: (propertyId: string
       if (db.isTransaction) throw new Error('Transaction unavailable');
       db.exec('BEGIN');
       try {
-        const who = verifyLabDesignerSession(db, bearer(req));
+        const who = policy.verify(db, bearer(req));
         const property = who && getPropertyById(who.propertyId);
         if (!property) { db.exec('ROLLBACK'); res.status(401).json({ error: 'Designer access required' }); return; }
         const view = projectStoredDesignerView(property);
@@ -68,7 +75,7 @@ export function createLabDesignerSessionRouter(onCommitted?: (propertyId: string
     } catch { res.status(503).json({ error: 'View unavailable' }); }
   });
   router.put('/view', (req, res, next) => {
-    if (!verifyLabDesignerSession(getDb(), bearer(req))) { res.status(401).json({ error: 'Designer access required' }); return; }
+    if (!policy.verify(getDb(), bearer(req))) { res.status(401).json({ error: 'Designer access required' }); return; }
     if (!onCommitted) { res.status(503).json({ error: 'Update delivery unavailable' }); return; }
     if (!req.is('application/json') || req.body !== undefined || Object.keys(req.query).length) { res.status(400).json({ error: 'Invalid request' }); return; }
     express.json({ limit: '256kb', strict: true })(req, res, error => {
@@ -88,7 +95,7 @@ export function createLabDesignerSessionRouter(onCommitted?: (propertyId: string
       if (db.isTransaction) throw new Error('Transaction unavailable');
       db.exec('BEGIN IMMEDIATE');
       try {
-        const identity = verifyLabDesignerSession(db, token);
+        const identity = policy.verify(db, token);
         if (!identity) throw new DesignerSaveForbidden();
         who = identity;
         view = saveDesignerTextPatchInTransaction(who.id, who.propertyId, patch, expected);
@@ -100,7 +107,7 @@ export function createLabDesignerSessionRouter(onCommitted?: (propertyId: string
     }
     let liveUpdate: 'requested' | 'failed' = 'requested';
     try { await onCommitted!(who.propertyId); } catch { liveUpdate = 'failed'; }
-    const current = verifyLabDesignerSession(db, token);
+    const current = policy.verify(db, token);
     if (!current || current.id !== who.id || current.propertyId !== who.propertyId) { res.status(401).json({ error: 'Designer access required' }); return; }
     res.json({ view, liveUpdate });
   });
@@ -110,8 +117,8 @@ export function createLabDesignerSessionRouter(onCommitted?: (propertyId: string
       if (db.isTransaction) throw new Error('Transaction unavailable');
       db.exec('BEGIN IMMEDIATE');
       try {
-        const token = bearer(req); const who = verifyLabDesignerSession(db, token);
-        if (!who || !revokeLabDesignerSession(db, token)) { db.exec('ROLLBACK'); res.status(401).json({ error: 'Designer access required' }); return; }
+        const token = bearer(req); const who = policy.verify(db, token);
+        if (!who || !policy.revoke(db, token)) { db.exec('ROLLBACK'); res.status(401).json({ error: 'Designer access required' }); return; }
         logAudit({ actor: who.id, action: 'DESIGNER_LAB_LOGOUT', propertyId: who.propertyId });
         db.exec('COMMIT'); res.status(204).end();
       } catch (error) { if (db.isTransaction) db.exec('ROLLBACK'); throw error; }
