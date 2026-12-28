@@ -3,7 +3,8 @@ import { getDb, getPropertyById, logAudit, updateDesignerProperty } from './db.j
 import { InvalidDesignerPatch, parseDesignerPatch } from './designerPatch.js';
 import { validateTvAppearance } from './tvAppearance.js';
 import { compatibleDesignerGuide, compatibleDesignerList } from './designerView.js';
-import { designerGuideStorageSafe, designerListStorageSafe, projectStoredDesignerView } from './designerGuideStorage.js';
+import { designerGuideStorageSafe, projectStoredDesignerView } from './designerGuideStorage.js';
+import { designerListStorageSafe } from './designerListStorage.js';
 
 export class DesignerSaveForbidden extends Error {
   constructor() { super('Designer access denied'); }
@@ -45,7 +46,7 @@ export function saveDesignerTextPatch(actorId: string, propertyId: string, input
       throw new InvalidDesignerPatch('Stored guide requires review');
     }
     for (const field of ['amenities', 'houseRules', 'checkoutChecklist'] as const) {
-      if (keys.includes(field) && (!compatibleDesignerList(current[field], field) || !designerListStorageSafe(current, field))) {
+      if (keys.includes(field) && (!compatibleDesignerList(current[field], field) || !designerListStorageSafe(current, field, db))) {
         throw new InvalidDesignerPatch('Stored list requires review');
       }
     }

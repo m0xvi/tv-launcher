@@ -21,6 +21,12 @@ export type SchemaPreflightResult =
   | { ok: false; reason: 'transaction_required' | 'foreign_keys_disabled' | 'attachments_or_temp' | 'migration_set' | 'schema_mismatch' | 'integrity' | 'foreign_keys' | 'unscoped_staff' | 'inspection_failed' };
 
 export function inspectDesignerSchema(db: DatabaseSync, migrationsDir: string): SchemaPreflightResult {
+  // Caller must hold BEGIN IMMEDIATE for the laboratory migration exercise.
+  return inspectDesignerSchemaSnapshot(db, migrationsDir);
+}
+
+/** Read-only snapshot inspection only; success is NOT authorization to migrate. */
+export function inspectDesignerSchemaSnapshot(db: DatabaseSync, migrationsDir: string): SchemaPreflightResult {
   if (!db.isTransaction) return { ok: false, reason: 'transaction_required' };
   let expected: DatabaseSync | undefined;
   try {
