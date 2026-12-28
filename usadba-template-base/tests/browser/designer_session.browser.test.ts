@@ -73,6 +73,9 @@ test('real headless browser: synthetic designer session, edits, image and logout
     assert.deepEqual(await page.evaluate(() => ({ local: localStorage.length, session: sessionStorage.length })), { local: 0, session: 0 });
     assert.deepEqual(await context.cookies(), []);
     await page.frameLocator('iframe[title="Образец оформления ТВ"]').getByText('Тестовая усадьба', { exact: false }).first().waitFor();
+    await page.getByLabel('Размер приветственного заголовка, число').fill('56');
+    await page.frameLocator('iframe[title="Образец оформления ТВ"]').locator('[data-design-element="heading"][style*="56px"]').waitFor();
+    assert.equal(db.getPropertyById(hotel.id)!.tvAppearance, null, 'appearance draft remains local');
     await page.getByLabel('Название отеля').fill('Изменённая усадьба');
     await page.getByLabel('Образец экрана').getByText('Изменённая усадьба', { exact: false }).first().waitFor();
     assert.equal(db.getPropertyById(hotel.id)!.name, 'Тестовая усадьба', 'draft preview must not save');
@@ -81,8 +84,8 @@ test('real headless browser: synthetic designer session, edits, image and logout
     assert.equal(db.getPropertyById(hotel.id)!.name, 'Изменённая усадьба');
     assert.equal(db.getPropertyById(foreign.id)!.name, 'Чужой тестовый отель');
     assert.equal(db.getPropertyById(hotel.id)!.wifiPassword, 'SYNTHETIC-PRIVATE-WIFI');
-    await page.getByLabel('Размер приветственного заголовка, число').fill('56');
-    await page.frameLocator('iframe[title="Образец оформления ТВ"]').locator('[data-design-element="heading"][style*="56px"]').waitFor();
+    await page.frameLocator('iframe[title="Образец оформления ТВ"]').getByText('Изменённая усадьба', { exact: false }).first().waitFor();
+    assert.equal(await page.getByLabel('Размер приветственного заголовка, число').inputValue(), '56', 'saving text preserves the appearance draft');
     assert.equal(db.getPropertyById(hotel.id)!.tvAppearance, null, 'appearance preview does not write before save');
     await page.getByRole('button', { name: 'Сохранить оформление' }).click();
     await page.getByText('Оформление сохранено; обновление запрошено.', { exact: false }).waitFor();
