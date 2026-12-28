@@ -224,7 +224,9 @@ export function createApp() {
     if (!req.path.startsWith('/api/admin/')) return null;
     if (/\/(archive|restore)$/.test(req.path)) return null;
     const user = verifyUserToken(bearerToken(req));
-    if (!user) return null;
+    // Only legacy admin roles may use this pre-route scope check. A future role
+    // must reach its own authorization failure without learning archive state.
+    if (!user || !isExistingAdminRole(user.role)) return null;
     const propertyIds = new Set<string>();
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
     const params = req.params as Record<string, string | undefined>;
@@ -557,7 +559,9 @@ export function createApp() {
     const password = String(req.body?.password || '');
     const user = findUserByEmail(email);
 
-    if (!user || !verifyPassword(password, user.passwordHash)) {
+    // Future roles must use a separately reviewed login flow; this legacy
+    // endpoint must not issue tokens for accounts the old admin API excludes.
+    if (!user || !verifyPassword(password, user.passwordHash) || !isExistingAdminRole(user.role)) {
       const next = rec && rec.resetAt > now ? { count: rec.count + 1, resetAt: rec.resetAt } : { count: 1, resetAt: now + LOGIN_WINDOW_MS };
       loginFailures.set(ip, next);
       res.status(401).json({ error: 'Invalid email or password' });
