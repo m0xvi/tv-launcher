@@ -1,0 +1,82 @@
+import express from 'express';
+import { hashPassword, verifyPassword } from '../server/auth.js';
+import { findUserByEmail, getDb, getPropertyById, logAudit } from '../server/db.js';
+import { projectStoredDesignerView } from '../server/designerGuideStorage.js';
+import { issueLabDesignerSession, revokeLabDesignerSession, verifyLabDesignerSession } from './designer-session-service.js';
+
+/**
+ * Synthetic HTTP experiment only. Never mounted by createApp. No production
+ * rate limiting, proxy policy, CSRF/cookie policy, media or save support.
+ */
+const DUMMY_HASH = hashPassword('unused-laboratory-login-sentinel');
+function bearer(req: express.Request): string {
+  const header = req.headers.authorization || '';
+  return header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+}
+export function createLabDesignerSessionRouter() {
+  const router = express.Router();
+  router.use((_, res, next) => { res.setHeader('Cache-Control', 'no-store'); res.setHeader('Pragma', 'no-cache'); res.setHeader('X-Content-Type-Options', 'nosniff'); next(); });
+  router.post('/login', (req, res, next) => {
+    if (!req.is('application/json') || req.body !== undefined || Object.keys(req.query).length) { res.status(400).json({ error: 'Invalid request' }); return; }
+    express.json({ limit: '4kb', strict: true })(req, res, error => {
+      if (error) { res.status((error as { type?: string }).type === 'entity.too.large' ? 413 : 400).json({ error: 'Invalid request' }); return; }
+      next();
+    });
+  }, (req, res) => {
+    const body: unknown = req.body;
+    if (!body || typeof body !== 'object' || Array.isArray(body) || Object.getPrototypeOf(body) !== Object.prototype ||
+        Object.keys(body).length !== 2 || !Object.hasOwn(body, 'email') || !Object.hasOwn(body, 'password')) {
+      res.status(400).json({ error: 'Invalid request' }); return;
+    }
+    const { email, password } = body as { email: unknown; password: unknown };
+    if (typeof email !== 'string' || !email.trim() || email.length > 254 || typeof password !== 'string' || !password || password.length > 256) {
+      res.status(400).json({ error: 'Invalid request' }); return;
+    }
+    try {
+      const candidate = findUserByEmail(email.trim());
+      const valid = verifyPassword(password, candidate?.passwordHash ?? DUMMY_HASH);
+      if (!candidate || !valid || String(candidate.role) !== 'designer') { res.status(401).json({ error: 'Invalid email or password' }); return; }
+      const db = getDb(); if (db.isTransaction) throw new Error('Transaction unavailable');
+      db.exec('BEGIN IMMEDIATE');
+      let token: string;
+      try {
+        const unchanged = db.prepare('SELECT 1 FROM users WHERE id=? AND password_hash=? AND lower(email)=lower(?)').get(candidate.id, candidate.passwordHash, candidate.email);
+        if (!unchanged) { db.exec('ROLLBACK'); res.status(401).json({ error: 'Invalid email or password' }); return; }
+        token = issueLabDesignerSession(db, candidate.id);
+        const identity = verifyLabDesignerSession(db, token);
+        if (!identity || identity.propertyId !== candidate.propertyId) throw new Error('Identity unavailable');
+        logAudit({ actor: identity.id, action: 'DESIGNER_LAB_LOGIN', propertyId: identity.propertyId });
+        db.exec('COMMIT');
+      } catch (error) { if (db.isTransaction) db.exec('ROLLBACK'); throw error; }
+      res.json({ token });
+    } catch { res.status(503).json({ error: 'Login unavailable' }); }
+  });
+  router.get('/view', (req, res) => {
+    const db = getDb();
+    try {
+      if (db.isTransaction) throw new Error('Transaction unavailable');
+      db.exec('BEGIN');
+      try {
+        const who = verifyLabDesignerSession(db, bearer(req));
+        const property = who && getPropertyById(who.propertyId);
+        if (!property) { db.exec('ROLLBACK'); res.status(401).json({ error: 'Designer access required' }); return; }
+        const view = projectStoredDesignerView(property);
+        db.exec('COMMIT'); res.json(view);
+      } catch (error) { if (db.isTransaction) db.exec('ROLLBACK'); throw error; }
+    } catch { res.status(503).json({ error: 'View unavailable' }); }
+  });
+  router.post('/logout', (req, res) => {
+    const db = getDb();
+    try {
+      if (db.isTransaction) throw new Error('Transaction unavailable');
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const token = bearer(req); const who = verifyLabDesignerSession(db, token);
+        if (!who || !revokeLabDesignerSession(db, token)) { db.exec('ROLLBACK'); res.status(401).json({ error: 'Designer access required' }); return; }
+        logAudit({ actor: who.id, action: 'DESIGNER_LAB_LOGOUT', propertyId: who.propertyId });
+        db.exec('COMMIT'); res.status(204).end();
+      } catch (error) { if (db.isTransaction) db.exec('ROLLBACK'); throw error; }
+    } catch { res.status(503).json({ error: 'Logout unavailable' }); }
+  });
+  return router;
+}
