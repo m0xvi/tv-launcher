@@ -9,7 +9,7 @@ import { isDeepStrictEqual } from 'node:util';
  * must hold a write-locking transaction (BEGIN IMMEDIATE); db.isTransaction alone
  * cannot prove which kind of transaction it is. Never print rows or schema SQL.
  */
-const versions = [
+export const DESIGNER_LAB_MIGRATIONS = [
   '001_initial_schema.sql', '002_integration_secrets.sql', '003_p1_lifecycle.sql',
   '004_normalize_properties_rooms.sql', '005_property_archive.sql', '006_scoped_staff.sql',
   '007_tv_appearance.sql', '008_custom_tv_guide.sql', '009_tv_appearance_editor.sql', '010_tv_fonts.sql',
@@ -36,7 +36,7 @@ export function inspectDesignerSchemaSnapshot(db: DatabaseSync, migrationsDir: s
         db.prepare('SELECT name FROM temp.sqlite_schema LIMIT 1').get()) return { ok: false, reason: 'attachments_or_temp' };
     const files = fs.readdirSync(migrationsDir).filter(file => file.endsWith('.sql')).sort();
     const applied = db.prepare('SELECT version FROM schema_migrations ORDER BY version').all() as Array<{ version: string }>;
-    if (!isDeepStrictEqual(files, versions) || !isDeepStrictEqual(applied.map(row => row.version), versions)) return { ok: false, reason: 'migration_set' };
+    if (!isDeepStrictEqual(files, DESIGNER_LAB_MIGRATIONS) || !isDeepStrictEqual(applied.map(row => row.version), DESIGNER_LAB_MIGRATIONS)) return { ok: false, reason: 'migration_set' };
     expected = new DatabaseSync(':memory:');
     expected.exec('PRAGMA foreign_keys = ON');
     // Match the migration runner's initial table creation exactly.
@@ -46,7 +46,7 @@ export function inspectDesignerSchemaSnapshot(db: DatabaseSync, migrationsDir: s
       applied_at TEXT NOT NULL
     );
   `);
-    for (const file of versions) expected.exec(fs.readFileSync(path.join(migrationsDir, file), 'utf8'));
+    for (const file of DESIGNER_LAB_MIGRATIONS) expected.exec(fs.readFileSync(path.join(migrationsDir, file), 'utf8'));
     if (!isDeepStrictEqual(db.prepare(schemaQuery).all(), expected.prepare(schemaQuery).all())) return { ok: false, reason: 'schema_mismatch' };
     const check = db.prepare('PRAGMA integrity_check').all() as Array<{ integrity_check: string }>;
     if (check.length !== 1 || check[0].integrity_check !== 'ok') return { ok: false, reason: 'integrity' };
