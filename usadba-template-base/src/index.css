@@ -165,3 +165,16 @@
   .tv-side-nav button { height: min(64px, 9vh); }
   .tv-side-nav { gap: min(12px, 1.5vh); }
 }
+
+/* Keep the live, isolated design preview visible while the settings list scrolls. */
+.tv-editor-layout { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+.tv-editor-preview { position: sticky; top: 0; z-index: 20; min-width: 0; max-height: calc(90vh - 3rem); overflow-y: auto; background: #171717; border: 1px solid rgba(255,255,255,.15); border-radius: .75rem; padding: .75rem; }
+.tv-editor-preview-screen { position: sticky; top: 0; z-index: 1; background: #171717; padding-bottom: .5rem; }
+.tv-editor-canvas { max-width: max(120px, calc(140vh - 180px)); margin-inline: auto; }
+.tv-editor-controls { min-width: 0; }
+@media (max-width: 900px) {
+  .tv-editor-layout { display: block; }
+  .tv-editor-preview { max-height: 45vh; margin-bottom: 1rem; }
+  .tv-editor-preview-hint { display: none; }
+  .tv-editor-canvas { max-width: max(120px, calc(60vh - 96px)); margin-inline: auto; }
+}

@@ -22,7 +22,13 @@ test('editor previews unsaved theme and font choices without saving', async () =
     await act(async () => { theme.value = 'editorial'; theme.dispatchEvent(new win.Event('change', { bubbles: true })); });
     const sizes = [...win.document.querySelectorAll('button')].find(button => button.textContent === 'Размеры ТВ')!;
     await act(async () => sizes.click());
+    const previewPanel = win.document.querySelector('[data-testid="sticky-appearance-preview"]')!;
+    const controls = win.document.querySelector('.tv-editor-controls')!;
     const frame = win.document.querySelector('iframe')!;
+    assert.ok(previewPanel.contains(frame));
+    assert.equal(previewPanel.contains(controls), false);
+    assert.ok(win.document.querySelector('.max-w-7xl'), 'appearance editor gets room for the side-by-side view');
+    await act(async () => { previewPanel.dispatchEvent(new win.Event('scroll')); });
     const messages: Array<{ fontTheme?: string; tvAppearance?: { fonts?: { display?: string } } }> = [];
     frame.contentWindow!.postMessage = ((data: typeof messages[number]) => { messages.push(data); }) as typeof frame.contentWindow.postMessage;
     await act(async () => win.dispatchEvent(new win.MessageEvent('message', { origin: win.location.origin, source: frame.contentWindow, data: { type: 'hotel-tv-design-preview-ready' } })));
@@ -30,6 +36,7 @@ test('editor previews unsaved theme and font choices without saving', async () =
     const display = win.document.querySelector<HTMLSelectElement>('select[aria-label="Шрифт декоративного текста"]')!;
     await act(async () => { display.value = 'inter'; display.dispatchEvent(new win.Event('change', { bubbles: true })); });
     assert.equal(messages.at(-1)?.tvAppearance?.fonts?.display, 'inter');
+    assert.equal(win.document.querySelector('iframe'), frame, 'editing keeps the same live preview mounted');
     assert.equal(messages.at(-1)?.fontTheme, 'editorial');
     assert.equal(saved, 0);
     assert.equal(property.tvAppearance, null);

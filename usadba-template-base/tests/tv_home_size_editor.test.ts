@@ -16,6 +16,19 @@ test('home size editor exposes precise values, sliders and a separate reset for 
   assert.match(html, /Сдержанный/);
 });
 
+test('editor keeps the preview in a bounded sticky panel with a narrow-screen layout', () => {
+  const html = renderToStaticMarkup(createElement(HomeSizeEditor, { property: {} as import('../server/types').Property, value: null, onChange: () => {} }));
+  assert.match(html, /data-testid="sticky-appearance-preview"/);
+  assert.match(html, /class="tv-editor-layout"/);
+  assert.match(html, /class="tv-editor-controls space-y-4"/);
+  const css = fs.readFileSync('src/index.css', 'utf8');
+  assert.match(css, /\.tv-editor-preview\s*\{[^}]*position:\s*sticky;[^}]*top:\s*0;[^}]*max-height:[^}]*overflow-y:\s*auto/s);
+  assert.match(css, /@media\s*\(max-width:\s*900px\)[\s\S]*?\.tv-editor-preview\s*\{[^}]*max-height:\s*45vh/s);
+  assert.match(css, /\.tv-editor-canvas\s*\{[^}]*max-width:/s);
+  assert.match(css, /\.tv-editor-preview-screen\s*\{[^}]*position:\s*sticky;[^}]*top:\s*0/s);
+  assert.match(html, /class="tv-editor-preview-screen space-y-2"/);
+});
+
 test('size edits and individual reset preserve unrelated settings', () => {
   const heading = HOME_SIZE_CONTROLS[0];
   const wifi = HOME_SIZE_CONTROLS[5];

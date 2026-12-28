@@ -208,10 +208,12 @@ export function AppearancePreview({ property, value, onChange }: { property: Pro
   const selectedBox = boxes[selected];
   const isTile = sizeOnly(selected);
   return <section aria-label="Предпросмотр оформления" className="space-y-2">
+    <div className="tv-editor-preview-screen space-y-2">
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
     <h4 className="font-semibold">Предпросмотр экранов ТВ</h4>
     <label className="block text-sm">Экран <select aria-label="Экран предпросмотра" value={screen} className="ml-2 rounded bg-neutral-950 px-2 py-1" onChange={e => { const next = designPreviewScreen(e.target.value) ?? 'home'; setScreen(next); setSelected(next === 'home' ? 'heading' : next === 'story' ? 'storyHeading' : 'guideHeading'); setBoxes({}); drag.current = null; }}><option value="home">Главный экран</option><option value="story">Страница об отеле</option><option value="guide">Гид: карточки</option><option value="guide-detail">Гид: подробности</option><option value="apps">Приложения</option></select></label>
-    <p className="text-xs text-white/70">{screen === 'home' ? 'Вид 1280×720. Перетаскивайте рамки и тяните угол для изменения размера. У текста и часов угол меняет размер шрифта. Данные Wi-Fi и погоды примерные.' : screen === 'story' ? 'Вид 1280×720. Перетаскивайте рамки; угол меняет размер шрифта. Текст — пример на основе приветственного сообщения.' : 'Вид 1280×720. Тяните угол для размера; текст также можно перемещать. Размер карточек ограничен ячейками сетки. Изменения общие для однотипных элементов. Данные демонстрационные.'}</p>
-    <div ref={container} className="relative w-full overflow-hidden rounded-md border border-white/20 bg-[#172019]" style={{ aspectRatio: '16 / 9' }}>
+    </div>
+    <div ref={container} className="tv-editor-canvas relative w-full overflow-hidden rounded-md border border-white/20 bg-[#172019]" style={{ aspectRatio: '16 / 9' }}>
       <iframe ref={frame} title="Предпросмотр оформления экрана ТВ" src="/admin/design-preview" onLoad={() => { setFrameVersion(n => n + 1); frame.current?.contentWindow?.postMessage({ type: 'hotel-tv-design-preview-hello' }, window.location.origin); }} tabIndex={-1} aria-hidden="true"
         className="pointer-events-none absolute left-0 top-0 border-0" style={{ width: PREVIEW_WIDTH, height: PREVIEW_HEIGHT, transform: `scale(${scale})`, transformOrigin: 'top left' }} />
       {elements.map(item => {
@@ -225,6 +227,8 @@ export function AppearancePreview({ property, value, onChange }: { property: Pro
         className="absolute z-10 h-4 w-4 -translate-x-1/2 -translate-y-1/2 cursor-nwse-resize rounded-sm border border-black bg-amber-300 focus:ring-2 focus:ring-white"
         style={{ left: `${selectedBox.right / PREVIEW_WIDTH * 100}%`, top: `${selectedBox.bottom / PREVIEW_HEIGHT * 100}%`, touchAction: 'none' }} />}
     </div>
+    </div>
+    <p className="tv-editor-preview-hint text-xs text-white/70">{screen === 'home' ? 'Вид 1280×720. Перетаскивайте рамки и тяните угол для изменения размера. У текста и часов угол меняет размер шрифта. Данные Wi-Fi и погоды примерные.' : screen === 'story' ? 'Вид 1280×720. Перетаскивайте рамки; угол меняет размер шрифта. Текст — пример на основе приветственного сообщения.' : 'Вид 1280×720. Тяните угол для размера; текст также можно перемещать. Размер карточек ограничен ячейками сетки. Изменения общие для однотипных элементов. Данные демонстрационные.'}</p>
     {fontPreviewError && <p role="status" className="text-xs text-amber-200">Собственный шрифт не удалось показать в предпросмотре; используется встроенный запасной.</p>}
     {elements.length > 0 && <div className="flex flex-wrap items-center gap-3 rounded-xl border border-white/15 p-3">
       <label className="text-xs">Элемент <select aria-label="Выбранный элемент" value={selected} onChange={e => setSelected(e.target.value as MovableHomeElement)} className="ml-1 rounded bg-neutral-950 px-2 py-1">{elements.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>

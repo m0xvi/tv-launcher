@@ -64,7 +64,11 @@ export function HomeSizeEditor({ property, value, onChange, onUploadOrnament, up
       <h3 className="text-lg font-semibold">Размеры экранов ТВ</h3>
       <p className="mt-1 text-sm text-white/70">Изменения применяются ко всем ТВ отеля после сохранения. Существующий вид сохраняется, пока вы не изменили настройку. Поддерживаются перечисленные элементы главного экрана, гида и страницы об отеле.</p>
     </div>
-    <AppearancePreview property={property} value={value} onChange={onChange} />
+    <div className="tv-editor-layout">
+      <div className="tv-editor-preview" data-testid="sticky-appearance-preview">
+        <AppearancePreview property={property} value={value} onChange={onChange} />
+      </div>
+      <div className="tv-editor-controls space-y-4">
     <div className="space-y-2 rounded-xl border border-white/15 bg-black/20 p-3">
       <h4 className="text-sm font-semibold">Сброс настроек редактора</h4>
       <p className="text-xs text-white/70">Сброс затрагивает размеры, расположение, встроенные и собственные шрифты и настройки завитков в этом редакторе. Тема бренда, текст, Wi-Fi и другие настройки не меняются; загруженные файлы не удаляются с сервера.</p>
@@ -111,5 +115,7 @@ export function HomeSizeEditor({ property, value, onChange, onUploadOrnament, up
     {ORNAMENT_CONTROLS.map(control => <SizeField key={control.id} control={control} value={value} onChange={onChange} />)}
     <CornerEditor value={value} onChange={onChange} />
     <p className="text-xs text-amber-200/80">Предпросмотр гида и приложений использует примеры; настройка остальных элементов разрабатывается. После сохранения проверьте читаемость и навигацию на пилотном ТВ.</p>
+      </div>
+    </div>
   </section>;
 }
