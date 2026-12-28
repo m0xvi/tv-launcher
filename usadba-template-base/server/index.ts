@@ -15,6 +15,7 @@ import {
   issuePreviewToken,
   issueUserToken,
   requireAuth,
+  isExistingAdminRole,
   verifyDeviceToken,
   verifyPassword,
   verifyPreviewToken,
@@ -279,19 +280,33 @@ export function createApp() {
 
   // Active SSE connections per roomId & per admin client
   const roomClients = new Map<string, Set<Response>>();
+  const roomStreamChecks = new WeakMap<Response, () => boolean>();
   /** Admin preview streams: receive updates but are not physical displays. */
   const previewResponses = new WeakSet<Response>();
-  const adminClients = new Set<{ res: Response; propertyId: string | null; role: UserRole }>();
+  type AdminClient = { res: Response; userId: string; propertyId: string | null; role: UserRole };
+  const adminClients = new Set<AdminClient>();
   const pairingSessions = new Map<string, PairingSession & { expiresAt: number }>();
   const loginFailures = new Map<string, { count: number; resetAt: number }>();
 
+  function authorizedLegacyUser(userId: string) {
+    const user = getUserById(userId);
+    if (!user || !isExistingAdminRole(user.role) || (user.role !== 'super_admin' && !user.propertyId)) return null;
+    return getDb().prepare('SELECT 1 FROM users WHERE id = ? AND is_active = 1').get(user.id) ? user : null;
+  }
+
+  function adminStreamStillValid(client: AdminClient): boolean {
+    try {
+      const user = authorizedLegacyUser(client.userId);
+      return Boolean(user && user.role === client.role && user.propertyId === client.propertyId);
+    } catch { return false; }
+  }
+
   function broadcastAdminEvent(propertyId: string | null, event: string, data: unknown) {
     for (const client of adminClients) {
+      if (!adminStreamStillValid(client)) { adminClients.delete(client); client.res.end(); continue; }
       if (
         client.role === 'super_admin' ||
-        !client.propertyId ||
-        !propertyId ||
-        client.propertyId === propertyId
+        (propertyId !== null && client.propertyId === propertyId)
       ) {
         sendSseEvent(client.res, event, data);
       }
@@ -417,8 +432,12 @@ export function createApp() {
     const payload = await buildTvPayload(roomId);
     if (!payload) return;
     for (const res of clients) {
+      let valid = false;
+      try { valid = roomStreamChecks.get(res)?.() === true; } catch { /* Fail closed. */ }
+      if (!valid) { clients.delete(res); res.end(); continue; }
       sendSseEvent(res, event, payload);
     }
+    if (clients.size === 0) roomClients.delete(roomId);
   }
 
   async function broadcastPropertyUpdate(propertyId: string) {
@@ -462,15 +481,18 @@ export function createApp() {
     if (!token) return false;
     const preview = verifyPreviewToken(token, roomId);
     if (!preview) return false;
-    const user = getUserById(preview.sub);
+    const user = authorizedLegacyUser(preview.sub);
     const room = getRoomById(roomId);
-    if (!user || !room) return false;
-    // Preview tokens must respect the current account state and tenant scope, too.
-    if (!getDb().prepare('SELECT 1 FROM users WHERE id = ? AND is_active = 1').get(user.id)) return false;
-    return user.role === 'super_admin' || Boolean(user.propertyId && user.propertyId === room.propertyId);
+    return Boolean(user && room && (user.role === 'super_admin' || user.propertyId === room.propertyId));
   }
 
   type TvAccess = 'device' | 'preview' | 'admin';
+
+  function hasValidLegacyAdminRoomToken(roomId: string, bearer: string): boolean {
+    const user = bearer ? verifyUserToken(bearer) : null;
+    const room = getRoomById(roomId);
+    return Boolean(user && isExistingAdminRole(user.role) && room && canAccessProperty({ user } as AuthedRequest, room.propertyId));
+  }
 
   /** TV read access: paired device token, admin preview token, or an admin Bearer header. */
   function resolveTvAccess(req: express.Request, roomId: string): TvAccess | null {
@@ -479,10 +501,7 @@ export function createApp() {
     if (hasValidDeviceToken(roomId, deviceToken)) return 'device';
     const previewToken = String(req.headers['x-preview-token'] || '');
     if (hasValidPreviewToken(roomId, previewToken)) return 'preview';
-    const bearer = bearerToken(req);
-    const user = bearer ? verifyUserToken(bearer) : null;
-    const room = getRoomById(roomId);
-    if (user && room && canAccessProperty({ user } as AuthedRequest, room.propertyId)) return 'admin';
+    if (hasValidLegacyAdminRoomToken(roomId, bearerToken(req))) return 'admin';
     return null;
   }
 
@@ -583,11 +602,9 @@ export function createApp() {
       const guestToken = String(req.headers['x-guest-token'] || '');
 
       const adminUser = adminToken ? verifyUserToken(adminToken) : null;
-      const validAdmin =
-        Boolean(adminUser) &&
-        (adminUser!.role === 'super_admin' ||
-          !adminUser!.propertyId ||
-          adminUser!.propertyId === asset.propertyId);
+      const validAdmin = Boolean(adminUser && isExistingAdminRole(adminUser.role) &&
+        (adminUser.role === 'super_admin' ||
+          (adminUser.propertyId && asset.propertyId && adminUser.propertyId === asset.propertyId)));
 
       const previewToken = String(req.headers['x-preview-token'] || '');
       // Rooms whose display may show this asset: its own room, or, for a guest profile photo,
@@ -640,6 +657,10 @@ export function createApp() {
       res.status(404).json({ error: 'Room not found' });
       return;
     }
+    if (!resolveTvAccess(req, req.params.roomId)) {
+      res.status(401).json({ error: 'Room access changed', code: 'DEVICE_TOKEN_REQUIRED' });
+      return;
+    }
     res.json(payload);
   });
 
@@ -684,7 +705,7 @@ export function createApp() {
         ? () => hasValidDeviceToken(roomId, deviceToken)
         : access === 'preview'
           ? () => hasValidPreviewToken(roomId, previewToken)
-          : () => Boolean(verifyUserToken(bearer));
+          : () => hasValidLegacyAdminRoomToken(roomId, bearer);
     res.setHeader('Cache-Control', 'no-store');
     res.json(
       issueStreamTicket({
@@ -717,6 +738,11 @@ export function createApp() {
       res.status(404).json({ error: 'Room not found' });
       return;
     }
+    // Account, room scope or device session may have changed during payload construction.
+    if (!ticket || ticket.kind !== 'tv' || !ticket.stillValid()) {
+      res.status(401).json({ error: 'Stream access changed' });
+      return;
+    }
 
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache');
@@ -727,6 +753,7 @@ export function createApp() {
       roomClients.set(roomId, new Set());
     }
     roomClients.get(roomId)!.add(res);
+    roomStreamChecks.set(res, ticket.stillValid);
     if (access !== 'device') previewResponses.add(res);
 
     // An open stream from a paired device is a heartbeat, renewed with every keep-alive (AUD-030).
@@ -743,6 +770,9 @@ export function createApp() {
     sendSseEvent(res, 'update', payload);
 
     const heartbeat = setInterval(() => {
+      let valid = false;
+      try { valid = ticket.stillValid(); } catch { /* Fail closed. */ }
+      if (!valid) { res.end(); return; }
       res.write(': ping\n\n');
       beat();
     }, 25000);
@@ -946,7 +976,7 @@ export function createApp() {
   // Real-time Admin SSE stream (guest request alerts & live fleet updates)
   app.get('/api/admin/stream', (req, res) => {
     const ticket = consumeStreamTicket(req.query.ticket);
-    const user = ticket && ticket.kind === 'admin' ? getUserById(ticket.userId) : null;
+    const user = ticket && ticket.kind === 'admin' ? authorizedLegacyUser(ticket.userId) : null;
     if (!user) {
       res.status(401).json({ error: 'Authentication required' });
       return;
@@ -957,11 +987,14 @@ export function createApp() {
     res.setHeader('Connection', 'keep-alive');
     res.flushHeaders?.();
 
-    const entry = { res, propertyId: user.propertyId, role: user.role };
+    const entry = { res, userId: user.id, propertyId: user.propertyId, role: user.role };
     adminClients.add(entry);
     sendSseEvent(res, 'connected', { ok: true, timestamp: new Date().toISOString() });
 
-    const ping = setInterval(() => res.write(': ping\n\n'), 25000);
+    const ping = setInterval(() => {
+      if (!adminStreamStillValid(entry)) { adminClients.delete(entry); res.end(); return; }
+      res.write(': ping\n\n');
+    }, 25000);
     req.on('close', () => {
       clearInterval(ping);
       adminClients.delete(entry);

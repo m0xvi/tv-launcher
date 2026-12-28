@@ -205,6 +205,11 @@ export interface AuthedRequest extends Request<Record<string, string>> {
 // New roles need an explicitly reviewed list on every permitted route.
 const EXISTING_ADMIN_ROLES: readonly UserRole[] = ['super_admin', 'manager', 'receptionist'];
 
+/** Legacy routes and real-room streams must not implicitly admit future roles. */
+export function isExistingAdminRole(role: unknown): role is UserRole {
+  return typeof role === 'string' && (EXISTING_ADMIN_ROLES as readonly string[]).includes(role);
+}
+
 export function requireAuth(roles?: UserRole[]) {
   const allowedRoles = roles && roles.length > 0 ? roles : EXISTING_ADMIN_ROLES;
   return (req: AuthedRequest, res: Response, next: NextFunction) => {
