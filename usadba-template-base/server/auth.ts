@@ -201,7 +201,12 @@ export interface AuthedRequest extends Request<Record<string, string>> {
   user?: AuthTokenPayload;
 }
 
+// Existing endpoints using requireAuth() must not silently admit a future role.
+// New roles need an explicitly reviewed list on every permitted route.
+const EXISTING_ADMIN_ROLES: readonly UserRole[] = ['super_admin', 'manager', 'receptionist'];
+
 export function requireAuth(roles?: UserRole[]) {
+  const allowedRoles = roles && roles.length > 0 ? roles : EXISTING_ADMIN_ROLES;
   return (req: AuthedRequest, res: Response, next: NextFunction) => {
     const authHeader = req.headers.authorization || '';
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
@@ -211,7 +216,7 @@ export function requireAuth(roles?: UserRole[]) {
       res.status(401).json({ error: 'Authentication required' });
       return;
     }
-    if (roles && roles.length > 0 && !roles.includes(user.role)) {
+    if (!allowedRoles.includes(user.role)) {
       res.status(403).json({ error: 'Insufficient permissions for this action' });
       return;
     }

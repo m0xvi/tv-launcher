@@ -1,5 +1,7 @@
 # Implementation Status
 
+> **Designer access foundation — not enabled.** Default authenticated routes deny future roles, and a draft visual-field name gate exists, but no designer account, designer API, migration or UI is available. Direct token checks, private media, real-room preview and streams still require explicit review. See `docs/DESIGNER_ACCESS_PLAN.md` and `tests/designer_access_foundation.test.ts`. No requirement is marked verified by this note.
+
 > **⚠ SUPERSEDED by the Independent Audit of 2026-12-12** (`docs/INDEPENDENT_AUDIT_2026-12-12.md`). Audited result: **13/45 VERIFIED (28.9 %)**, 5 implemented-not-verified, 24 FAILED, 3 BLOCKED. The completion figures below were not reproducible and must not be relied on.
 
 > **Reference video comparison — 2026-12-13.** The owner supplied the video; welcome, birthday and checkout screens match it, and a layout defect it revealed (picture behind the text) is fixed. REQ-043 VERIFIED: matrix **43/45 VERIFIED**, 0 FAILED, 2 BLOCKED (REQ-038, REQ-044).
