@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import express from 'express';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
@@ -50,7 +51,7 @@ test('isolated HTTP experiment uses revocable sessions end to end without enabli
     const view = await fetch(`${base}/lab/view`, { headers: headers(token) }); assert.equal(view.status, 200);
     const result = await view.json() as { id: string }; assert.equal(result.id, own.id);
     assert.doesNotMatch(JSON.stringify(result), /PRIVATE-WIFI|PRIVATE-CONTACT|Foreign hotel/);
-    assert.equal((await fetch(`${base}/lab/view`, { method: 'PUT', headers: headers(token) })).status, 404, 'lab has no save route');
+    assert.equal((await fetch(`${base}/lab/view`, { method: 'PUT', headers: headers(token) })).status, 503, 'saving requires a delivery callback');
     const membership = conn.prepare('SELECT * FROM property_memberships WHERE user_id=?').get(designer.id) as { id: string; user_id: string; property_id: string; role_id: string; created_at: string };
     conn.prepare('DELETE FROM property_memberships WHERE user_id=?').run(designer.id);
     assert.equal((await fetch(`${base}/lab/view`, { headers: headers(token) })).status, 401);
@@ -94,5 +95,66 @@ test('isolated HTTP experiment uses revocable sessions end to end without enabli
   await serve(createApp().app, async base => {
     assert.equal((await fetch(`${base}/api/lab/view`)).status, 404);
     assert.equal((await fetch(`${base}/api/lab/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: credentials(designer.email, 'designer-password-123') })).status, 404);
+  });
+});
+
+test('lab save verifies the exact session inside the write transaction and again after delivery', async () => {
+  const own = db.addProperty({ name: 'Save hotel', type: 'hotel' });
+  const other = db.addProperty({ name: 'Untouched hotel', type: 'hotel' });
+  db.updateProperty(own.id, { wifiPassword: 'keep-this-secret' });
+  const manager = db.createUser({ email: 'save-manager@invalid.test', name: 'Manager', password: 'manager-password-123', role: 'manager', propertyId: own.id });
+  const designer = createDesignerAccount(manager.id, own.id, { email: 'save-designer@invalid.test', name: 'Designer', password: 'designer-password-123' });
+  const conn = db.getDb(); const calls: string[] = [];
+  let fail = false; let startDelivery: (() => void) | undefined; let resume: (() => void) | undefined;
+  let bodyStarted: (() => void) | undefined;
+  const app = express();
+  app.use((req, _, next) => { if (req.method === 'PUT') req.once('data', () => bodyStarted?.()); next(); });
+  app.use('/lab', createLabDesignerSessionRouter(async hotelId => {
+    assert.equal(conn.isTransaction, false); calls.push(hotelId);
+    if (startDelivery) { startDelivery(); await new Promise<void>(resolve => { resume = resolve; }); }
+    if (fail) throw new Error('delivery failed');
+  }));
+  await serve(app, async base => {
+    const authenticate = async () => { const response = await login(base, designer.email, 'designer-password-123'); assert.equal(response.status, 200); return (await response.json() as { token: string }).token; };
+    const put = (token: string, payload: unknown) => fetch(`${base}/lab/view`, { method: 'PUT', headers: { ...headers(token), 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    const token = await authenticate();
+    const blocked = await put(token, { propertyId: other.id, patch: { name: 'attack' }, expected: { name: 'Save hotel' } });
+    assert.equal(blocked.status, 400);
+    assert.equal((await put(token, { patch: { wifiPassword: 'attack' }, expected: { wifiPassword: 'keep-this-secret' } })).status, 400);
+    const saved = await put(token, { patch: { name: 'Edited' }, expected: { name: 'Save hotel' } });
+    assert.equal(saved.status, 200); assert.equal(((await saved.json()) as { liveUpdate: string }).liveUpdate, 'requested');
+    assert.deepEqual(calls, [own.id]); assert.equal(db.getPropertyById(other.id)!.name, 'Untouched hotel');
+    assert.equal(db.getPropertyById(own.id)!.wifiPassword, 'keep-this-secret');
+    assert.equal((await put(token, { patch: { name: 'Conflict' }, expected: { name: 'Save hotel' } })).status, 409);
+    conn.exec("CREATE TRIGGER deny_lab_save BEFORE INSERT ON audit_logs WHEN NEW.action='DESIGNER_UPDATE' BEGIN SELECT RAISE(ABORT,'failure'); END");
+    assert.equal((await put(token, { patch: { name: 'Audit failure' }, expected: { name: 'Edited' } })).status, 503);
+    assert.equal(db.getPropertyById(own.id)!.name, 'Edited', 'audit failure rolls save back');
+    conn.exec('DROP TRIGGER deny_lab_save');
+    fail = true;
+    const failure = await put(token, { patch: { name: 'Delivery failed' }, expected: { name: 'Edited' } });
+    assert.equal(failure.status, 200); assert.equal(((await failure.json()) as { liveUpdate: string }).liveUpdate, 'failed');
+    fail = false;
+    const ready = new Promise<void>(resolve => { startDelivery = resolve; });
+    const inflight = put(token, { patch: { name: 'Committed before logout' }, expected: { name: 'Delivery failed' } });
+    await ready; assert.equal((await fetch(`${base}/lab/logout`, { method: 'POST', headers: headers(token) })).status, 204);
+    resume!(); const response = await inflight;
+    assert.equal(response.status, 401); assert.doesNotMatch(await response.text(), /Committed before logout/);
+    assert.equal(db.getPropertyById(own.id)!.name, 'Committed before logout');
+    startDelivery = undefined; resume = undefined;
+    const streamingToken = await authenticate();
+    const arrived = new Promise<void>(resolve => { bodyStarted = resolve; });
+    const request = http.request(`${base}/lab/view`, { method: 'PUT', headers: { ...headers(streamingToken), 'Content-Type': 'application/json' } });
+    const finished = new Promise<{ status: number; body: string }>((resolve, reject) => {
+      request.on('error', reject); request.on('response', res => {
+        let text = ''; res.setEncoding('utf8'); res.on('data', part => { text += part; });
+        res.on('end', () => resolve({ status: res.statusCode!, body: text })); res.on('error', reject);
+      });
+    });
+    request.write('{"patch":'); await arrived;
+    assert.equal((await fetch(`${base}/lab/logout`, { method: 'POST', headers: headers(streamingToken) })).status, 204);
+    request.end('{"name":"Too late"},"expected":{"name":"Committed before logout"}}');
+    const denied = await finished; assert.equal(denied.status, 401); assert.doesNotMatch(denied.body, /Too late/);
+    assert.equal(db.getPropertyById(own.id)!.name, 'Committed before logout', 'logout before transaction prevents write');
+    assert.equal(calls.length, 3, 'denied and conflicting writes never publish');
   });
 });
