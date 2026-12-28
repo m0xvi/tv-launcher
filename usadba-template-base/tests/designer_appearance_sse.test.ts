@@ -48,7 +48,7 @@ test('experimental visual save sends only the correct hotel streams after commit
         if (boundary >= 0) {
           const event = pending.slice(0, boundary); pending = pending.slice(boundary + 2);
           const data = event.split('\n').find(line => line.startsWith('data: '));
-          if (event.includes('event: update') && data) return JSON.parse(data.slice(6)) as { property: { tvAppearance: unknown } };
+          if (event.includes('event: update') && data) return JSON.parse(data.slice(6)) as { property: { tvAppearance: unknown; guestGuide: Array<{ title: string }> } };
           continue;
         }
         const next = await reader.read(); if (next.done) throw new Error('stream closed');
@@ -68,6 +68,13 @@ test('experimental visual save sends only the correct hotel streams after commit
     assert.deepEqual(delivered, [a.id]); assert.equal(db.getPropertyById(b.id)!.tvAppearance, null);
     const conflict = await fetch(`${base}/api/designer/view`, { method: 'PUT', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ patch: { tvAppearance: null }, expected: { tvAppearance: null } }) });
     assert.equal(conflict.status, 409); assert.deepEqual(delivered, [a.id]);
+    const originalGuide = db.getPropertyById(a.id)!.guestGuide;
+    const nextGuide = originalGuide.map(item => ({ ...item, title: 'Updated guide' }));
+    const guideResponse = await fetch(`${base}/api/designer/view`, { method: 'PUT', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ patch: { guestGuide: nextGuide }, expected: { guestGuide: originalGuide } }) });
+    assert.equal(guideResponse.status, 200);
+    assert.equal((await one()).property.guestGuide[0].title, 'Updated guide');
+    assert.equal((await two()).property.guestGuide[0].title, 'Updated guide');
+    assert.deepEqual(delivered, [a.id, a.id]);
   } finally {
     controllers.forEach(controller => controller.abort()); server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));

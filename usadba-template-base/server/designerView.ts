@@ -39,7 +39,7 @@ export function projectDesignerView(property: Property) {
     checkoutChecklist: property.checkoutChecklist.map(item => item),
     amenities: property.amenities.map(item => ({ id: item.id, icon: item.icon, title: item.title, subtitle: item.subtitle })),
     houseRules: property.houseRules.map(item => ({ id: item.id, icon: item.icon, label: item.label })),
-    guestGuide: property.guestGuide.map(item => ({ id: item.id, category: item.category, title: item.title, description: item.description, highlight: item.highlight })),
+    guestGuide: property.guestGuide.map(item => ({ id: item.id, category: item.category, title: item.title, description: item.description, ...(item.highlight === undefined ? {} : { highlight: item.highlight }) })),
     customGuide: (property.customGuide ?? []).map(item => guideNode(item, 1)),
     showWeather: property.showWeather,
     showAmenities: property.showAmenities,

@@ -1,0 +1,109 @@
+import { useEffect, useRef, useState } from 'react';
+import type { GuestGuideItem } from '../../../server/types';
+import { parseDesignerPatch } from '../../../server/designerPatch';
+import { designerSampleMessage, type DesignerPreviewImages, type DesignerPreviewView } from '../../lib/designerSamplePreview';
+import { validateGuidePreviewDraft, type GuidePreviewDraft } from '../../lib/designPreview';
+import { CustomGuideEditor } from './CustomGuideEditor';
+
+type GuidePatch = Partial<GuidePreviewDraft>;
+export type DesignerGuideSave = (propertyId: string, patch: GuidePatch, expected: GuidePatch) => Promise<{ view: DesignerPreviewView; liveUpdate: 'requested' | 'failed' }>;
+const snapshot = (view: DesignerPreviewView): GuidePreviewDraft => JSON.parse(JSON.stringify({ guestGuide: view.guestGuide, customGuide: view.customGuide }));
+const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/** Unconnected designer UI candidate; scope and identity remain server responsibilities. */
+export function DesignerGuideEditor({ view, onSave, images }: { view: DesignerPreviewView; onSave: DesignerGuideSave; images?: DesignerPreviewImages }) {
+  return <Editor key={view.id} view={view} onSave={onSave} images={images} />;
+}
+function Editor({ view, onSave, images }: { view: DesignerPreviewView; onSave: DesignerGuideSave; images?: DesignerPreviewImages }) {
+  const [baseline, setBaseline] = useState(() => snapshot(view));
+  const [draft, setDraft] = useState(() => snapshot(view));
+  const [notice, setNotice] = useState(''); const [pending, setPending] = useState(false);
+  const [scale, setScale] = useState(0);
+  const container = useRef<HTMLDivElement>(null); const frame = useRef<HTMLIFrameElement>(null);
+  const alive = useRef(false); const busy = useRef(false); const nextId = useRef(0);
+  const latest = useRef({ view, draft, images }); latest.current = { view, draft, images };
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  useEffect(() => {
+    const element = container.current; if (!element) return;
+    const resize = () => setScale(element.clientWidth / 1280); resize();
+    if (typeof ResizeObserver === 'undefined') { window.addEventListener('resize', resize); return () => window.removeEventListener('resize', resize); }
+    const observer = new ResizeObserver(resize); observer.observe(element); return () => observer.disconnect();
+  }, []);
+  function sendPreview() {
+    const { view: current, draft: guide, images: chosen } = latest.current;
+    const message = designerSampleMessage(current, current.tvAppearance ?? null, 'guide', chosen, guide);
+    if (message) frame.current?.contentWindow?.postMessage(message, window.location.origin);
+  }
+  useEffect(() => {
+    const receive = (event: MessageEvent) => {
+      if (event.origin === window.location.origin && event.source === frame.current?.contentWindow && event.data?.type === 'hotel-tv-design-preview-ready') sendPreview();
+    };
+    window.addEventListener('message', receive); return () => window.removeEventListener('message', receive);
+  }, []);
+  useEffect(() => { sendPreview(); }, [view, draft, images]);
+  const previewValid = Boolean(validateGuidePreviewDraft(draft));
+  const changedGuide = !equal(baseline.guestGuide, draft.guestGuide);
+  const changedCustom = !equal(baseline.customGuide, draft.customGuide);
+  const patch: GuidePatch = {}; const expected: GuidePatch = {};
+  if (changedGuide) { patch.guestGuide = draft.guestGuide; expected.guestGuide = baseline.guestGuide; }
+  if (changedCustom) { patch.customGuide = draft.customGuide; expected.customGuide = baseline.customGuide; }
+  let valid = changedGuide || changedCustom;
+  if (valid) { try { parseDesignerPatch(patch); parseDesignerPatch(expected); } catch { valid = false; } }
+  function updateGuide(index: number, item: GuestGuideItem) {
+    setDraft(current => ({ ...current, guestGuide: current.guestGuide.map((entry, i) => i === index ? item : entry) }));
+  }
+  function addCard() {
+    if (draft.guestGuide.length >= 200) return;
+    const ids = new Set(draft.guestGuide.map(item => item.id));
+    let id: string;
+    do { id = `guide-${Date.now().toString(36)}-${(nextId.current++).toString(36)}`; } while (ids.has(id));
+    setDraft(current => ({ ...current, guestGuide: [...current.guestGuide, { id, category: 'room', title: 'Новая карточка', description: '' }] }));
+  }
+  async function save(event: React.FormEvent) {
+    event.preventDefault(); if (!valid || busy.current) return;
+    busy.current = true; setPending(true); setNotice('');
+    try {
+      const result = await onSave(view.id, patch, expected);
+      if (!alive.current) return;
+      if (result.view.id !== view.id) throw new Error('Unexpected property');
+      const saved = snapshot(result.view); setBaseline(saved); setDraft(saved);
+      setNotice(result.liveUpdate === 'failed' ? 'Гид сохранён, но отправка обновления ТВ не удалась.' : 'Гид сохранён; обновление запрошено. Получение на ТВ не подтверждено.');
+    } catch { if (alive.current) setNotice('Не удалось подтвердить сохранение. Правки остаются в форме; проверьте текущие данные перед повтором.'); }
+    finally { busy.current = false; if (alive.current) setPending(false); }
+  }
+  return <section aria-label="Редактор гида отеля">
+    <h2>Карточки и разделы гида</h2>
+    <p>В образец передаётся текст гида как есть, но не передаются профили гостей или настоящая комната. Редактирование не меняет ТВ до сохранения.</p>
+    {!previewValid && <p role="status">Образец не обновляется, пока поля гида заполнены некорректно.</p>}
+    <div ref={container} style={{ width: '100%', height: `${scale * 720}px`, overflow: 'hidden', position: 'relative' }}>
+      <iframe ref={frame} title="Образец гида ТВ" src="/admin/design-preview" onLoad={sendPreview} style={{ position: 'absolute', top: 0, left: 0, width: '1280px', height: '720px', border: 0, transform: `scale(${scale})`, transformOrigin: 'top left' }} />
+    </div>
+    <form onSubmit={save}>
+      <fieldset disabled={pending}>
+        <h3>Карточки гида</h3>
+        {draft.guestGuide.map((item, index) => <div key={item.id}>
+          <label>Раздел <select aria-label={`Раздел карточки ${index + 1}`} value={item.category} onChange={e => {
+            const category = e.target.value;
+            if (category === 'room' || category === 'dining' || category === 'local' || category === 'services') updateGuide(index, { ...item, category });
+          }}><option value="room">Номер</option><option value="dining">Ресторан</option><option value="local">Рядом</option><option value="services">Услуги</option></select></label>
+          <label>Название <input aria-label={`Название карточки ${index + 1}`} value={item.title} maxLength={120} required onChange={e => updateGuide(index, { ...item, title: e.target.value })} /></label>
+          <label>Описание <textarea aria-label={`Описание карточки ${index + 1}`} value={item.description} maxLength={4000} onChange={e => updateGuide(index, { ...item, description: e.target.value })} /></label>
+          <label>Подпись <input aria-label={`Подпись карточки ${index + 1}`} value={item.highlight ?? ''} maxLength={300} onChange={e => {
+            const next = { ...item }; if (e.target.value) next.highlight = e.target.value; else delete next.highlight; updateGuide(index, next);
+          }} /></label>
+          <button type="button" disabled={index === 0} onClick={() => setDraft(current => {
+            const list = [...current.guestGuide]; [list[index - 1], list[index]] = [list[index], list[index - 1]]; return { ...current, guestGuide: list };
+          })}>Выше</button>
+          <button type="button" disabled={index === draft.guestGuide.length - 1} onClick={() => setDraft(current => {
+            const list = [...current.guestGuide]; [list[index], list[index + 1]] = [list[index + 1], list[index]]; return { ...current, guestGuide: list };
+          })}>Ниже</button>
+          <button type="button" onClick={() => { if (window.confirm(`Удалить «${item.title}»? Изменения вступят в силу после сохранения.`)) setDraft(current => ({ ...current, guestGuide: current.guestGuide.filter((_, i) => i !== index) })); }}>Удалить карточку</button>
+        </div>)}
+        <button type="button" onClick={addCard} disabled={draft.guestGuide.length >= 200}>Добавить карточку</button>
+        <CustomGuideEditor nodes={draft.customGuide} onChange={nodes => setDraft(current => ({ ...current, customGuide: nodes }))} />
+        <button type="submit" disabled={!valid}>{pending ? 'Сохранение…' : 'Сохранить гид'}</button>
+      </fieldset>
+    </form>
+    {notice && <p role="status">{notice}</p>}
+  </section>;
+}
