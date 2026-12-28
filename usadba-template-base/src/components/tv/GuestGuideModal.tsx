@@ -132,6 +132,15 @@ export function GuestGuideModal({
   }, [open]);
 
   const activeTab: TabId = TABS[activeTabIdx].id;
+  const previousPreviewGuide = useRef({ guide: property.guestGuide, custom: property.customGuide });
+  // New sample data can remove or reorder a selected item. Do not keep stale
+  // indexes or a detail object from the preceding draft in the preview.
+  useEffect(() => {
+    const previous = previousPreviewGuide.current;
+    previousPreviewGuide.current = { guide: property.guestGuide, custom: property.customGuide };
+    if (!designPreview || (previous.guide === property.guestGuide && previous.custom === property.customGuide)) return;
+    setFocusedItemIdx(0); setDetailIdx(designPreview === 'guide-detail' ? 0 : null); setCustomPath([]); setCustomDetail(null);
+  }, [property.guestGuide, property.customGuide, designPreview]);
   useEffect(() => {
     if (!open || designPreview) return;
     const idx = TABS.findIndex((tab) => tab.id === initialTab);
@@ -410,7 +419,8 @@ export function GuestGuideModal({
             </h2>
           </div>
           <button
-            onClick={onClose}
+            onClick={designPreview ? undefined : onClose}
+            disabled={Boolean(designPreview)}
             className="flex shrink-0 items-center gap-2 rounded-md border border-[#d5b77e]/45 bg-[#142117]/80 px-3 py-2 text-sm font-medium text-[#f4ecdf]"
           >
             <span>Back — на главный экран</span>
@@ -445,6 +455,11 @@ export function GuestGuideModal({
             );
           })}
         </div>
+        {designPreview && !detailItem && activeTab !== 'wifi' && activeTab !== 'apps' && <div className="mt-2 flex justify-end gap-2 text-sm text-[#f4ecdf] [&_button]:rounded-md [&_button]:border [&_button]:border-[#d5b77e]/50 [&_button]:px-3 [&_button]:py-1 [&_button:disabled]:opacity-40" aria-label="Навигация образца гида">
+          {activeTab === 'custom' && customPath.length > 0 && <button type="button" onClick={leaveCustomLevel}>К разделу выше</button>}
+          <button type="button" disabled={page === 0} onClick={() => { setFocusZone('items'); setFocusedItemIdx((page - 1) * pageSize); }}>Предыдущая страница</button>
+          <button type="button" disabled={page + 1 >= pages} onClick={() => { setFocusZone('items'); setFocusedItemIdx((page + 1) * pageSize); }}>Следующая страница</button>
+        </div>}
         <p className="tv-guide-hint mt-2 text-right text-sm text-[#e5d6ba]/70">
           {detailItem ? '▲ ▼ Текст · ◀ ▶ Карточки · Back — назад' : focusZone === 'tabs' ? '◀ ▶ Разделы · ▼ Карточки · Back — домой' : '◀ ▶ ▲ ▼ Выбор · OK — открыть · ▲ к разделам'}
           {!detailItem && activeTab !== 'wifi' && pages > 1 && <span className="ml-4 text-[#ead6a9]">Страница {page + 1} / {pages}</span>}

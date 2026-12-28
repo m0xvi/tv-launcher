@@ -74,6 +74,7 @@ function Editor({ view, onSave, images }: { view: DesignerPreviewView; onSave: D
   return <section aria-label="Редактор гида отеля">
     <h2>Карточки и разделы гида</h2>
     <p>В образец передаётся текст гида как есть, но не передаются профили гостей или настоящая комната. Редактирование не меняет ТВ до сохранения.</p>
+    <p>В образце можно нажимать разделы, карточки и кнопки страниц. После изменения текста открытая карточка и вложенный раздел сбрасываются.</p>
     {!previewValid && <p role="status">Образец не обновляется, пока поля гида заполнены некорректно.</p>}
     <div ref={container} style={{ width: '100%', height: `${scale * 720}px`, overflow: 'hidden', position: 'relative' }}>
       <iframe ref={frame} title="Образец гида ТВ" src="/admin/design-preview" onLoad={sendPreview} style={{ position: 'absolute', top: 0, left: 0, width: '1280px', height: '720px', border: 0, transform: `scale(${scale})`, transformOrigin: 'top left' }} />
