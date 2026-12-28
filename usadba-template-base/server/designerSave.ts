@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { getDb, getPropertyById, logAudit, updateProperty } from './db.js';
-import { parseDesignerPatch } from './designerPatch.js';
+import { InvalidDesignerPatch, parseDesignerPatch } from './designerPatch.js';
+import { validateTvAppearance } from './tvAppearance.js';
 import { projectDesignerView } from './designerView.js';
 
 export class DesignerSaveForbidden extends Error {
@@ -16,8 +17,8 @@ export class DesignerSaveConflict extends Error {
  * credentials, never a request body. No authenticated designer role exists yet.
  * expected must contain exactly the changed fields as observed when editing began.
  * Caller must publish an update ONLY AFTER this function returns; this function
- * never opens a stream or broadcasts. This partial writer excludes appearance,
- * media and font changes. List fields conflict as a whole, not item-by-item.
+ * never opens a stream or broadcasts. Resource references cannot be edited here;
+ * existing hidden references are preserved. List fields conflict as a whole.
  */
 export function saveDesignerTextPatch(actorId: string, propertyId: string, input: unknown, expected: unknown) {
   const db = getDb();
@@ -40,6 +41,21 @@ export function saveDesignerTextPatch(actorId: string, propertyId: string, input
     const projected = projectDesignerView(current) as unknown as Record<string, unknown>;
     const expectedFields = baseline as Record<string, unknown>;
     if (keys.some(key => !isDeepStrictEqual(projected[key], expectedFields[key]))) throw new DesignerSaveConflict();
+    if (Object.hasOwn(patch, 'tvAppearance')) {
+      const existing = current.tvAppearance ?? null;
+      if (!validateTvAppearance(existing)) throw new InvalidDesignerPatch('Invalid stored appearance');
+      const hiddenImage = existing?.ornamentImageId;
+      const hiddenFonts = existing?.customFonts;
+      const hasHiddenFonts = Boolean(hiddenFonts && Object.keys(hiddenFonts).length);
+      if (patch.tvAppearance === null && (hiddenImage || hasHiddenFonts)) {
+        // A blanket reset would silently delete assets the designer cannot see.
+        throw new InvalidDesignerPatch('Protected references prevent full reset');
+      }
+      if (patch.tvAppearance) {
+        if (patch.tvAppearance.ornamentStyle === 'custom' && !hiddenImage) throw new InvalidDesignerPatch('Custom image not selected');
+        patch.tvAppearance = { ...patch.tvAppearance, ...(hiddenImage ? { ornamentImageId: hiddenImage } : {}), ...(hasHiddenFonts ? { customFonts: hiddenFonts } : {}) };
+      }
+    }
     const property = updateProperty(propertyId, patch);
     if (!property) throw new DesignerSaveForbidden();
     // Log field names only, never their values, tokens, Wi-Fi or guest data.

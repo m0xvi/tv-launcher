@@ -27,7 +27,11 @@ test('mixed, malformed, unsupported, nested and oversized patches fail closed', 
   const cases: unknown[] = [
     null, [], {}, 'text', Object.create({ name: 'x' }),
     { name: 'OK', wifiPassword: 'no' }, { name: 'OK', propertyId: 'another' },
-    { tvAppearance: null }, { logoUrl: '/api/media/private' }, { defaultWelcomeImage: 'x' },
+    { logoUrl: '/api/media/private' }, { defaultWelcomeImage: 'x' },
+    { tvAppearance: { version: 1, elements: {}, ornamentImageId: 'med-other-abcd' } },
+    { tvAppearance: { version: 1, elements: {}, customFonts: { body: 'font-0123456789abcdef0123456789abcdef' } } },
+    { tvAppearance: { version: 1, elements: { heading: { fontSize: 9999 } } } },
+    { tvAppearance: { version: 1, elements: { heading: { css: 'bad' } } } },
     { name: undefined }, { name: '  ' }, { name: 'x'.repeat(121) },
     { accentColor: 'red; color: red' }, { accentColor: '#fff' },
     { fontTheme: 'unknown' }, { showWeather: 1 }, { checkoutChecklist: [''] },
@@ -44,4 +48,15 @@ test('mixed, malformed, unsupported, nested and oversized patches fail closed', 
     Object.defineProperty({}, 'name', { enumerable: true, get: () => 'Hotel' }),
   ];
   for (const patch of cases) assert.throws(() => parseDesignerPatch(patch), InvalidDesignerPatch, JSON.stringify(patch));
+});
+
+test('appearance parser allows bounded geometry but never accepts hidden image or font references', () => {
+  const patch = { tvAppearance: { version: 1 as const, elements: { heading: { fontSize: 53, offsetX: -5 } }, ornamentStyle: 'simple' as const } };
+  const parsed = parseDesignerPatch(patch);
+  assert.deepEqual(parsed, patch);
+  parsed.tvAppearance!.elements.heading!.fontSize = 70;
+  assert.equal(patch.tvAppearance.elements.heading.fontSize, 53);
+  assert.deepEqual(parseDesignerPatch({ tvAppearance: null }), { tvAppearance: null });
+  const bad = { version: 1, elements: { heading: Object.defineProperty({}, 'fontSize', { enumerable: true, get: () => 48 }) } };
+  assert.throws(() => parseDesignerPatch({ tvAppearance: bad }), InvalidDesignerPatch);
 });

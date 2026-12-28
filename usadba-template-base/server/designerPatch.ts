@@ -1,9 +1,10 @@
 import type { AmenityItem, CustomGuideNode, GuestGuideItem, HouseRuleItem, Property } from './types.js';
+import { validateTvAppearance, type TvAppearance } from './tvAppearance.js';
 
 /**
  * Experimental strict parser, not a permission check and not wired to an API.
- * Media, appearance and font references are deliberately unsupported until
- * ownership checks and safe partial-merge semantics are available.
+ * Resource references remain unsupported. Appearance can only change its
+ * non-resource fields; the writer must merge protected references separately.
  */
 export class InvalidDesignerPatch extends Error {}
 function invalid(): never { throw new InvalidDesignerPatch('Invalid or unsupported designer patch'); }
@@ -42,7 +43,26 @@ function unique<T extends { id: string }>(values: T[]): T[] {
   return values;
 }
 
-const FIELDS = ['name', 'subtitle', 'locationLabel', 'logoText', 'accentColor', 'fontTheme', 'defaultWelcomeNote', 'farewellMessage', 'checkoutChecklist', 'amenities', 'houseRules', 'guestGuide', 'customGuide', 'showWeather', 'showAmenities', 'showHouseRules'] as const;
+function appearance(value: unknown): TvAppearance | null {
+  if (value === null) return null;
+  // Reject accessors, prototypes and non-JSON data before validating nested bounds.
+  const plain = (node: unknown, depth: number): void => {
+    if (depth > 6) return invalid();
+    if (node === null || typeof node === 'string' || typeof node === 'boolean' || (typeof node === 'number' && Number.isFinite(node))) return;
+    if (!node || typeof node !== 'object' || Array.isArray(node) || Object.getPrototypeOf(node) !== Object.prototype) return invalid();
+    for (const key of Reflect.ownKeys(node)) {
+      if (typeof key !== 'string') return invalid();
+      const descriptor = Object.getOwnPropertyDescriptor(node, key);
+      if (!descriptor || !descriptor.enumerable || !('value' in descriptor)) return invalid();
+      plain(descriptor.value, depth + 1);
+    }
+  };
+  plain(value, 0);
+  if (!validateTvAppearance(value) || value === null || Object.hasOwn(value, 'ornamentImageId') || Object.hasOwn(value, 'customFonts')) return invalid();
+  return JSON.parse(JSON.stringify(value)) as TvAppearance;
+}
+
+const FIELDS = ['name', 'subtitle', 'locationLabel', 'logoText', 'accentColor', 'fontTheme', 'tvAppearance', 'defaultWelcomeNote', 'farewellMessage', 'checkoutChecklist', 'amenities', 'houseRules', 'guestGuide', 'customGuide', 'showWeather', 'showAmenities', 'showHouseRules'] as const;
 
 /** Parse all-or-nothing; returned arrays and objects never alias the input. */
 export function parseDesignerPatch(input: unknown): Partial<Property> {
@@ -61,6 +81,7 @@ export function parseDesignerPatch(input: unknown): Partial<Property> {
         if (typeof value !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(value)) return invalid();
         result.accentColor = value; break;
       case 'fontTheme': result.fontTheme = oneOf(value, ['heritage', 'editorial', 'modern'] as const); break;
+      case 'tvAppearance': result.tvAppearance = appearance(value); break;
       case 'showWeather': case 'showAmenities': case 'showHouseRules':
         if (typeof value !== 'boolean') return invalid();
         result[key] = value; break;
