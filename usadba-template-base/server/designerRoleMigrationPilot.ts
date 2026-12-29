@@ -43,6 +43,15 @@ function expectedSchema(migrationsDir: string, sql: string, sessionSql: string[]
   } finally { expected.close(); }
 }
 
+/** Exact schema comparison, not proof of file provenance or restore safety. */
+export function matchesDesignerPilotSchema(db: DatabaseSync, migrationsDir: string): boolean {
+  try {
+    const sql = fs.readFileSync(candidate, 'utf8');
+    const sessions = [fs.readFileSync(sessionCandidate, 'utf8'), fs.readFileSync(generationCandidate, 'utf8')];
+    return isDeepStrictEqual(expectedSchema(migrationsDir, sql, sessions), db.prepare(schemaQuery).all());
+  } catch { return false; }
+}
+
 /** Disabled unless explicitly selected; intended only for disposable isolated copies.
  * Optionally prepares the session schema and role; no accounts, routes, backup or downgrade. */
 export function applyDesignerRolePilot(db: DatabaseSync, migrationsDir: string, options: { enabled?: boolean; isolatedCopyConfirmed?: boolean; includeSessionSchema?: boolean } = {}): DesignerMigrationResult {

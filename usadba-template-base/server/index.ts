@@ -2303,12 +2303,39 @@ const isMainModule =
 if (isMainModule) {
   const PORT = Number(process.env.PORT || 3001);
   for (const warning of productionConfigWarnings(process.env)) console.warn(`[config] ${warning}`);
-  const { app, broadcastRoomUpdate, announceDeviceStatus } = createApp();
+  const pilotFlag = process.env.DESIGNER_PILOT_ENABLED || '0';
+  if (pilotFlag !== '0' && pilotFlag !== '1') throw new Error('Invalid designer pilot configuration');
+  let designerPilotRouter: NonNullable<Parameters<typeof createApp>[0]>['designerPilotRouter'];
+  let pilotRelease: (() => void) | undefined;
+  const database = process.env.DB_PATH ? path.resolve(process.env.DB_PATH) : path.resolve(process.cwd(), 'data/hotel-tv.db');
+  if (pilotFlag === '0' && fs.existsSync(database)) {
+    const lock = `${fs.realpathSync(database)}.designer-pilot.lock`;
+    try { fs.lstatSync(lock); throw new Error('Designer pilot lock present'); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+  }
+  if (pilotFlag === '1') {
+    if (trustProxySetting(process.env) !== false) throw new Error('Designer pilot requires direct connections');
+    const { prepareDesignerPilotRuntime } = await import('./designerPilotRuntime.js');
+    const { createGenerationLabRouter } = await import('../experiments/designer-generation-router.js');
+    const runtime = prepareDesignerPilotRuntime(database, path.resolve(process.cwd(), 'db/migrations'), getDb);
+    pilotRelease = runtime.release;
+    process.once('exit', runtime.release);
+    designerPilotRouter = onCommitted => createGenerationLabRouter(runtime.source, onCommitted);
+  }
+  const { app, broadcastRoomUpdate, announceDeviceStatus } = createApp({ designerPilotRouter });
   // Erase personal data of guests whose stays ended before erase-at-checkout (DEC-031).
   const erasedPastGuests = erasePastGuests();
   if (erasedPastGuests > 0) console.log(`Erased personal data of ${erasedPastGuests} past guest(s)`);
-  startBackgroundScheduler(broadcastRoomUpdate, { onDeviceOffline: announceDeviceStatus });
-  app.listen(PORT, '0.0.0.0', () => {
+  const scheduler = startBackgroundScheduler(broadcastRoomUpdate, { onDeviceOffline: announceDeviceStatus });
+  const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`Smart Hotel TV API listening on http://localhost:${PORT}`);
   });
+  if (pilotRelease) {
+    process.once('SIGTERM', () => {
+      scheduler.stop();
+      server.close(() => process.exit(0));
+      server.closeAllConnections();
+      setTimeout(() => process.exit(1), 5000).unref();
+    });
+  }
 }

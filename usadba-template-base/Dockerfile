@@ -4,6 +4,7 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci
 COPY . .
+ARG VITE_DESIGNER_PILOT_UI=0
 RUN npm run build
 
 # Stage 2: Production Runtime
@@ -18,6 +19,8 @@ COPY --from=builder /app/dist ./dist
 COPY server ./server
 COPY db ./db
 COPY scripts ./scripts
+# Pilot code is present but not mounted unless the explicit runtime option is set.
+COPY experiments/designer-generation-router.ts experiments/designer-session-router.ts experiments/designer-session-media-router.ts experiments/designer-session-generation.ts experiments/designer-session-service.ts experiments/designer-login-limiter.ts experiments/designer-session-schema-candidate.sql experiments/designer-session-generation-candidate.sql ./experiments/
 
 RUN mkdir -p /app/data/uploads
 EXPOSE 3001

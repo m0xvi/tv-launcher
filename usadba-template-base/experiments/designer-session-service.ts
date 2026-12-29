@@ -25,7 +25,7 @@ function expectedSchema(): unknown[] {
     return expectedObjects;
   } finally { expected.close(); }
 }
-function labSchemaSafe(db: DatabaseSync): boolean {
+export function labSchemaSafe(db: DatabaseSync): boolean {
   const actual = db.prepare(objectQuery).all(...LAB_OBJECTS);
   if (!isDeepStrictEqual(actual, expectedSchema())) return false;
   const triggers = db.prepare("SELECT name FROM main.sqlite_schema WHERE type='trigger' AND tbl_name IN ('designer_lab_sessions','users','roles','properties','property_memberships')").all() as Array<{ name: string }>;

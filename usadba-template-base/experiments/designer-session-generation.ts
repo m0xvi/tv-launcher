@@ -26,7 +26,7 @@ function expectedSchema(): unknown {
     return reference;
   } finally { db.close(); }
 }
-function safeSchema(db: DatabaseSync): boolean {
+export function safeSchema(db: DatabaseSync): boolean {
   if (!db.isTransaction || (db.prepare('PRAGMA foreign_keys').get() as { foreign_keys: number }).foreign_keys !== 1) return false;
   if (!isDeepStrictEqual(db.prepare(schemaSql).get('designer_lab_session_generations'), expectedSchema())) return false;
   if (db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='trigger' AND tbl_name='designer_lab_session_generations' LIMIT 1").get()) return false;
