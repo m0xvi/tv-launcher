@@ -53,6 +53,20 @@ export function createDesignerAccount(actorId: string, propertyId: string, input
   });
 }
 
+/** Return only designer account metadata within the authorized hotel. */
+export function listDesignerAccounts(actorId: string, propertyId: string) {
+  const db = getDb();
+  if (db.isTransaction) throw new DesignerAccountUnavailable();
+  db.exec('BEGIN');
+  try {
+    if (!permitted(actorId, propertyId, false)) throw new DesignerAccountDenied();
+    const rows = db.prepare("SELECT id,email,name,is_active,created_at FROM users WHERE property_id=? AND role='designer' ORDER BY created_at,id LIMIT 1001").all(propertyId) as Array<{id: string; email: string; name: string; is_active: number; created_at: string}>;
+    if (rows.length > 1000) throw new DesignerAccountUnavailable();
+    const result = rows.map(row => ({ id: row.id, email: row.email, name: row.name, active: row.is_active === 1, createdAt: row.created_at }));
+    db.exec('COMMIT'); return result;
+  } catch (error) { if (db.isTransaction) db.exec('ROLLBACK'); throw error; }
+}
+
 /** Deactivate only a designer in the authorized hotel; existing tokens lose access on next check. */
 export function revokeDesignerAccount(actorId: string, propertyId: string, targetId: string): boolean {
   return transaction(() => {

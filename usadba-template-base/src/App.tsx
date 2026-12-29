@@ -14,7 +14,7 @@ export function AppRoutes({ designerPilotUi = false, adminElement }: { designerP
       <Suspense fallback={<div className="flex h-screen items-center justify-center bg-neutral-950 text-white">Загрузка…</div>}>
       <Routes>
         <Route path="/" element={<Navigate to="/admin" replace />} />
-        <Route path="/admin" element={adminElement ?? <AdminDashboard />} />
+        <Route path="/admin" element={adminElement ?? <AdminDashboard designerPilotUi={designerPilotUi} />} />
         <Route path="/admin/design-preview" element={<DesignPreviewPage />} />
         {designerPilotUi && <Route path="/designer" element={<><p role="status">Пилотная версия: для тестирования на изолированных данных. Не вводите реальные пароли до подключения и проверки серверной части.</p><DesignerSessionWorkspace /></>} />}
         <Route path="/tv/:roomId" element={<TvDisplay />} />

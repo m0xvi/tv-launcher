@@ -1,12 +1,20 @@
 import express from 'express';
 import { requireAuth, type AuthedRequest } from './auth.js';
-import { createDesignerAccount, revokeDesignerAccount, DesignerAccountDenied, DesignerAccountInvalid } from './designerAccounts.js';
+import { createDesignerAccount, listDesignerAccounts, revokeDesignerAccount, DesignerAccountDenied, DesignerAccountInvalid } from './designerAccounts.js';
 
 /** Pilot candidate; mounted only with an explicitly injected test router.
  * Authentication precedes parsing. Service rechecks hotel and actor in transaction. */
 export function createDesignerPilotAccountRouter() {
   const router = express.Router();
   router.use((_, res, next) => { res.setHeader('Cache-Control', 'no-store'); res.setHeader('X-Content-Type-Options', 'nosniff'); next(); });
+  router.get('/:propertyId', requireAuth(['super_admin', 'manager']), (req: AuthedRequest, res) => {
+    if (Object.keys(req.query).length) { res.status(400).json({ error: 'Invalid request' }); return; }
+    try { res.json({ accounts: listDesignerAccounts(req.user!.sub, req.params.propertyId) }); }
+    catch (error) {
+      if (error instanceof DesignerAccountDenied) { res.status(404).json({ error: 'Unavailable' }); return; }
+      res.status(503).json({ error: 'Unavailable' });
+    }
+  });
   router.post('/:propertyId', requireAuth(['super_admin', 'manager']), (req, res, next) => {
     if (!req.is('application/json') || req.body !== undefined || Object.keys(req.query).length) { res.status(400).json({ error: 'Invalid request' }); return; }
     express.json({ limit: '4kb', strict: true })(req, res, error => {

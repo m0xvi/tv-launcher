@@ -2,12 +2,14 @@ import { useState } from 'react';
 import { ShieldCheck, Trash2, UserPlus } from 'lucide-react';
 import type { Property, User, UserRole } from '../../../server/types';
 import { createUserApi, deleteUserApi } from '../../lib/api';
+import { DesignerPilotAccounts } from './DesignerPilotAccounts';
 
 interface StaffManagementPanelProps {
   currentUser: User;
   users: User[];
   properties: Property[];
   onUpdated: (msg: string) => void;
+  designerPilotUi?: boolean;
 }
 
 export function StaffManagementPanel({
@@ -15,6 +17,7 @@ export function StaffManagementPanel({
   users,
   properties,
   onUpdated,
+  designerPilotUi = false,
 }: StaffManagementPanelProps) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -153,6 +156,8 @@ export function StaffManagementPanel({
         )}
       </form>
 
+      {designerPilotUi && <DesignerPilotAccounts key={currentUser.id} currentUser={currentUser} properties={properties} />}
+
       {/* Staff Table */}
       <div className="overflow-hidden rounded-2xl border border-white/12 bg-white/[0.03]">
         <table className="w-full text-left text-sm">
@@ -166,7 +171,7 @@ export function StaffManagementPanel({
             </tr>
           </thead>
           <tbody className="divide-y divide-white/8">
-            {users.map((u) => {
+            {users.filter(u => String(u.role) !== 'designer').map((u) => {
               const prop = properties.find((p) => p.id === u.propertyId);
               return (
                 <tr key={u.id} className="hover:bg-white/[0.02]">

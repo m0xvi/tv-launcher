@@ -118,7 +118,7 @@ function ModeBadge({ mode }: { mode: AdminRoom['resolvedMode'] }) {
   }
 }
 
-export function AdminDashboard() {
+export function AdminDashboard({ designerPilotUi = false }: { designerPilotUi?: boolean } = {}) {
   const [user, setUser] = useState<User | null>(() => getStoredUser());
   const [state, setState] = useState<AdminState | null>(null);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
@@ -604,6 +604,7 @@ export function AdminDashboard() {
           />
         ) : activeTab === 'staff' && canManageProperty ? (
           <StaffManagementPanel
+            designerPilotUi={designerPilotUi}
             currentUser={user}
             users={staffUsers}
             properties={state.properties}

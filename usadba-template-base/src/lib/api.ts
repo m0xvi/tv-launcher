@@ -132,6 +132,29 @@ function authHeaders(extra?: Record<string, string>): Record<string, string> {
   };
 }
 
+export interface DesignerPilotAccount { id: string; email: string; name: string; active: boolean; createdAt: string }
+
+export async function listDesignerPilotAccounts(propertyId: string, signal?: AbortSignal): Promise<DesignerPilotAccount[]> {
+  const res = await authedFetch(`/api/admin/designer-accounts/${encodeURIComponent(propertyId)}`, { signal, cache: 'no-store', redirect: 'error' });
+  if (!res.ok) throw new Error('Не удалось загрузить дизайнеров.');
+  const data: unknown = await res.json();
+  if (!data || typeof data !== 'object' || !Array.isArray((data as { accounts?: unknown }).accounts)) throw new Error('Некорректный ответ сервера.');
+  const accounts = (data as { accounts: unknown[] }).accounts;
+  if (accounts.length > 1000 || accounts.some(item => !item || typeof item !== 'object' ||
+    typeof (item as DesignerPilotAccount).id !== 'string' || typeof (item as DesignerPilotAccount).email !== 'string' ||
+    typeof (item as DesignerPilotAccount).name !== 'string' || typeof (item as DesignerPilotAccount).active !== 'boolean' ||
+    typeof (item as DesignerPilotAccount).createdAt !== 'string')) throw new Error('Некорректный ответ сервера.');
+  return accounts as DesignerPilotAccount[];
+}
+export async function createDesignerPilotAccount(propertyId: string, input: { email: string; name: string; password: string }): Promise<void> {
+  const res = await authedFetch(`/api/admin/designer-accounts/${encodeURIComponent(propertyId)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input), cache: 'no-store', redirect: 'error' });
+  if (res.status !== 201) throw new Error('Не удалось подтвердить создание дизайнера. Проверьте данные и список перед повтором.');
+}
+export async function revokeDesignerPilotAccount(propertyId: string, userId: string): Promise<void> {
+  const res = await authedFetch(`/api/admin/designer-accounts/${encodeURIComponent(propertyId)}/${encodeURIComponent(userId)}`, { method: 'DELETE', cache: 'no-store', redirect: 'error' });
+  if (res.status !== 204) throw new Error('Не удалось подтвердить отключение. Проверьте список перед повтором.');
+}
+
 async function authedFetch(url: string, init: RequestInit = {}): Promise<Response> {
   const res = await fetch(url, {
     ...init,
