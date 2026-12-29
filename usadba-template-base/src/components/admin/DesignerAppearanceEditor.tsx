@@ -12,8 +12,8 @@ function SizeControl({ control, value, change }: { control: HomeSizeControl; val
   const chosen = homeSize(value, control.id); const number = chosen ?? control.fallback;
   const [text, setText] = useState(String(number));
   useEffect(() => setText(String(number)), [number]);
-  return <div>
-    <label>{control.label} <span>{number} {control.unit}</span>
+  return <div className="designer-size-control">
+    <label>{control.label} <span className="designer-value">{number} {control.unit}</span>
       <input aria-label={`${control.label}, ползунок`} type="range" min={control.min} max={control.max} step={control.step} value={number} onChange={e => change(setHomeSize(value, control, e.target.valueAsNumber))} />
       <input aria-label={`${control.label}, число`} type="number" min={control.min} max={control.max} step={control.step} value={text} required onChange={e => {
         setText(e.target.value);
@@ -28,7 +28,7 @@ function PositionControl({ axis, selected, value, change }: { axis: 'x' | 'y'; s
   const offset = getHomeOffset(value, selected); const number = offset[axis];
   const [text, setText] = useState(String(number));
   useEffect(() => setText(String(number)), [number, selected]);
-  return <label>{axis === 'x' ? 'Горизонтальный сдвиг' : 'Вертикальный сдвиг'}
+  return <label className="designer-position-control">{axis === 'x' ? 'Горизонтальный сдвиг' : 'Вертикальный сдвиг'}
     <input aria-label={axis === 'x' ? 'Горизонтальный сдвиг' : 'Вертикальный сдвиг'} type="number" min={-OFFSET_LIMIT} max={OFFSET_LIMIT} step="0.1" value={text} required onChange={e => {
       setText(e.target.value);
       if (e.target.validity.valid && Number.isFinite(e.target.valueAsNumber)) change(setHomeOffset(value, selected, { ...offset, [axis]: e.target.valueAsNumber }));
@@ -44,6 +44,7 @@ function Editor({ view, onSave, images }: { view: DesignerPreviewView; onSave: D
   const [baseline, setBaseline] = useState<TvAppearance | null>(() => view.tvAppearance ?? null);
   const [draft, setDraft] = useState<TvAppearance | null>(() => view.tvAppearance ?? null);
   const [screen, setScreen] = useState<DesignPreviewScreen>('home');
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({ 'Главный экран': true });
   const [selected, setSelected] = useState<MovableHomeElement>('heading');
   const [notice, setNotice] = useState(''); const [pending, setPending] = useState(false);
   const [scale, setScale] = useState(0);
@@ -90,25 +91,38 @@ function Editor({ view, onSave, images }: { view: DesignerPreviewView; onSave: D
       if (alive.current) setNotice('Не удалось подтвердить сохранение. Ваши изменения остаются в форме; результат записи и возможный конфликт нужно проверить перед повтором.');
     } finally { busy.current = false; if (alive.current) setPending(false); }
   }
-  return <section aria-label="Редактор оформления ТВ">
-    <h2>Размеры и расположение</h2>
-    <p>Образец не содержит данных гостей. Выбранные публичные изображения можно увидеть до применения; собственные шрифты пока не отображаются.</p>
-    <label>Экран образца <select aria-label="Экран образца оформления" value={screen} onChange={e => { const next = designPreviewScreen(e.target.value); if (next) setScreen(next); }}>
+  return <section aria-label="Редактор оформления ТВ" className="designer-appearance-layout">
+    <div className="designer-card designer-preview-card">
+    <div className="designer-card-heading"><span className="designer-eyebrow">ПРЕДПРОСМОТР</span><h2>Оформление экрана</h2>
+    <p>Выберите экран и настройте размеры. В образце нет данных гостей; собственные шрифты пока не отображаются.</p></div>
+    <label className="designer-screen-select">Экран образца <select aria-label="Экран образца оформления" value={screen} onChange={e => { const next = designPreviewScreen(e.target.value); if (next) setScreen(next); }}>
       <option value="home">Главный</option><option value="story">Об отеле</option><option value="guide">Гид</option><option value="guide-detail">Подробности</option><option value="apps">Приложения</option>
     </select></label>
     <div ref={container} className="tv-editor-preview" style={{ width: '100%', height: `${scale * 720}px`, overflow: 'hidden', position: 'relative' }}>
       <iframe ref={frame} title="Образец оформления ТВ" src="/admin/design-preview" onLoad={sendPreview} style={{ position: 'absolute', top: 0, left: 0, width: '1280px', height: '720px', border: 0, transform: `scale(${scale})`, transformOrigin: 'top left' }} />
     </div>
-    <form onSubmit={save}>
+    <p className="designer-preview-caption"><span /> Изменения видны до сохранения</p>
+    </div>
+    <div className="designer-card"><div className="designer-card-heading"><span className="designer-eyebrow">НАСТРОЙКИ</span><h2>Размеры и расположение</h2><p>Откройте нужный раздел, чтобы изменить элементы экрана.</p></div>
+    <form className="designer-controls designer-appearance-controls" onSubmit={save}>
       <fieldset disabled={pending}>
-        {([...HOME_SIZE_CONTROLS, ...ORNAMENT_CONTROLS]).map(control => <SizeControl key={control.id} control={control} value={draft} change={change} />)}
-        <label>Элемент для перемещения <select aria-label="Элемент для перемещения" value={selected} onChange={e => {
+        {[
+          { name: 'Главный экран', controls: HOME_SIZE_CONTROLS.slice(0, 8) },
+          { name: 'Об отеле', controls: HOME_SIZE_CONTROLS.slice(8, 10) },
+          { name: 'Гид и приложения', controls: HOME_SIZE_CONTROLS.slice(10) },
+          { name: 'Декоративные элементы', controls: ORNAMENT_CONTROLS },
+        ].map(group => <details key={group.name} open={Boolean(expandedGroups[group.name])} onToggle={event => {
+          const open = event.currentTarget.open;
+          setExpandedGroups(current => Boolean(current[group.name]) === open ? current : { ...current, [group.name]: open });
+        }} className="designer-control-group"><summary>{group.name}<span>{expandedGroups[group.name] ? 'Свернуть' : 'Настроить'}</span></summary><div>{group.controls.map(control => <SizeControl key={control.id} control={control} value={draft} change={change} />)}</div></details>)}
+        <div className="designer-move-controls"><h3>Положение элементов</h3><label>Элемент для перемещения <select aria-label="Элемент для перемещения" value={selected} onChange={e => {
           const match = MOVABLE.find(item => item.id === e.target.value); if (match) setSelected(match.id);
         }}>{MOVABLE.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
-        {(['x', 'y'] as const).map(axis => <PositionControl key={axis} axis={axis} selected={selected} value={draft} change={change} />)}
-        <button type="submit" disabled={!changed}>{pending ? 'Сохранение…' : 'Сохранить оформление'}</button>
+        {(['x', 'y'] as const).map(axis => <PositionControl key={axis} axis={axis} selected={selected} value={draft} change={change} />)}</div>
+        <div className="designer-save-row"><span>{changed ? 'Есть несохранённые изменения' : 'Нет несохранённых изменений'}</span><button className="designer-primary" type="submit" disabled={!changed}>{pending ? 'Сохранение…' : 'Сохранить оформление'}</button></div>
       </fieldset>
     </form>
-    {notice && <p role="status">{notice}</p>}
+    {notice && <p className="designer-notice" role="status">{notice}</p>}
+    </div>
   </section>;
 }

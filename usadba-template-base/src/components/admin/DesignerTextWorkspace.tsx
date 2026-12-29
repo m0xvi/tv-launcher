@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { BookOpen, Image, LayoutPanelLeft, Type } from 'lucide-react';
 import { fetchDesignerView, makeDesignerTextSave, makeDesignerAppearanceSave, makeDesignerGuideSave } from '../../lib/designerApi';
 import type { DesignerPreviewImages, DesignerPreviewView } from '../../lib/designerSamplePreview';
 import { DesignerTextEditor, type DesignerTextSave } from './DesignerTextEditor';
@@ -26,12 +27,13 @@ export function DesignerTextWorkspace({ token, onUnauthorized }: { token: string
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const [loaded, setLoaded] = useState<{ token: string; view: DesignerPreviewView } | null>(null);
   const [failedToken, setFailedToken] = useState<string | null>(null);
+  const [tab, setTab] = useState<'text' | 'appearance' | 'guide' | 'images'>('text');
   const [imagesOpened, setImagesOpened] = useState(false);
   const [guideOpened, setGuideOpened] = useState(false);
   const [previewImages, setPreviewImages] = useState<DesignerPreviewImages>({});
   useEffect(() => {
     const controller = new AbortController();
-    setLoaded(null); setFailedToken(null); setImagesOpened(false); setGuideOpened(false); setPreviewImages({});
+    setLoaded(null); setFailedToken(null); setTab('text'); setImagesOpened(false); setGuideOpened(false); setPreviewImages({});
     void fetchDesignerView(token, controller.signal, unauthorized).then(view => {
       if (!controller.signal.aborted) setLoaded({ token, view });
     }).catch(() => { if (!controller.signal.aborted) setFailedToken(token); });
@@ -60,19 +62,31 @@ export function DesignerTextWorkspace({ token, onUnauthorized }: { token: string
     const result = await makeDesignerGuideSave(token, unauthorized)(propertyId, patch, expected);
     publish(propertyId, patch, result.view); return result;
   };
-  return <>
-    {loaded.view.incompatibleLists?.length ? <p role="alert">Часть старых списков требует проверки администратора и недоступна для редактирования: {loaded.view.incompatibleLists.map(field => listLabels[field]).join(', ')}. Остальные настройки не изменены.</p> : null}
-    <DesignerTextEditor view={loaded.view} onSave={saveText} images={previewImages} />
-    <DesignerAppearanceEditor view={loaded.view} onSave={saveAppearance} images={previewImages} />
-    {!guideOpened && <button type="button" onClick={() => setGuideOpened(true)}>Карточки и разделы гида</button>}
-    {guideOpened && <DesignerGuideEditor view={loaded.view} onSave={saveGuide} onRead={signal => fetchDesignerView(token, signal, unauthorized)} images={previewImages} />}
-    {!imagesOpened && <button type="button" onClick={() => setImagesOpened(true)}>Изображения отеля</button>}
-    {imagesOpened && <DesignerImageEditor token={token} onUnauthorized={unauthorized} onPreview={(target, id) => {
+  const selectTab = (next: 'text' | 'appearance' | 'guide' | 'images') => {
+    if (next === 'guide') setGuideOpened(true);
+    if (next === 'images') setImagesOpened(true);
+    setTab(next);
+    // Re-measure scaled previews when a previously hidden panel becomes visible.
+    window.requestAnimationFrame(() => window.dispatchEvent(new window.Event('resize')));
+  };
+  return <div className="designer-workspace">
+    <div className="designer-workspace-title"><div><span className="designer-eyebrow">ОФОРМЛЕНИЕ ОБЪЕКТА</span><h1>Кабинет дизайнера</h1><p>Настройте экран отеля и проверьте изменения в предпросмотре.</p></div><div className="designer-property"><span>ВАШ ОБЪЕКТ</span><strong>{loaded.view.name}</strong></div></div>
+    {loaded.view.incompatibleLists?.length ? <p className="designer-notice" role="alert">Часть старых списков требует проверки администратора и недоступна для редактирования: {loaded.view.incompatibleLists.map(field => listLabels[field]).join(', ')}. Остальные настройки не изменены.</p> : null}
+    <nav className="designer-tabs" aria-label="Разделы кабинета">
+      <button type="button" aria-pressed={tab === 'text'} onClick={() => selectTab('text')}><Type size={17} />Тексты</button>
+      <button type="button" aria-pressed={tab === 'appearance'} onClick={() => selectTab('appearance')}><LayoutPanelLeft size={17} />Оформление</button>
+      <button type="button" aria-pressed={tab === 'guide'} onClick={() => selectTab('guide')}><BookOpen size={17} />Карточки и разделы гида</button>
+      <button type="button" aria-pressed={tab === 'images'} onClick={() => selectTab('images')}><Image size={17} />Изображения отеля</button>
+    </nav>
+    <div className="designer-panel" hidden={tab !== 'text'}><DesignerTextEditor view={loaded.view} onSave={saveText} images={previewImages} /></div>
+    <div className="designer-panel" hidden={tab !== 'appearance'}><DesignerAppearanceEditor view={loaded.view} onSave={saveAppearance} images={previewImages} /></div>
+    <div className="designer-panel" hidden={tab !== 'guide'}>{guideOpened && <DesignerGuideEditor view={loaded.view} onSave={saveGuide} onRead={signal => fetchDesignerView(token, signal, unauthorized)} images={previewImages} />}</div>
+    <div className="designer-panel" hidden={tab !== 'images'}>{imagesOpened && <DesignerImageEditor token={token} onUnauthorized={unauthorized} onPreview={(target, id) => {
       if (target === 'checkout') return;
       setPreviewImages(current => {
         if ((current[target] ?? null) === id) return current;
         const next = { ...current }; if (id) next[target] = id; else delete next[target]; return next;
       });
-    }} />}
-  </>;
+    }} />}</div>
+  </div>;
 }

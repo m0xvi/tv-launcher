@@ -4,6 +4,21 @@ import { DesignerSamplePreview } from './DesignerSamplePreview';
 
 type TextDraft = Pick<DesignerPreviewView, 'name' | 'subtitle' | 'defaultWelcomeNote'>;
 type TextPatch = Partial<TextDraft>;
+function ScaledSample({ view, images }: { view: DesignerPreviewView; images?: DesignerPreviewImages }) {
+  const container = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(0);
+  useEffect(() => {
+    const element = container.current; if (!element) return;
+    const resize = () => setScale(element.clientWidth / 1280);
+    resize();
+    if (typeof ResizeObserver === 'undefined') { window.addEventListener('resize', resize); return () => window.removeEventListener('resize', resize); }
+    const observer = new ResizeObserver(resize); observer.observe(element); return () => observer.disconnect();
+  }, []);
+  return <div ref={container} className="designer-preview-frame" aria-label="Образец экрана" style={{ height: `${scale * 720}px` }}>
+    <div className="designer-preview-canvas" style={{ transform: `scale(${scale})` }}><DesignerSamplePreview view={view} draft={view.tvAppearance ?? null} screen="home" images={images} /></div>
+  </div>;
+}
+
 /** The parent must authenticate and scope the request; these are not security checks. */
 export type DesignerTextSave = (propertyId: string, patch: TextPatch, expected: TextPatch) => Promise<{ view: DesignerPreviewView; liveUpdate: 'requested' | 'failed' }>;
 
@@ -52,16 +67,22 @@ function DesignerTextEditorForProperty({ view, onSave, images }: { view: Designe
     }
   }
 
-  return <section aria-label="Редактор текстов отеля">
-    <form onSubmit={save}>
-      <fieldset disabled={pending}>
-        <label>Название отеля<input aria-label="Название отеля" value={draft.name} maxLength={120} required onChange={event => setDraft({ ...draft, name: event.target.value })} /></label>
-        <label>Подзаголовок<input aria-label="Подзаголовок" value={draft.subtitle} maxLength={200} onChange={event => setDraft({ ...draft, subtitle: event.target.value })} /></label>
-        <label>Приветствие<textarea aria-label="Приветствие" value={draft.defaultWelcomeNote} maxLength={4000} onChange={event => setDraft({ ...draft, defaultWelcomeNote: event.target.value })} /></label>
-        <button type="submit" disabled={!changed.length || !valid}>{pending ? 'Сохранение…' : 'Сохранить тексты'}</button>
-      </fieldset>
-    </form>
-    {notice && <p role="status">{notice}</p>}
-    <div aria-label="Образец экрана"><DesignerSamplePreview view={{ ...view, ...draft }} draft={view.tvAppearance ?? null} screen="home" images={images} /></div>
+  return <section aria-label="Редактор текстов отеля" className="designer-text-layout">
+    <div className="designer-card">
+      <div className="designer-card-heading"><span className="designer-eyebrow">ГЛАВНЫЙ ЭКРАН</span><h2>Тексты отеля</h2><p>Задайте название и приветствие, которые увидят гости.</p></div>
+      <form className="designer-controls" onSubmit={save}>
+        <fieldset disabled={pending}>
+          <label>Название отеля<input aria-label="Название отеля" value={draft.name} maxLength={120} required onChange={event => setDraft({ ...draft, name: event.target.value })} /></label>
+          <label>Подзаголовок<input aria-label="Подзаголовок" value={draft.subtitle} maxLength={200} onChange={event => setDraft({ ...draft, subtitle: event.target.value })} /></label>
+          <label>Приветствие<textarea aria-label="Приветствие" rows={5} value={draft.defaultWelcomeNote} maxLength={4000} onChange={event => setDraft({ ...draft, defaultWelcomeNote: event.target.value })} /></label>
+          <div className="designer-save-row"><span>{changed.length ? 'Есть несохранённые изменения' : 'Нет несохранённых изменений'}</span><button className="designer-primary" type="submit" disabled={!changed.length || !valid}>{pending ? 'Сохранение…' : 'Сохранить тексты'}</button></div>
+        </fieldset>
+      </form>
+      {notice && <p className="designer-notice" role="status">{notice}</p>}
+    </div>
+    <div className="designer-card designer-preview-card"><div className="designer-card-heading"><span className="designer-eyebrow">ПРЕДПРОСМОТР</span><h2>Главный экран</h2><p>Образец обновляется по мере редактирования.</p></div>
+      <ScaledSample view={{ ...view, ...draft }} images={images} />
+      <p className="designer-preview-caption"><span /> Образец не содержит данных гостей</p>
+    </div>
   </section>;
 }

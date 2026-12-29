@@ -13,12 +13,13 @@ const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b
 
 /** Unconnected designer UI candidate; scope and identity remain server responsibilities. */
 export function DesignerGuideEditor({ view, onSave, onRead, images }: { view: DesignerPreviewView; onSave: DesignerGuideSave; onRead?: DesignerGuideRead; images?: DesignerPreviewImages }) {
-  if (view.guideReadOnly) return <section aria-label="Редактор гида отеля"><h2>Карточки и разделы гида</h2><p role="alert">Гид содержит старые или неподдерживаемые данные. Редактирование заблокировано, чтобы не потерять их. Требуется проверка администратором.</p></section>;
+  if (view.guideReadOnly) return <section className="designer-card" aria-label="Редактор гида отеля"><h2>Карточки и разделы гида</h2><p role="alert">Гид содержит старые или неподдерживаемые данные. Редактирование заблокировано, чтобы не потерять их. Требуется проверка администратором.</p></section>;
   return <Editor key={view.id} view={view} onSave={onSave} onRead={onRead} images={images} />;
 }
 function Editor({ view, onSave, onRead, images }: { view: DesignerPreviewView; onSave: DesignerGuideSave; onRead?: DesignerGuideRead; images?: DesignerPreviewImages }) {
   const [baseline, setBaseline] = useState(() => snapshot(view));
   const [draft, setDraft] = useState(() => snapshot(view));
+  const [expandedCard, setExpandedCard] = useState<string | null>(() => view.guestGuide[0]?.id ?? null);
   const [notice, setNotice] = useState(''); const [pending, setPending] = useState(false);
   const [currentGuide, setCurrentGuide] = useState<GuidePreviewDraft | null>(null);
   const readController = useRef<AbortController | null>(null);
@@ -62,6 +63,7 @@ function Editor({ view, onSave, onRead, images }: { view: DesignerPreviewView; o
     let id: string;
     do { id = `guide-${Date.now().toString(36)}-${(nextId.current++).toString(36)}`; } while (ids.has(id));
     setDraft(current => ({ ...current, guestGuide: [...current.guestGuide, { id, category: 'room', title: 'Новая карточка', description: '' }] }));
+    setExpandedCard(id);
   }
   async function readCurrent() {
     if (!onRead || busy.current) return;
@@ -94,19 +96,18 @@ function Editor({ view, onSave, onRead, images }: { view: DesignerPreviewView; o
     } catch { if (alive.current) setNotice('Не удалось подтвердить сохранение. Правки остаются в форме; проверьте текущие данные перед повтором.'); }
     finally { busy.current = false; if (alive.current) setPending(false); }
   }
-  return <section aria-label="Редактор гида отеля">
-    <h2>Карточки и разделы гида</h2>
-    <p>В образец передаётся текст гида как есть, но не передаются профили гостей или настоящая комната. Редактирование не меняет ТВ до сохранения.</p>
-    <p>В образце можно нажимать разделы, карточки и кнопки страниц. После изменения текста открытая карточка и вложенный раздел сбрасываются.</p>
-    {!previewValid && <p role="status">Образец не обновляется, пока поля гида заполнены некорректно.</p>}
-    <div ref={container} style={{ width: '100%', height: `${scale * 720}px`, overflow: 'hidden', position: 'relative' }}>
-      <iframe ref={frame} title="Образец гида ТВ" src="/admin/design-preview" onLoad={sendPreview} style={{ position: 'absolute', top: 0, left: 0, width: '1280px', height: '720px', border: 0, transform: `scale(${scale})`, transformOrigin: 'top left' }} />
-    </div>
-    <form onSubmit={save}>
+  return <section aria-label="Редактор гида отеля" className="designer-guide-layout"><div className="designer-card designer-guide">
+    <span className="designer-eyebrow">ГОСТЕВОЙ ГИД</span><h2>Карточки и разделы гида</h2>
+    <p>Редактируйте карточки и разделы. Изменения попадут на ТВ только после сохранения.</p>
+    <form className="designer-controls" onSubmit={save}>
       <fieldset disabled={pending}>
         <h3>Карточки гида</h3>
-        {draft.guestGuide.map((item, index) => <div key={item.id}>
-          <label>Раздел <select aria-label={`Раздел карточки ${index + 1}`} value={item.category} onChange={e => {
+        {draft.guestGuide.map((item, index) => <details className="designer-guide-card" key={item.id} open={expandedCard === item.id} onToggle={event => {
+          const open = event.currentTarget.open;
+          setExpandedCard(current => open ? item.id : current === item.id ? null : current);
+        }}>
+          <summary><span>{item.title || `Карточка ${index + 1}`}</span><span>{expandedCard === item.id ? 'Свернуть' : 'Изменить'}</span></summary>
+          <div className="designer-guide-fields"><label>Раздел <select aria-label={`Раздел карточки ${index + 1}`} value={item.category} onChange={e => {
             const category = e.target.value;
             if (category === 'room' || category === 'dining' || category === 'local' || category === 'services') updateGuide(index, { ...item, category });
           }}><option value="room">Номер</option><option value="dining">Ресторан</option><option value="local">Рядом</option><option value="services">Услуги</option></select></label>
@@ -115,20 +116,21 @@ function Editor({ view, onSave, onRead, images }: { view: DesignerPreviewView; o
           <label>Подпись <input aria-label={`Подпись карточки ${index + 1}`} value={item.highlight ?? ''} maxLength={300} onChange={e => {
             const next = { ...item }; if (e.target.value) next.highlight = e.target.value; else delete next.highlight; updateGuide(index, next);
           }} /></label>
-          <button type="button" disabled={index === 0} onClick={() => setDraft(current => {
+          <div className="designer-guide-actions"><button type="button" disabled={index === 0} onClick={() => setDraft(current => {
             const list = [...current.guestGuide]; [list[index - 1], list[index]] = [list[index], list[index - 1]]; return { ...current, guestGuide: list };
           })}>Выше</button>
           <button type="button" disabled={index === draft.guestGuide.length - 1} onClick={() => setDraft(current => {
             const list = [...current.guestGuide]; [list[index], list[index + 1]] = [list[index + 1], list[index]]; return { ...current, guestGuide: list };
           })}>Ниже</button>
-          <button type="button" onClick={() => { if (window.confirm(`Удалить «${item.title}»? Изменения вступят в силу после сохранения.`)) setDraft(current => ({ ...current, guestGuide: current.guestGuide.filter((_, i) => i !== index) })); }}>Удалить карточку</button>
-        </div>)}
+          <button type="button" onClick={() => { if (window.confirm(`Удалить «${item.title}»? Изменения вступят в силу после сохранения.`)) setDraft(current => ({ ...current, guestGuide: current.guestGuide.filter((_, i) => i !== index) })); }}>Удалить карточку</button></div>
+          </div>
+        </details>)}
         <button type="button" onClick={addCard} disabled={draft.guestGuide.length >= 200}>Добавить карточку</button>
         <CustomGuideEditor nodes={draft.customGuide} onChange={nodes => setDraft(current => ({ ...current, customGuide: nodes }))} />
-        <button type="submit" disabled={!valid}>{pending ? 'Сохранение…' : 'Сохранить гид'}</button>
+        <button className="designer-primary" type="submit" disabled={!valid}>{pending ? 'Сохранение…' : 'Сохранить гид'}</button>
       </fieldset>
     </form>
-    {notice && <p role="status">{notice}</p>}
+    {notice && <p className="designer-notice" role="status">{notice}</p>}
     {onRead && <div aria-label="Сравнение с текущим гидом">
       <button type="button" disabled={pending} onClick={() => void readCurrent()}>Загрузить текущий гид для сравнения</button>
       {currentGuide && <>
@@ -141,5 +143,14 @@ function Editor({ view, onSave, onRead, images }: { view: DesignerPreviewView; o
         }}>Отбросить правки и открыть снимок</button>
       </>}
     </div>}
+    </div>
+    <div className="designer-card designer-preview-card designer-guide-preview-card">
+      <div className="designer-card-heading"><span className="designer-eyebrow">ПРЕДПРОСМОТР</span><h2>Гостевой гид</h2><p>Нажимайте разделы и карточки, чтобы проверить их вид на экране.</p></div>
+      {!previewValid && <p className="designer-notice" role="status">Образец не обновляется, пока поля гида заполнены некорректно.</p>}
+      <div ref={container} className="designer-guide-preview" style={{ width: '100%', height: `${scale * 720}px`, overflow: 'hidden', position: 'relative' }}>
+        <iframe ref={frame} title="Образец гида ТВ" src="/admin/design-preview" onLoad={sendPreview} style={{ position: 'absolute', top: 0, left: 0, width: '1280px', height: '720px', border: 0, transform: `scale(${scale})`, transformOrigin: 'top left' }} />
+      </div>
+      <p className="designer-preview-caption"><span /> Образец не содержит данных гостей</p>
+    </div>
   </section>;
 }

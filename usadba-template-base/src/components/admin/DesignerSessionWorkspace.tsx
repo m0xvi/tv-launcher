@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { DesignerSessionError, loginDesigner, logoutDesigner } from '../../lib/designerSessionApi';
+import { ArrowRight, ChevronLeft, LockKeyhole, LogOut, Palette, Tv } from 'lucide-react';
 import { DesignerTextWorkspace } from './DesignerTextWorkspace';
 
 type Phase = 'signedOut' | 'signingIn' | 'active' | 'signingOut' | 'logoutFailed';
@@ -76,30 +77,41 @@ export function DesignerSessionWorkspace() {
     setNotice('Доступ больше не подтверждён; отзыв сессии на сервере не подтверждён. Несохранённые изменения закрыты; последняя операция могла уже сохраниться.');
   }
 
-  if (phase === 'active' && token) return <main>
-    <h1>Рабочее пространство дизайнера</h1>
-    {!confirmLogout ? <button type="button" onClick={() => setConfirmLogout(true)}>Выйти</button> : <div role="alert">
-      <p>Несохранённые изменения будут потеряны. Выйти?</p>
-      <button type="button" onClick={signOut}>Подтвердить выход</button>
-      <button type="button" onClick={() => setConfirmLogout(false)}>Остаться</button>
-    </div>}
+  if (phase === 'active' && token) return <main className="designer-shell">
+    <header className="designer-header">
+      <div className="designer-header-inner">
+        <div className="designer-brand"><span className="designer-brand-icon"><Tv size={20} /></span><div><strong>Smart Hotel TV</strong><span>Кабинет дизайнера</span></div></div>
+        <div className="designer-header-actions"><span className="designer-user">{email}</span>
+          {!confirmLogout ? <button className="designer-header-button" type="button" onClick={() => setConfirmLogout(true)}><LogOut size={16} />Выйти</button> : <div className="designer-logout-confirm" role="alert">
+            <span>Несохранённые изменения будут потеряны. Выйти?</span>
+            <button type="button" onClick={signOut}>Подтвердить выход</button>
+            <button type="button" onClick={() => setConfirmLogout(false)}>Остаться</button>
+          </div>}
+        </div>
+      </div>
+    </header>
     <DesignerTextWorkspace key={token} token={token} onUnauthorized={() => unauthorized(token)} />
   </main>;
-  if (phase === 'signingOut') return <main><p role="status">Завершение сеанса…</p></main>;
-  if (phase === 'logoutFailed') return <main>
+  if (phase === 'signingOut') return <main className="designer-auth"><div className="designer-auth-card"><p role="status">Завершение сеанса…</p></div></main>;
+  if (phase === 'logoutFailed') return <main className="designer-auth"><div className="designer-auth-card designer-controls">
     <p role="alert">{notice}</p>
     <button type="button" onClick={() => void revoke()}>Повторить выход</button>
     <button type="button" onClick={() => { pendingLogout.current = null; setNotice('Отзыв предыдущей сессии не подтверждён.'); setPhase('signedOut'); }}>Продолжить без подтверждения</button>
-  </main>;
-  return <main>
-    <h1>Вход для дизайнера</h1>
-    <form onSubmit={event => void signIn(event)}>
-      <fieldset disabled={phase === 'signingIn'}>
-        <label>Адрес электронной почты <input aria-label="Адрес электронной почты" type="email" autoComplete="username" maxLength={254} value={email} onChange={event => setEmail(event.target.value)} required /></label>
-        <label>Пароль <input aria-label="Пароль" type="password" autoComplete="current-password" maxLength={256} ref={password} required /></label>
-        <button type="submit">{phase === 'signingIn' ? 'Вход…' : 'Войти'}</button>
-      </fieldset>
-    </form>
-    {notice && <p role="alert">{notice}</p>}
+  </div></main>;
+  return <main className="designer-auth">
+    <div className="designer-auth-card">
+      <div className="designer-auth-brand"><span className="designer-brand-icon"><Tv size={22} /></span><div><strong>Smart Hotel TV</strong><span>Управление оформлением</span></div></div>
+      <div className="designer-auth-heading"><span className="designer-eyebrow"><Palette size={14} /> КАБИНЕТ ДИЗАЙНЕРА</span><h1>Рады вас видеть</h1><p>Войдите, чтобы настроить оформление экранов вашего объекта.</p><p className="designer-pilot-note">Пилотная версия · сохранённые изменения применяются к подключённому объекту.</p>{typeof window !== 'undefined' && window.location.protocol !== 'https:' && <p className="designer-security-note" role="note">Незащищённое соединение HTTP: пароль передаётся открытым текстом и может быть перехвачен. Не используйте реальные пароли; для работы настройте HTTPS.</p>}</div>
+      {notice && <p className="designer-notice designer-notice-error" role="alert">{notice}</p>}
+      <form className="designer-controls designer-auth-form" onSubmit={event => void signIn(event)}>
+        <fieldset disabled={phase === 'signingIn'}>
+          <label>Электронная почта <input aria-label="Адрес электронной почты" type="email" autoComplete="username" placeholder="name@example.com" maxLength={254} value={email} onChange={event => setEmail(event.target.value)} required /></label>
+          <label>Пароль <span className="designer-password"><LockKeyhole size={16} /><input aria-label="Пароль" type="password" autoComplete="current-password" placeholder="Введите пароль" maxLength={256} ref={password} required /></span></label>
+          <button className="designer-primary designer-login-button" type="submit">{phase === 'signingIn' ? 'Вход…' : 'Войти в кабинет'} <ArrowRight size={17} /></button>
+        </fieldset>
+      </form>
+      <a href="/admin" className="designer-back-link"><ChevronLeft size={15} /> Вход для администратора</a>
+    </div>
+    <p className="designer-auth-footer">SMART HOTEL TV · КАБИНЕТ ДИЗАЙНЕРА</p>
   </main>;
 }
