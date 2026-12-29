@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -19,4 +20,12 @@ test('server cutover script has valid bash syntax and requires explicit opt-in b
   const invalidBackup = run({ ...base, PILOT_APPLY: 'replace-main-database', PILOT_BACKUP: '../../bad' });
   assert.equal(invalidBackup.status, 2);
   assert.match(invalidBackup.stderr, /Invalid backup name/);
+});
+
+test('cutover discovers the server Docker API version and isolates each attempt', () => {
+  const source = fs.readFileSync(script, 'utf8');
+  assert.match(source, /docker version --format '\{\{\.Server\.APIVersion\}\}'/);
+  assert.match(source, /localhost\/v\$\{API_VERSION\}\/containers\/create/);
+  assert.doesNotMatch(source, /localhost\/v1\.41\/containers\/create/);
+  assert.match(source, /mktemp -d "\$STAGE\/cutover-attempt-XXXXXXXX"/);
 });

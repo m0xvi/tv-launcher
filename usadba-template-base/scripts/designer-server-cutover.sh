@@ -44,7 +44,6 @@ test -f "$STAGE/pilot.db" && test ! -L "$STAGE/pilot.db"
 test -f "$STAGE/backups/$BACKUP/manifest.json"
 test -f "$DATA/hotel-tv.db" && test ! -L "$DATA/hotel-tv.db"
 test ! -e "$STAGE/pre-switch"
-test ! -e "$STAGE/original-inspect.json"
 
 FILES=("$DATA/hotel-tv.db")
 for suffix in -wal -shm -journal; do
@@ -110,13 +109,18 @@ docker run --rm --pull=never --network none --read-only \
   '
 
 phase='сохранение настроек контейнера'
-docker inspect "$MAIN" > "$STAGE/original-inspect.json"
+API_VERSION=$(docker version --format '{{.Server.APIVersion}}')
+if [[ ! "$API_VERSION" =~ ^[0-9]+\.[0-9]+$ ]]; then
+  echo 'Не удалось определить версию Docker API.'; exit 1
+fi
+ATTEMPT=$(mktemp -d "$STAGE/cutover-attempt-XXXXXXXX")
+docker inspect "$MAIN" > "$ATTEMPT/original-inspect.json"
 docker run --rm --pull=never --network none --read-only \
-  --mount "type=bind,source=$STAGE,target=/check" \
+  --mount "type=bind,source=$ATTEMPT,target=/attempt" \
   -e "NEW_IMAGE=$IMAGE" \
   --entrypoint node "$IMAGE" -e '
     const fs = require("node:fs");
-    const i = JSON.parse(fs.readFileSync("/check/original-inspect.json", "utf8"))[0];
+    const i = JSON.parse(fs.readFileSync("/attempt/original-inspect.json", "utf8"))[0];
     if (!i || !i.Config || !i.HostConfig || i.State.Running) throw Error("container unavailable");
     const env = i.Config.Env || [];
     if (env.some(e => typeof e !== "string" || e.startsWith("DESIGNER_PILOT_ENABLED="))) throw Error("pilot env already exists");
@@ -130,15 +134,15 @@ docker run --rm --pull=never --network none --read-only \
       endpoints[name] = endpoint;
     }
     if (Object.keys(endpoints).length) config.NetworkingConfig = { EndpointsConfig: endpoints };
-    fs.writeFileSync("/check/create-container.json", JSON.stringify(config), { mode: 0o600, flag: "wx" });
+    fs.writeFileSync("/attempt/create-container.json", JSON.stringify(config), { mode: 0o600, flag: "wx" });
   '
 
 phase='создание нового контейнера'
 HTTP=$(curl --unix-socket /var/run/docker.sock -sS --max-time 60 \
-  -o "$STAGE/docker-create-response.json" -w '%{http_code}' \
+  -o "$ATTEMPT/docker-create-response.json" -w '%{http_code}' \
   -H 'Content-Type: application/json' \
-  --data-binary "@$STAGE/create-container.json" \
-  'http://localhost/v1.41/containers/create?name=smart-hotel-tv-designer-candidate')
+  --data-binary "@$ATTEMPT/create-container.json" \
+  "http://localhost/v${API_VERSION}/containers/create?name=smart-hotel-tv-designer-candidate")
 if [ "$HTTP" != 201 ]; then echo "Docker не создал контейнер (HTTP $HTTP)."; exit 1; fi
 
 phase='переключение базы'
