@@ -4,6 +4,7 @@
 set -Eeuo pipefail
 umask 077
 
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 MAIN='smart-hotel-tv'
 OLD='smart-hotel-tv-before-designer'
 CANDIDATE='smart-hotel-tv-designer-candidate'
@@ -61,28 +62,13 @@ fi
 
 # Check the stopped database against the snapshot and the current uploads against
 # the saved inventory. The application data is mounted read-only here.
-docker run --rm -i --pull=never --network none --read-only \
+docker run --rm --pull=never --network none --read-only \
   --tmpfs /tmp:rw,nosuid,nodev,size=64m \
   --mount "type=bind,source=$DATA,target=/app/data,readonly" \
   --mount "type=bind,source=$STAGE,target=/check,readonly" \
-  --entrypoint node "$IMAGE" --no-warnings --input-type=module <<'NODE'
-import fs from 'node:fs';
-import crypto from 'node:crypto';
-import { DatabaseSync } from 'node:sqlite';
-const hash = p => crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
-let db;
-try {
-  db = new DatabaseSync('/app/data/hotel-tv.db', { readOnly: true });
-  db.prepare('VACUUM INTO ?').run('/tmp/current.db');
-  db.close(); db = undefined;
-  if (hash('/tmp/current.db') !== hash('/check/source.db')) throw new Error('changed');
-  console.log('База не изменилась после подготовки.');
-} catch {
-  try { db?.close(); } catch {}
-  console.error('База изменилась или не удалось её проверить.');
-  process.exitCode = 1;
-}
-NODE
+  --mount "type=bind,source=$SCRIPT_DIR/designer-offline-snapshot-compare.mjs,target=/code/compare.mjs,readonly" \
+  --entrypoint node "$IMAGE" --no-warnings /code/compare.mjs \
+  /app/data/hotel-tv.db /check/source.db
 
 docker run --rm --pull=never --network none --read-only \
   --tmpfs /tmp:rw,nosuid,nodev,size=64m \
