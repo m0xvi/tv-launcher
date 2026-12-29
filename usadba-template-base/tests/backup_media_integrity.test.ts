@@ -73,3 +73,40 @@ test('opt-in backup refuses symlinks rather than inventorying a target outside u
     assert.equal(fs.readdirSync(f.backupDir).some(name => !name.endsWith('.partial')), false);
   } finally { fs.rmSync(f.tmp, { recursive: true, force: true }); }
 });
+
+test('opt-in missing-media guard rejects absent or falsified missing-media reports before restore', () => {
+  const f = fixture();
+  try {
+    const db = new DatabaseSync(f.dbPath);
+    try { db.exec("CREATE TABLE media_assets(filename TEXT NOT NULL, deleted_at TEXT); INSERT INTO media_assets VALUES ('missing.jpg', NULL)"); }
+    finally { db.close(); }
+    const backup = createBackup({ ...f, mediaIntegrity: true });
+    assert.equal(backup.manifest.missingMedia.length, 1);
+    assert.equal(verifyBackup(backup.dir).format, 2); // opt-in: old behavior remains
+    const guard = { requireMediaIntegrity: true, requireNoMissingMedia: true };
+    assert.throws(() => verifyBackup(backup.dir, guard), /missing media/);
+    const manifestFile = path.join(backup.dir, 'manifest.json');
+    const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+    delete manifest.missingMedia;
+    fs.writeFileSync(manifestFile, JSON.stringify(manifest));
+    assert.throws(() => verifyBackup(backup.dir, guard), /missing.media/);
+    manifest.missingMedia = [];
+    fs.writeFileSync(manifestFile, JSON.stringify(manifest));
+    assert.throws(() => verifyBackup(backup.dir, guard), /missing media/);
+    const before = fs.readFileSync(f.dbPath);
+    assert.throws(() => restoreBackup({ ...f, from: backup.dir, force: true, ...guard }), /missing media/);
+    assert.deepEqual(fs.readFileSync(f.dbPath), before);
+    assert.equal(fs.readFileSync(path.join(f.uploadsDir, 'media.txt'), 'utf8'), 'abc');
+  } finally { fs.rmSync(f.tmp, { recursive: true, force: true }); }
+});
+
+test('missing-media guard rejects references outside the media directory', () => {
+  const f = fixture();
+  try {
+    const db = new DatabaseSync(f.dbPath);
+    try { db.exec("CREATE TABLE media_assets(filename TEXT NOT NULL, deleted_at TEXT); INSERT INTO media_assets VALUES ('../hotel-tv.db', NULL)"); }
+    finally { db.close(); }
+    const backup = createBackup({ ...f, mediaIntegrity: true });
+    assert.throws(() => verifyBackup(backup.dir, { requireMediaIntegrity: true, requireNoMissingMedia: true }), /invalid media reference/);
+  } finally { fs.rmSync(f.tmp, { recursive: true, force: true }); }
+});

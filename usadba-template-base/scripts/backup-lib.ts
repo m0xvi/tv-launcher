@@ -143,17 +143,28 @@ export function createBackup(opts: { dbPath: string; uploadsDir: string; backupD
 }
 
 /** Check a backup without touching live data. Throws with the reason when it is not usable. */
-export function verifyBackup(dir: string, opts: { requireMediaIntegrity?: boolean } = {}): BackupManifest {
+export function verifyBackup(dir: string, opts: { requireMediaIntegrity?: boolean; requireNoMissingMedia?: boolean } = {}): BackupManifest {
   const manifestFile = path.join(dir, 'manifest.json');
   if (!fs.existsSync(manifestFile)) throw new Error(`No manifest.json in ${dir}`);
   const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8')) as BackupManifest;
   if (!manifest || (manifest.format !== 1 && manifest.format !== 2)) throw new Error('Unsupported backup format');
   if (opts.requireMediaIntegrity && manifest.format !== 2) throw new Error('Backup does not include media integrity data');
+  if (opts.requireNoMissingMedia && (!Array.isArray(manifest.missingMedia) || manifest.missingMedia.length !== 0)) throw new Error('Backup reports missing media or missing-media information is unavailable');
   if (manifest.dbFile !== DB_FILE) throw new Error('Unexpected backup database filename');
   const dbFile = path.join(dir, manifest.dbFile);
   if (!fs.existsSync(dbFile)) throw new Error('Backup database file is missing');
   if (sha256(dbFile) !== manifest.dbSha256) throw new Error('Backup database checksum does not match the manifest');
-  const { integrity, rowCounts } = inspect(dbFile);
+  const { integrity, rowCounts, mediaFiles } = inspect(dbFile);
+  if (opts.requireNoMissingMedia) {
+    const root = path.resolve(dir, 'uploads');
+    for (const file of mediaFiles) {
+      if (typeof file !== 'string' || !file || path.isAbsolute(file)) throw new Error('Backup contains invalid media reference');
+      const resolved = path.resolve(root, file);
+      if (!resolved.startsWith(root + path.sep)) throw new Error('Backup contains invalid media reference');
+      try { if (!fs.statSync(resolved).isFile()) throw new Error('not a file'); }
+      catch { throw new Error('Backup contains missing media'); }
+    }
+  }
   if (integrity !== 'ok') throw new Error(`Backup integrity check failed: ${integrity}`);
   for (const [table, count] of Object.entries(manifest.rowCounts)) {
     if (rowCounts[table] !== count) throw new Error(`Row count of ${table} differs from the manifest`);
@@ -173,8 +184,8 @@ export function verifyBackup(dir: string, opts: { requireMediaIntegrity?: boolea
  * Restore a backup. The caller must stop all users of the data; this is not checked.
  * Existing paths are moved aside, but operations are not atomic and no automatic rollback is provided.
  */
-export function restoreBackup(opts: { from: string; dbPath: string; uploadsDir: string; force?: boolean; now?: Date; requireMediaIntegrity?: boolean }) {
-  const manifest = verifyBackup(opts.from, { requireMediaIntegrity: opts.requireMediaIntegrity });
+export function restoreBackup(opts: { from: string; dbPath: string; uploadsDir: string; force?: boolean; now?: Date; requireMediaIntegrity?: boolean; requireNoMissingMedia?: boolean }) {
+  const manifest = verifyBackup(opts.from, { requireMediaIntegrity: opts.requireMediaIntegrity, requireNoMissingMedia: opts.requireNoMissingMedia });
   const hasData = fs.existsSync(opts.dbPath);
   if (hasData && !opts.force) throw new Error(`${opts.dbPath} exists; pass --force to replace it (it is kept as a .pre-restore copy)`);
   const stamp = (opts.now ?? new Date()).toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
