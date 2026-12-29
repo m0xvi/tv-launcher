@@ -12,6 +12,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { compareMediaInventory, makeMediaInventory, type MediaInventory } from './backup-media-inventory.js';
 
 export const DB_FILE = 'hotel-tv.db';
 const COUNT_TABLES = ['properties', 'rooms', 'users', 'guests', 'reservations', 'devices', 'media_assets', 'tv_fonts', 'audit_logs'];
@@ -26,7 +27,9 @@ export function dataPaths(env: NodeJS.ProcessEnv = process.env, cwd = process.cw
 }
 
 export interface BackupManifest {
-  format: 1;
+  format: 1 | 2;
+  /** Present only in opt-in format 2; it contains sensitive filenames. */
+  mediaInventory?: MediaInventory;
   createdAt: string;
   dbFile: string;
   dbBytes: number;
@@ -86,7 +89,7 @@ function restrict(dir: string) {
 }
 
 /** Take a backup; returns its directory and manifest. Removes the oldest beyond `keep`. */
-export function createBackup(opts: { dbPath: string; uploadsDir: string; backupDir: string; keep?: number; now?: Date }) {
+export function createBackup(opts: { dbPath: string; uploadsDir: string; backupDir: string; keep?: number; now?: Date; mediaIntegrity?: boolean }) {
   if (!fs.existsSync(opts.dbPath)) throw new Error(`Database not found: ${opts.dbPath}`);
   const stamp = (opts.now ?? new Date()).toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
   fs.mkdirSync(opts.backupDir, { recursive: true, mode: 0o700 });
@@ -109,8 +112,12 @@ export function createBackup(opts: { dbPath: string; uploadsDir: string; backupD
   const { integrity, rowCounts, mediaFiles } = inspect(dbFile);
   if (integrity !== 'ok') throw new Error(`Backup integrity check failed: ${integrity}`);
   const uploads = listFiles(path.join(tmp, 'uploads'));
+  // Opt-in format 2 verifies the copied tree, before chmod follows any symlink.
+  // This does not make the DB snapshot and media copy simultaneous.
+  const mediaInventory = opts.mediaIntegrity ? makeMediaInventory(path.join(tmp, 'uploads')) : undefined;
   const manifest: BackupManifest = {
-    format: 1,
+    format: mediaInventory ? 2 : 1,
+    ...(mediaInventory ? { mediaInventory } : {}),
     createdAt: new Date().toISOString(),
     dbFile: DB_FILE,
     dbBytes: fs.statSync(dbFile).size,
@@ -136,10 +143,13 @@ export function createBackup(opts: { dbPath: string; uploadsDir: string; backupD
 }
 
 /** Check a backup without touching live data. Throws with the reason when it is not usable. */
-export function verifyBackup(dir: string): BackupManifest {
+export function verifyBackup(dir: string, opts: { requireMediaIntegrity?: boolean } = {}): BackupManifest {
   const manifestFile = path.join(dir, 'manifest.json');
   if (!fs.existsSync(manifestFile)) throw new Error(`No manifest.json in ${dir}`);
   const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8')) as BackupManifest;
+  if (!manifest || (manifest.format !== 1 && manifest.format !== 2)) throw new Error('Unsupported backup format');
+  if (opts.requireMediaIntegrity && manifest.format !== 2) throw new Error('Backup does not include media integrity data');
+  if (manifest.dbFile !== DB_FILE) throw new Error('Unexpected backup database filename');
   const dbFile = path.join(dir, manifest.dbFile);
   if (!fs.existsSync(dbFile)) throw new Error('Backup database file is missing');
   if (sha256(dbFile) !== manifest.dbSha256) throw new Error('Backup database checksum does not match the manifest');
@@ -148,15 +158,23 @@ export function verifyBackup(dir: string): BackupManifest {
   for (const [table, count] of Object.entries(manifest.rowCounts)) {
     if (rowCounts[table] !== count) throw new Error(`Row count of ${table} differs from the manifest`);
   }
+  if (manifest.format === 2) {
+    const inventory = manifest.mediaInventory;
+    if (!compareMediaInventory(path.join(dir, 'uploads'), inventory).matches ||
+        !inventory || manifest.uploadsFiles !== inventory.files.length ||
+        manifest.uploadsBytes !== inventory.files.reduce((sum, file) => sum + file.bytes, 0)) {
+      throw new Error('Backup media inventory mismatch or unavailable');
+    }
+  }
   return manifest;
 }
 
 /**
- * Restore a backup. The server must be stopped. Existing data is not deleted: it is moved to
- * `<name>.pre-restore-<timestamp>` next to the original, so a wrong restore can be undone.
+ * Restore a backup. The caller must stop all users of the data; this is not checked.
+ * Existing paths are moved aside, but operations are not atomic and no automatic rollback is provided.
  */
-export function restoreBackup(opts: { from: string; dbPath: string; uploadsDir: string; force?: boolean; now?: Date }) {
-  const manifest = verifyBackup(opts.from);
+export function restoreBackup(opts: { from: string; dbPath: string; uploadsDir: string; force?: boolean; now?: Date; requireMediaIntegrity?: boolean }) {
+  const manifest = verifyBackup(opts.from, { requireMediaIntegrity: opts.requireMediaIntegrity });
   const hasData = fs.existsSync(opts.dbPath);
   if (hasData && !opts.force) throw new Error(`${opts.dbPath} exists; pass --force to replace it (it is kept as a .pre-restore copy)`);
   const stamp = (opts.now ?? new Date()).toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
