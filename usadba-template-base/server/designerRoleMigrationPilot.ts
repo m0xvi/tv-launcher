@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual } from 'node:util';
 import { DESIGNER_LAB_MIGRATIONS, inspectDesignerSchema, type SchemaPreflightResult } from './designerSchemaPreflight.js';
+import { createDesignerFontNamesSchema } from './designerFontNames.js';
 
 // Pilot candidate only: not called by getDb(), createApp(), or any CLI.
 // The caller's assertions do not prove isolation, backup, or service shutdown.
@@ -25,7 +26,7 @@ function rows(db: DatabaseSync) {
     memberships: db.prepare('SELECT * FROM property_memberships ORDER BY id').all(),
   };
 }
-function expectedSchema(migrationsDir: string, sql: string, sessionSql: string[]) {
+function expectedSchema(migrationsDir: string, sql: string, sessionSql: string[], fontNames = false) {
   const expected = new DatabaseSync(':memory:');
   try {
     expected.exec('PRAGMA foreign_keys=ON');
@@ -38,7 +39,7 @@ function expectedSchema(migrationsDir: string, sql: string, sessionSql: string[]
     for (const name of DESIGNER_LAB_MIGRATIONS) expected.exec(fs.readFileSync(path.join(migrationsDir, name), 'utf8'));
     expected.exec('BEGIN IMMEDIATE'); expected.exec(sql);
     for (const statement of sessionSql) expected.exec(statement);
-    expected.exec(markerSql); expected.exec('COMMIT');
+    expected.exec(markerSql); if (fontNames) createDesignerFontNamesSchema(expected); expected.exec('COMMIT');
     return expected.prepare(schemaQuery).all();
   } finally { expected.close(); }
 }
@@ -48,7 +49,9 @@ export function matchesDesignerPilotSchema(db: DatabaseSync, migrationsDir: stri
   try {
     const sql = fs.readFileSync(candidate, 'utf8');
     const sessions = [fs.readFileSync(sessionCandidate, 'utf8'), fs.readFileSync(generationCandidate, 'utf8')];
-    return isDeepStrictEqual(expectedSchema(migrationsDir, sql, sessions), db.prepare(schemaQuery).all());
+    const actual = db.prepare(schemaQuery).all();
+    return isDeepStrictEqual(expectedSchema(migrationsDir, sql, sessions), actual) ||
+      isDeepStrictEqual(expectedSchema(migrationsDir, sql, sessions, true), actual);
   } catch { return false; }
 }
 

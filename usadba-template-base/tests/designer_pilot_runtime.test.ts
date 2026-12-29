@@ -39,13 +39,18 @@ test('startup validates schema, rolls back failed cleanup, locks one instance an
     finally { conn.prepare = originalPrepare; }
     assert.equal(fs.existsSync(`${file}.designer-pilot.lock`), false);
     assert.ok(tx(conn, () => verifyGenerationLabSession(conn, oldSource, stale)), 'cleanup rolled back on failed audit');
+    assert.equal(conn.prepare("SELECT 1 FROM sqlite_schema WHERE name='designer_font_names'").get(), undefined, 'schema change rolls back on startup failure');
     first = prepareDesignerPilotRuntime(file, migrations, db.getDb);
+    const font = 'font-0123456789abcdef0123456789abcdef';
+    conn.prepare('INSERT INTO tv_fonts VALUES (?, ?, ?, ?, ?)').run(font, hotel.id, 'font/ttf', Buffer.from('000100000000000000000000', 'hex'), 'now');
+    conn.prepare('INSERT INTO designer_font_names VALUES (?, ?)').run(font, 'Тестовый шрифт');
     assert.equal(tx(conn, () => verifyGenerationLabSession(conn, first!.source, stale)), null);
     assert.throws(() => prepareDesignerPilotRuntime(file, migrations, db.getDb), /startup unavailable/);
     const fresh = tx(conn, () => issueGenerationLabSession(conn, first!.source, designer.id));
     assert.ok(tx(conn, () => verifyGenerationLabSession(conn, first!.source, fresh)));
     first.release(); first = undefined;
     second = prepareDesignerPilotRuntime(file, migrations, db.getDb);
+    assert.equal((conn.prepare('SELECT display_name FROM designer_font_names WHERE font_id=?').get(font) as {display_name: string}).display_name, 'Тестовый шрифт');
     assert.equal(tx(conn, () => verifyGenerationLabSession(conn, second!.source, fresh)), null);
     assert.equal((conn.prepare("SELECT count(*) AS n FROM audit_logs WHERE action='DESIGNER_PILOT_START'").get() as {n: number}).n, 2);
   } finally { second?.release(); first?.release(); db.resetDbConnection(); fs.rmSync(tmp, { recursive: true, force: true }); }

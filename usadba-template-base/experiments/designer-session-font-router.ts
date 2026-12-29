@@ -4,6 +4,8 @@ import { deleteUnusedPropertyFont, getPropertyFont, listPropertyFonts, storeSani
 import { fontWorkerConfigured, requestSanitizedFont } from '../server/fontSanitizer/client.js';
 import { MAX_FONT_INPUT_BYTES } from '../server/fontSanitizer/sanitize.js';
 import { DesignerFontConflict, DesignerFontDenied, DesignerFontInvalid, readDesignerFontsInTransaction, selectDesignerFontInTransaction } from '../server/designerFontSelection.js';
+import { parseDesignerFontName } from '../server/designerFontNames.js';
+import { findDesignerFont } from '../server/designerResources.js';
 import type { LabSessionPolicy } from './designer-session-router.js';
 
 /** Font endpoints authenticate the current session and never accept a hotel ID from the client. */
@@ -22,7 +24,10 @@ export function createDesignerSessionFontRouter(verify: LabSessionPolicy['verify
       try {
         const user = who(req); if (!user) throw new DesignerFontDenied();
         const selection = readDesignerFontsInTransaction(user.id, user.propertyId);
-        const fonts = listPropertyFonts(user.propertyId).map(({ id, mime, size }) => ({ id, mime, size }));
+        const fonts = listPropertyFonts(user.propertyId).map(({ id, mime, size }) => {
+          const row = db.prepare('SELECT display_name FROM designer_font_names WHERE font_id = ?').get(id) as { display_name: string } | undefined;
+          return { id, mime, size, name: row?.display_name ?? null };
+        });
         db.exec('COMMIT'); res.json({ fonts, selection, uploadConfigured: fontWorkerConfigured() });
       } catch (error) { if (db.isTransaction) db.exec('ROLLBACK'); throw error; }
     } catch (error) { res.status(error instanceof DesignerFontDenied ? 401 : 503).json({ error: 'Fonts unavailable' }); }
@@ -45,6 +50,29 @@ export function createDesignerSessionFontRouter(verify: LabSessionPolicy['verify
         db.exec('COMMIT'); res.json({ ok: true });
       } catch (e) { if (db.isTransaction) db.exec('ROLLBACK'); throw e; }
     } catch (e) { res.status(e instanceof DesignerFontDenied ? 401 : e instanceof DesignerFontInvalid ? 404 : 409).json({ error: 'Font cannot be deleted' }); }
+  });
+  router.put('/fonts/:id/name', (req, res, next) => {
+    if (!who(req)) { res.status(401).end(); return; }
+    if (!req.is('application/json') || req.body !== undefined || Object.keys(req.query).length) { res.status(400).end(); return; }
+    express.json({ limit: '4kb', strict: true })(req, res, error => error ? res.status(400).end() : next());
+  }, (req, res) => {
+    const body = req.body;
+    if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).sort().join(',') !== 'expected,name') { res.status(400).end(); return; }
+    const name = parseDesignerFontName(body.name);
+    if (!name || (body.expected !== null && parseDesignerFontName(body.expected) !== body.expected)) { res.status(400).end(); return; }
+    const db = getDb();
+    try {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const user = who(req); if (!user) throw new DesignerFontDenied();
+        if (!findDesignerFont(user.propertyId, req.params.id)) throw new DesignerFontInvalid();
+        const row = db.prepare('SELECT display_name FROM designer_font_names WHERE font_id = ?').get(req.params.id) as { display_name: string } | undefined;
+        if ((row?.display_name ?? null) !== body.expected) throw new DesignerFontConflict();
+        db.prepare('INSERT INTO designer_font_names (font_id, display_name) VALUES (?, ?) ON CONFLICT(font_id) DO UPDATE SET display_name=excluded.display_name').run(req.params.id, name);
+        logAudit({ actor: user.id, action: 'DESIGNER_FONT_RENAMED', propertyId: user.propertyId });
+        db.exec('COMMIT'); res.json({ name });
+      } catch (error) { if (db.isTransaction) db.exec('ROLLBACK'); throw error; }
+    } catch (error) { res.status(error instanceof DesignerFontDenied ? 401 : error instanceof DesignerFontInvalid ? 404 : error instanceof DesignerFontConflict ? 409 : 503).json({ error: 'Font rename unavailable' }); }
   });
   router.post('/fonts', (req, res) => {
     const initial = who(req); if (!initial) { res.status(401).json({ error: 'Designer access required' }); return; }

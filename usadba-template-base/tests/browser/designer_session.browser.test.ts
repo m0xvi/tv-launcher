@@ -36,6 +36,8 @@ test('real headless browser: synthetic designer session, edits, image and logout
       for (const file of ['designer-role-schema-candidate.sql', 'designer-session-schema-candidate.sql', 'designer-session-generation-candidate.sql']) conn.exec(fs.readFileSync(path.resolve('experiments', file), 'utf8'));
       conn.exec("INSERT INTO roles VALUES ('role-designer','designer','[]')"); conn.exec('COMMIT');
     } catch (error) { conn.exec('ROLLBACK'); throw error; }
+    const { createDesignerFontNamesSchema } = await import('../../server/designerFontNames');
+    createDesignerFontNamesSchema(conn);
     const designer = createDesignerAccount(manager.id, hotel.id, { email: 'designer@invalid.test', name: 'Дизайнер', password: 'synthetic-designer-password' });
     if (process.env.OTS_SANITIZE_PATH) {
       process.env.FONT_UPLOADS_ENABLED = '1'; process.env.FONT_WORKER_TOKEN = 'a'.repeat(64);
@@ -95,6 +97,9 @@ test('real headless browser: synthetic designer session, edits, image and logout
     await page.getByRole('button', { name: 'Оформление', exact: true }).click();
     await page.frameLocator('iframe[title="Образец оформления ТВ"]').getByText('Тестовая усадьба', { exact: false }).first().waitFor();
     if (process.env.DESIGNER_TEST_SCREENSHOTS) await page.screenshot({ path: path.join(process.env.DESIGNER_TEST_SCREENSHOTS, 'designer-appearance.png'), fullPage: true });
+    await page.getByRole('button', { name: 'Увеличить образец оформления' }).click();
+    assert.match(await page.getByLabel('Масштаб образца оформления').innerText(), /125%/);
+    await page.getByRole('button', { name: 'По размеру' }).click();
     await page.getByLabel('Размер приветственного заголовка, число').fill('56');
     await page.frameLocator('iframe[title="Образец оформления ТВ"]').locator('[data-design-element="heading"][style*="56px"]').waitFor();
     assert.equal(db.getPropertyById(hotel.id)!.tvAppearance, null, 'appearance draft remains local');
@@ -128,6 +133,15 @@ test('real headless browser: synthetic designer session, edits, image and logout
       await page.getByLabel('Выберите файл').setInputFiles({ name: 'inter.woff2', mimeType: 'font/woff2', buffer: fs.readFileSync('node_modules/@fontsource/inter/files/inter-cyrillic-400-normal.woff2') });
       await page.getByText('Шрифт загружен.', { exact: false }).waitFor();
       const created = conn.prepare('SELECT id FROM tv_fonts WHERE property_id=?').get(hotel.id) as { id: string };
+      assert.equal((conn.prepare('SELECT display_name FROM designer_font_names WHERE font_id=?').get(created.id) as {display_name: string}).display_name, 'inter');
+      await page.getByRole('button', { name: 'Переименовать' }).click();
+      await page.getByLabel('Название шрифта 1').fill('Гостиничный шрифт');
+      await page.getByRole('button', { name: 'Сохранить название' }).click();
+      await page.getByText('Название шрифта сохранено.').waitFor();
+      assert.equal((conn.prepare('SELECT display_name FROM designer_font_names WHERE font_id=?').get(created.id) as {display_name: string}).display_name, 'Гостиничный шрифт');
+      await page.getByRole('button', { name: 'Увеличить образец шрифтов' }).click();
+      assert.equal(await page.getByLabel('Масштаб образца шрифтов').innerText(), '−\n125%\n+\nПо размеру');
+      await page.getByRole('button', { name: 'По размеру' }).click();
       await page.getByLabel('Основной текст').selectOption(created.id);
       await page.waitForFunction(id => document.querySelector<HTMLIFrameElement>('iframe[title="Образец шрифтов ТВ"]')?.contentDocument?.querySelector<HTMLElement>('.usadba-tv')?.style.fontFamily.includes(`HotelFont-${id}`), created.id);
       await page.locator('.designer-control-group').filter({ has: page.getByLabel('Основной текст') }).getByRole('button', { name: 'Применить' }).click();

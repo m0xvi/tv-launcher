@@ -11,13 +11,14 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'designer-font-api-'));
 process.env.DB_PATH = path.join(tmp, 'test.db'); process.env.UPLOADS_DIR = path.join(tmp, 'uploads');
 process.env.DEFAULT_ADMIN_PASSWORD = 'temporary-designer-font-password';
 const db = await import('../server/db');
+const { createDesignerFontNamesSchema } = await import('../server/designerFontNames');
 const { getDesignerIdentity } = await import('../server/designerIdentity');
 const { createDesignerSessionFontRouter } = await import('../experiments/designer-session-font-router');
 
 test('designer font API isolates properties, uses sanitized output and reports conflicts', async () => {
   const a = db.addProperty({ name: 'A', type: 'hotel' }); const b = db.addProperty({ name: 'B', type: 'hotel' });
   const user = db.createUser({ email: 'font-api@invalid.test', name: 'Designer', password: 'test-password-123', role: 'manager', propertyId: a.id });
-  const conn = db.getDb(); assignTestDesigner(conn, user.id);
+  const conn = db.getDb(); assignTestDesigner(conn, user.id); createDesignerFontNamesSchema(conn);
   const foreign = 'font-11111111111111111111111111111111';
   conn.prepare('INSERT INTO tv_fonts VALUES (?, ?, ?, ?, ?)').run(foreign, b.id, 'font/ttf', Buffer.from('000100000000000000000000', 'hex'), 'now');
   const events: string[] = [];
@@ -35,6 +36,12 @@ test('designer font API isolates properties, uses sanitized output and reports c
     const upload = await nativeFetch(url, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/octet-stream' }, body: Buffer.alloc(20) });
     assert.equal(upload.status, 201); const font = await upload.json() as { id: string };
     assert.match(font.id, /^font-[0-9a-f]{32}$/);
+    const rename = (id: string, name: string, expected: string | null) => nativeFetch(`${url}/${id}/name`, { method: 'PUT', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ name, expected }) });
+    assert.equal((await rename(foreign, 'Чужой', null)).status, 404);
+    assert.equal((await rename(font.id, ' Основной ', null)).status, 200);
+    assert.equal((await rename(font.id, 'Новый', null)).status, 409);
+    assert.equal(((await (await nativeFetch(url, { headers })).json()) as {fonts: Array<{name: string}>}).fonts[0].name, 'Основной');
+    assert.equal((await rename(font.id, 'Invalid\nName', 'Основной')).status, 400);
     assert.equal((await nativeFetch(`${url}/${font.id}`, { headers })).status, 200);
     const put = (id: string | null, expected: string | null) => nativeFetch(`${url}/selection`, { method: 'PUT', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ slot: 'body', id, expected }) });
     assert.equal((await put(foreign, null)).status, 400);

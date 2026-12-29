@@ -47,7 +47,7 @@ function Editor({ view, onSave, images }: { view: DesignerPreviewView; onSave: D
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({ 'Главный экран': true });
   const [selected, setSelected] = useState<MovableHomeElement>('heading');
   const [notice, setNotice] = useState(''); const [pending, setPending] = useState(false);
-  const [scale, setScale] = useState(0);
+  const [scale, setScale] = useState(0); const [zoom, setZoom] = useState(100);
   const container = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null); const alive = useRef(false); const busy = useRef(false);
   const latest = useRef({ view, draft, screen, images }); latest.current = { view, draft, screen, images };
@@ -98,9 +98,10 @@ function Editor({ view, onSave, images }: { view: DesignerPreviewView; onSave: D
     <label className="designer-screen-select">Экран образца <select aria-label="Экран образца оформления" value={screen} onChange={e => { const next = designPreviewScreen(e.target.value); if (next) setScreen(next); }}>
       <option value="home">Главный</option><option value="story">Об отеле</option><option value="guide">Гид</option><option value="guide-detail">Подробности</option><option value="apps">Приложения</option>
     </select></label>
-    <div ref={container} className="tv-editor-preview" style={{ width: '100%', height: `${scale * 720}px`, overflow: 'hidden', position: 'relative' }}>
-      <iframe ref={frame} title="Образец оформления ТВ" src="/admin/design-preview" onLoad={sendPreview} style={{ position: 'absolute', top: 0, left: 0, width: '1280px', height: '720px', border: 0, transform: `scale(${scale})`, transformOrigin: 'top left' }} />
-    </div>
+    <div className="designer-zoom" aria-label="Масштаб образца оформления"><button type="button" aria-label="Уменьшить образец оформления" disabled={zoom <= 100} onClick={() => setZoom(v => Math.max(100, v - 25))}>−</button><span>{zoom}%</span><button type="button" aria-label="Увеличить образец оформления" disabled={zoom >= 200} onClick={() => setZoom(v => Math.min(200, v + 25))}>+</button><button type="button" disabled={zoom === 100} onClick={() => setZoom(100)}>По размеру</button></div>
+    <div ref={container} className="tv-editor-preview designer-zoom-scroll" style={{ height: `${scale * 720}px` }}><div style={{ width: `${scale * 1280 * zoom / 100}px`, height: `${scale * 720 * zoom / 100}px`, position: 'relative' }}>
+      <iframe ref={frame} title="Образец оформления ТВ" src="/admin/design-preview" onLoad={sendPreview} style={{ position: 'absolute', top: 0, left: 0, width: '1280px', height: '720px', border: 0, transform: `scale(${scale * zoom / 100})`, transformOrigin: 'top left' }} />
+    </div></div>
     <p className="designer-preview-caption"><span /> Изменения видны до сохранения</p>
     </div>
     <div className="designer-card"><div className="designer-card-heading"><span className="designer-eyebrow">НАСТРОЙКИ</span><h2>Размеры и расположение</h2><p>Откройте нужный раздел, чтобы изменить элементы экрана.</p></div>

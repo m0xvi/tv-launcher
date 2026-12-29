@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual } from 'node:util';
 import { DESIGNER_LAB_MIGRATIONS } from './designerSchemaPreflight.js';
 import { matchesDesignerPilotSchema } from './designerRoleMigrationPilot.js';
+import { createDesignerFontNamesSchema } from './designerFontNames.js';
 import { labSchemaSafe } from '../experiments/designer-session-service.js';
 import { safeSchema, type LabGenerationSource } from '../experiments/designer-session-generation.js';
 
@@ -48,7 +49,13 @@ export function prepareDesignerPilotRuntime(databasePath: string, migrationsDir:
     if (!main?.file || fs.realpathSync(main.file) !== real || !sameDatabaseFile() || db.isTransaction) throw new Error('Pilot database unavailable');
     db.exec('BEGIN IMMEDIATE');
     try {
-      checkSchema(db); db.exec('DELETE FROM designer_lab_sessions');
+      checkSchema(db);
+      // Upgrade only an already verified legacy pilot schema, under the same write transaction.
+      if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='designer_font_names'").get()) {
+        createDesignerFontNamesSchema(db);
+        checkSchema(db);
+      }
+      db.exec('DELETE FROM designer_lab_sessions');
       const sessions = db.prepare('SELECT count(*) AS n FROM designer_lab_sessions').get() as {n: number};
       const bindings = db.prepare('SELECT count(*) AS n FROM designer_lab_session_generations').get() as {n: number};
       if (sessions.n !== 0 || bindings.n !== 0) throw new Error('Pilot cleanup unavailable');

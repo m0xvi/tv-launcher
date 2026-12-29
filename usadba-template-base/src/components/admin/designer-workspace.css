@@ -129,3 +129,8 @@
 .designer-font-controls > p { color: var(--designer-muted); line-height: 1.6; font-size: 13px; }
 .designer-font-controls .designer-control-group { display: grid; gap: 12px; padding: 14px; }
 .designer-font-controls .designer-guide-actions { justify-content: space-between; align-items: center; color: #c8d0d8; font-size: 12px; }
+
+.designer-font-item { display: grid; gap: 10px; color: #c8d0d8; font-size: 12px; padding: 12px 0; border-top: 1px solid var(--designer-line); }
+.designer-zoom { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; color: #c8d0d8; font-size: 12px; }
+.designer-zoom button { padding: 6px 10px; color: #e6eaed; background: #1b2530; border: 1px solid #34404c; border-radius: 8px; }
+.designer-zoom-scroll, .designer-preview-card .designer-zoom-scroll { width: 100%; overflow: auto; border: 1px solid rgba(255,255,255,.12); border-radius: 10px; background: #050709; }
