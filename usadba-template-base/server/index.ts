@@ -182,7 +182,9 @@ function sniffImageMime(filePath: string): string | null {
 const LOGIN_WINDOW_MS = 5 * 60 * 1000; // 5 minutes
 const LOGIN_MAX_FAILURES = 10;
 
-export function createApp() {
+// Injection point for isolated pilot integration tests only. The normal server
+// does not supply a router or expose designer endpoints; this is not a runtime flag.
+export function createApp(options: { designerPilotRouter?: (onCommitted: (propertyId: string) => Promise<void>) => express.Router } = {}) {
   const app = express();
   // Behind a proxy, req.ip must be the visitor's address or the login lockout is shared (config-check.ts).
   const trustProxy = trustProxySetting(process.env);
@@ -201,6 +203,9 @@ export function createApp() {
   // PMS webhook secrets are per property and stored hashed (AUD-003); there is no global secret.
 
   app.use(cors());
+  // The candidate owns its parsers and must be installed before the general
+  // parser. This hook has no effect unless code explicitly injects a router.
+  if (options.designerPilotRouter) app.use('/api/designer', options.designerPilotRouter(broadcastPropertyUpdate));
   const jsonBody = express.json({ limit: '10mb' });
   app.use((req, res, next) => {
     // The font upload route authenticates and rejects non-binary content before reading a body.

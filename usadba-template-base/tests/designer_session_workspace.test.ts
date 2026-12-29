@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import express from 'express';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -16,6 +15,7 @@ process.env.JWT_SECRET = 'designer-session-ui-secret-0123456789abcdef'; process.
 const db = await import('../server/db');
 const { createDesignerAccount } = await import('../server/designerAccounts');
 const { createGenerationLabRouter } = await import('../experiments/designer-generation-router');
+const { createApp } = await import('../server/index');
 
 test('pilot UI route signs in against synthetic API, retries logout and ignores stale 401 responses', async () => {
   const hotel = db.addProperty({ name: 'Own hotel', type: 'hotel' }); const other = db.addProperty({ name: 'Foreign hotel', type: 'hotel' });
@@ -27,7 +27,7 @@ test('pilot UI route signs in against synthetic API, retries logout and ignores 
     conn.exec("INSERT INTO roles VALUES ('role-designer','designer','[]')"); conn.exec('COMMIT');
   } catch (error) { conn.exec('ROLLBACK'); throw error; }
   const designer = createDesignerAccount(manager.id, hotel.id, { email: 'ui-designer@invalid.test', name: 'Designer', password: 'designer-password-123' });
-  const app = express(); app.use('/api/designer', createGenerationLabRouter({ readCurrent: () => 'gen_11111111111111111111111111111111' }, async () => {}));
+  const app = createApp({ designerPilotRouter: onCommitted => createGenerationLabRouter({ readCurrent: () => 'gen_11111111111111111111111111111111' }, onCommitted) }).app;
   const server = app.listen(0); await new Promise<void>(resolve => server.once('listening', resolve));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: base, pretendToBeVisual: true });
