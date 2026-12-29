@@ -23,7 +23,7 @@ test('representative existing admin routes reject a simulated future designer ro
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   try {
     // The optional frontend route is not a backend enablement switch.
-    for (const [method, url] of [['POST', '/api/designer/login'], ['GET', '/api/designer/view'], ['POST', '/api/designer/logout']]) {
+    for (const [method, url] of [['POST', '/api/designer/login'], ['GET', '/api/designer/view'], ['POST', '/api/designer/logout'], ['POST', '/api/admin/designer-accounts/nonexistent']]) {
       const response = await fetch(base + url, { method, headers: { 'Content-Type': 'application/json' }, ...(method === 'GET' ? {} : { body: '{}' }) });
       assert.equal(response.status, 404, `${method} ${url} remains unmounted`);
     }

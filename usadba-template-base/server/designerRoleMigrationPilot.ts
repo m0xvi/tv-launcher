@@ -12,6 +12,9 @@ type Reason = 'disabled' | 'copy_confirmation_required' | 'transaction_in_progre
 export type DesignerMigrationResult = { ok: true; committed: true } | { ok: false; reason: Reason; preflightReason?: Exclude<SchemaPreflightResult, {ok: true}>['reason'] };
 const here = path.dirname(fileURLToPath(import.meta.url));
 const candidate = path.resolve(here, '../db/designer/role-pilot-candidate.sql');
+const sessionCandidate = path.resolve(here, '../db/designer/session-pilot-candidate.sql');
+const generationCandidate = path.resolve(here, '../db/designer/generation-pilot-candidate.sql');
+const seedRole = "INSERT INTO roles (id,name,permissions_json) VALUES ('role-designer','designer','[]')";
 const markerSql = `CREATE TABLE designer_role_pilot_version (version INTEGER NOT NULL CHECK(version = 1)); INSERT INTO designer_role_pilot_version VALUES (1);`;
 const schemaQuery = "SELECT type,name,tbl_name,sql FROM main.sqlite_schema WHERE name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY type,name";
 
@@ -22,7 +25,7 @@ function rows(db: DatabaseSync) {
     memberships: db.prepare('SELECT * FROM property_memberships ORDER BY id').all(),
   };
 }
-function expectedSchema(migrationsDir: string, sql: string) {
+function expectedSchema(migrationsDir: string, sql: string, sessionSql: string[]) {
   const expected = new DatabaseSync(':memory:');
   try {
     expected.exec('PRAGMA foreign_keys=ON');
@@ -33,14 +36,16 @@ function expectedSchema(migrationsDir: string, sql: string) {
     );
   `);
     for (const name of DESIGNER_LAB_MIGRATIONS) expected.exec(fs.readFileSync(path.join(migrationsDir, name), 'utf8'));
-    expected.exec('BEGIN IMMEDIATE'); expected.exec(sql); expected.exec(markerSql); expected.exec('COMMIT');
+    expected.exec('BEGIN IMMEDIATE'); expected.exec(sql);
+    for (const statement of sessionSql) expected.exec(statement);
+    expected.exec(markerSql); expected.exec('COMMIT');
     return expected.prepare(schemaQuery).all();
   } finally { expected.close(); }
 }
 
 /** Disabled unless explicitly selected; intended only for disposable isolated copies.
- * No accounts, routes, session tables, backup or downgrade are created. */
-export function applyDesignerRolePilot(db: DatabaseSync, migrationsDir: string, options: { enabled?: boolean; isolatedCopyConfirmed?: boolean } = {}): DesignerMigrationResult {
+ * Optionally prepares the session schema and role; no accounts, routes, backup or downgrade. */
+export function applyDesignerRolePilot(db: DatabaseSync, migrationsDir: string, options: { enabled?: boolean; isolatedCopyConfirmed?: boolean; includeSessionSchema?: boolean } = {}): DesignerMigrationResult {
   if (options.enabled !== true) return { ok: false, reason: 'disabled' };
   if (options.isolatedCopyConfirmed !== true) return { ok: false, reason: 'copy_confirmation_required' };
   if (db.isTransaction) return { ok: false, reason: 'transaction_in_progress' };
@@ -51,10 +56,18 @@ export function applyDesignerRolePilot(db: DatabaseSync, migrationsDir: string, 
     if (!preflight.ok) failure = { ok: false, reason: 'preflight', preflightReason: preflight.reason };
     else {
       const before = rows(db); const sql = fs.readFileSync(candidate, 'utf8');
-      const expected = expectedSchema(migrationsDir, sql);
-      db.exec(sql); db.exec(markerSql);
+      const withSessions = options.includeSessionSchema === true;
+      const sessionSql = withSessions ? [fs.readFileSync(sessionCandidate, 'utf8'), fs.readFileSync(generationCandidate, 'utf8')] : [];
+      const expected = expectedSchema(migrationsDir, sql, sessionSql);
+      db.exec(sql);
+      if (withSessions) { for (const statement of sessionSql) db.exec(statement); db.exec(seedRole); }
+      db.exec(markerSql);
+      const after = rows(db);
+      const newRole = after.roles.filter(role => role.id === 'role-designer');
+      const preserved = { ...after, roles: withSessions ? after.roles.filter(role => role.id !== 'role-designer') : after.roles };
       const integrity = db.prepare('PRAGMA integrity_check').all() as Array<{ integrity_check: string }>;
-      if (!isDeepStrictEqual(before, rows(db)) || !isDeepStrictEqual(expected, db.prepare(schemaQuery).all()) ||
+      if (!isDeepStrictEqual(before, preserved) || (withSessions && (newRole.length !== 1 || newRole[0].name !== 'designer' || newRole[0].permissions_json !== '[]')) ||
+          !isDeepStrictEqual(expected, db.prepare(schemaQuery).all()) ||
           integrity.length !== 1 || integrity[0].integrity_check !== 'ok' || db.prepare('PRAGMA foreign_key_check').get()) {
         failure = { ok: false, reason: 'verification_failed' };
       } else {

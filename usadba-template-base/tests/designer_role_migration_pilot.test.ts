@@ -83,6 +83,33 @@ test('failure after table reconstruction rolls back the entire transaction', () 
   } finally { db.close(); }
 });
 
-test('pilot SQL remains identical to the previously fault-tested laboratory candidate', () => {
+test('role, session tables and role seed commit together on a synthetic copy', () => {
+  const db = fixture(); const before = state(db);
+  try {
+    assert.deepEqual(applyDesignerRolePilot(db, migrations, { ...options, includeSessionSchema: true }), { ok: true, committed: true });
+    const after = state(db);
+    assert.deepEqual(after.users, before.users); assert.deepEqual(after.memberships, before.memberships);
+    assert.equal(after.roles.length, before.roles.length + 1);
+    assert.deepEqual(db.prepare("SELECT name,permissions_json FROM roles WHERE id='role-designer'").get(), Object.assign(Object.create(null), { name: 'designer', permissions_json: '[]' }));
+    assert.equal((db.prepare('SELECT count(*) AS n FROM designer_lab_sessions').get() as {n: number}).n, 0);
+    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
+  } finally { db.close(); }
+});
+
+test('session setup failure after table reconstruction rolls back the role and session changes', () => {
+  const db = fixture(); const before = state(db); const execute = db.exec.bind(db);
+  try {
+    db.exec = ((sql: string) => {
+      if (sql.startsWith('CREATE TABLE designer_role_pilot_version')) throw new Error('synthetic failure');
+      execute(sql);
+    }) as typeof db.exec;
+    assert.deepEqual(applyDesignerRolePilot(db, migrations, { ...options, includeSessionSchema: true }), { ok: false, reason: 'migration_failed' });
+    assert.deepEqual(state(db), before); assert.equal(db.isTransaction, false);
+  } finally { db.close(); }
+});
+
+test('pilot SQL remains identical to the previously fault-tested laboratory candidates', () => {
   assert.equal(fs.readFileSync(candidate, 'utf8'), fs.readFileSync(path.resolve('experiments/designer-role-schema-candidate.sql'), 'utf8'));
+  assert.equal(fs.readFileSync(path.resolve('db/designer/session-pilot-candidate.sql'), 'utf8'), fs.readFileSync(path.resolve('experiments/designer-session-schema-candidate.sql'), 'utf8'));
+  assert.equal(fs.readFileSync(path.resolve('db/designer/generation-pilot-candidate.sql'), 'utf8'), fs.readFileSync(path.resolve('experiments/designer-session-generation-candidate.sql'), 'utf8'));
 });

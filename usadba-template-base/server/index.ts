@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import multer from 'multer';
 import { productionConfigWarnings, trustProxySetting } from './config-check.js';
+import { createDesignerPilotAccountRouter } from './designerPilotAccountRouter.js';
 import { reencodeUploadedImage } from './images.js';
 import { deleteUnusedPropertyFont, getPropertyFont, listPropertyFonts, storeSanitizedFont, type StoredFontInfo } from './fontStorage.js';
 import { fontWorkerConfigured, requestSanitizedFont } from './fontSanitizer/client.js';
@@ -205,7 +206,10 @@ export function createApp(options: { designerPilotRouter?: (onCommitted: (proper
   app.use(cors());
   // The candidate owns its parsers and must be installed before the general
   // parser. This hook has no effect unless code explicitly injects a router.
-  if (options.designerPilotRouter) app.use('/api/designer', options.designerPilotRouter(broadcastPropertyUpdate));
+  if (options.designerPilotRouter) {
+    app.use('/api/designer', options.designerPilotRouter(broadcastPropertyUpdate));
+    app.use('/api/admin/designer-accounts', createDesignerPilotAccountRouter());
+  }
   const jsonBody = express.json({ limit: '10mb' });
   app.use((req, res, next) => {
     // The font upload route authenticates and rejects non-binary content before reading a body.
