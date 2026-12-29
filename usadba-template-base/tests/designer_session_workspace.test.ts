@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { JSDOM } from 'jsdom';
 import { act, createElement } from 'react';
 import { MemoryRouter } from 'react-router-dom';
-import { DesignerSessionWorkspace } from '../src/components/admin/DesignerSessionWorkspace';
+import { AppRoutes } from '../src/App';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'designer-session-ui-'));
 process.env.DB_PATH = path.join(tmp, 'test.db'); process.env.UPLOADS_DIR = path.join(tmp, 'uploads');
@@ -17,7 +17,7 @@ const db = await import('../server/db');
 const { createDesignerAccount } = await import('../server/designerAccounts');
 const { createGenerationLabRouter } = await import('../experiments/designer-generation-router');
 
-test('unmounted UI signs in, clears local session, retries logout and ignores stale 401 responses', async () => {
+test('pilot UI route signs in against synthetic API, retries logout and ignores stale 401 responses', async () => {
   const hotel = db.addProperty({ name: 'Own hotel', type: 'hotel' }); const other = db.addProperty({ name: 'Foreign hotel', type: 'hotel' });
   db.updateProperty(hotel.id, { wifiPassword: 'PRIVATE-WIFI' });
   const manager = db.createUser({ email: 'ui-manager@invalid.test', name: 'Manager', password: 'manager-password-123', role: 'manager', propertyId: hotel.id });
@@ -67,7 +67,7 @@ test('unmounted UI signs in, clears local session, retries logout and ignores st
   };
   const active = () => Boolean(input('Название отеля'));
   try {
-    await act(async () => root.render(createElement(MemoryRouter, null, createElement(DesignerSessionWorkspace))));
+    await act(async () => root.render(createElement(MemoryRouter, { initialEntries: ['/designer'] }, createElement(AppRoutes, { designerPilotUi: true }))));
     await signIn('wrong-password'); await until(() => Boolean(win.document.querySelector('[role="alert"]')));
     assert.equal(input('Пароль')!.value, '', 'password is cleared after failed submit');
     await signIn('designer-password-123'); await until(active);
@@ -131,7 +131,7 @@ test('login timeout returns to sign-in and ignores a late success', async () => 
   });
   const { createRoot } = await import('react-dom/client'); const root = createRoot(win.document.getElementById('root')!);
   try {
-    await act(async () => root.render(createElement(MemoryRouter, null, createElement(DesignerSessionWorkspace))));
+    await act(async () => root.render(createElement(MemoryRouter, { initialEntries: ['/designer'] }, createElement(AppRoutes, { designerPilotUi: true }))));
     const email = win.document.querySelector<HTMLInputElement>('input[aria-label="Адрес электронной почты"]')!;
     const password = win.document.querySelector<HTMLInputElement>('input[aria-label="Пароль"]')!;
     await act(async () => {

@@ -14,7 +14,7 @@ function bounded<T>(controller: AbortController, action: () => Promise<T>): Prom
   });
 }
 
-/** Experimental building block only. It is not routed or mounted by the app. */
+/** Pilot UI; the app exposes it only when explicitly built with the pilot UI option. */
 export function DesignerSessionWorkspace() {
   const [phase, setPhase] = useState<Phase>('signedOut');
   const [email, setEmail] = useState(''); const [token, setToken] = useState<string | null>(null);

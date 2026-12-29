@@ -17,6 +17,6 @@ import './index.css';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <App designerPilotUi={import.meta.env.VITE_DESIGNER_PILOT_UI === '1'} />
   </StrictMode>
 );
