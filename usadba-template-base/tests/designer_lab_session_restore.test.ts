@@ -81,3 +81,47 @@ test('missing source, schema, binding or foreign keys fail closed; generation ch
     assert.throws(() => tx(db, () => issueGenerationLabSession(db, good, 'user', 1000)));
   } finally { db.close(); }
 });
+
+test('synthetic stopped-restore model: deleting every lab session rejects old tokens, but another unprocessed restore revives them', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'designer-lab-clear-'));
+  const live = new DatabaseSync(path.join(tmp, 'live.db'));
+  let restored: DatabaseSync | undefined;
+  let repeated: DatabaseSync | undefined;
+  const source: LabGenerationSource = { readCurrent: () => G1 };
+  try {
+    fixture(live);
+    const token = tx(live, () => issueGenerationLabSession(live, source, 'user', 1000));
+    const second = tx(live, () => issueGenerationLabSession(live, source, 'user', 1000));
+    const firstSnapshot = path.join(tmp, 'snapshot.db');
+    const secondSnapshot = path.join(tmp, 'repeated.db');
+    await backup(live, firstSnapshot);
+    fs.copyFileSync(firstSnapshot, secondSnapshot);
+    assert.equal(tx(live, () => revokeGenerationLabSession(live, source, token, 1000)), true);
+    restored = new DatabaseSync(firstSnapshot); restored.exec('PRAGMA foreign_keys=ON');
+    assert.ok(tx(restored, () => verifyGenerationLabSession(restored!, source, token, 1000)));
+    assert.ok(verifyLabDesignerSession(restored, token, 1000));
+
+    // Inject an SQLite failure. No part of the cleanup is committed.
+    restored.exec("CREATE TRIGGER reject_lab_purge BEFORE DELETE ON designer_lab_sessions BEGIN SELECT RAISE(ABORT, 'synthetic failure'); END;");
+    assert.throws(() => tx(restored!, () => restored!.exec('DELETE FROM designer_lab_sessions')), /synthetic failure/);
+    assert.equal((restored.prepare('SELECT count(*) AS n FROM designer_lab_sessions').get() as {n: number}).n, 2);
+    assert.equal((restored.prepare('SELECT count(*) AS n FROM designer_lab_session_generations').get() as {n: number}).n, 2);
+    restored.exec('DROP TRIGGER reject_lab_purge');
+    tx(restored, () => restored!.exec('DELETE FROM designer_lab_sessions'));
+    assert.equal((restored.prepare('SELECT count(*) AS n FROM designer_lab_sessions').get() as {n: number}).n, 0);
+    assert.equal((restored.prepare('SELECT count(*) AS n FROM designer_lab_session_generations').get() as {n: number}).n, 0);
+    restored.close(); restored = new DatabaseSync(firstSnapshot); restored.exec('PRAGMA foreign_keys=ON');
+    for (const old of [token, second]) {
+      assert.equal(verifyLabDesignerSession(restored, old, 1000), null);
+      assert.equal(tx(restored, () => verifyGenerationLabSession(restored!, source, old, 1000)), null);
+    }
+    const fresh = tx(restored, () => issueGenerationLabSession(restored!, source, 'user', 1000));
+    assert.ok(tx(restored, () => verifyGenerationLabSession(restored!, source, fresh, 1000)));
+    assert.equal((restored.prepare('PRAGMA integrity_check').get() as {integrity_check: string}).integrity_check, 'ok');
+    assert.deepEqual(restored.prepare('PRAGMA foreign_key_check').all(), []);
+
+    // The offline cleanup is not durable across a later restore of an older copy.
+    repeated = new DatabaseSync(secondSnapshot); repeated.exec('PRAGMA foreign_keys=ON');
+    assert.ok(tx(repeated, () => verifyGenerationLabSession(repeated!, source, token, 1000)));
+  } finally { repeated?.close(); restored?.close(); live.close(); fs.rmSync(tmp, { recursive: true, force: true }); }
+});
