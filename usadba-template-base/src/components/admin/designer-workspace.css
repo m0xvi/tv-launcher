@@ -123,3 +123,9 @@
 .designer-guide-fields { display: grid; gap: 12px; padding-top: 16px; }
 .designer-guide-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 @media (max-width: 1000px) { .designer-guide-layout { grid-template-columns: 1fr; } .designer-guide-preview-card { position: static; } }
+
+.designer-font-controls { display: grid; gap: 16px; }
+.designer-font-controls h2, .designer-font-controls p { margin: 0; }
+.designer-font-controls > p { color: var(--designer-muted); line-height: 1.6; font-size: 13px; }
+.designer-font-controls .designer-control-group { display: grid; gap: 12px; padding: 14px; }
+.designer-font-controls .designer-guide-actions { justify-content: space-between; align-items: center; color: #c8d0d8; font-size: 12px; }

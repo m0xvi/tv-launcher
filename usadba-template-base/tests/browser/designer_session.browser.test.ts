@@ -24,6 +24,8 @@ test('real headless browser: synthetic designer session, edits, image and logout
   let vite: Awaited<ReturnType<typeof createViteServer>> | undefined;
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   let server: ReturnType<express.Express['listen']> | undefined;
+  let worker: import('node:http').Server | undefined;
+  const nativeFetch = globalThis.fetch;
   try {
     const hotel = db.addProperty({ name: 'Тестовая усадьба', type: 'hotel' });
     const foreign = db.addProperty({ name: 'Чужой тестовый отель', type: 'hotel' });
@@ -35,6 +37,15 @@ test('real headless browser: synthetic designer session, edits, image and logout
       conn.exec("INSERT INTO roles VALUES ('role-designer','designer','[]')"); conn.exec('COMMIT');
     } catch (error) { conn.exec('ROLLBACK'); throw error; }
     const designer = createDesignerAccount(manager.id, hotel.id, { email: 'designer@invalid.test', name: 'Дизайнер', password: 'synthetic-designer-password' });
+    if (process.env.OTS_SANITIZE_PATH) {
+      process.env.FONT_UPLOADS_ENABLED = '1'; process.env.FONT_WORKER_TOKEN = 'a'.repeat(64);
+      const { createFontWorker } = await import('../../server/fontSanitizer/worker');
+      const { createFontSanitizer } = await import('../../server/fontSanitizer/sanitize');
+      worker = createFontWorker(process.env.FONT_WORKER_TOKEN, createFontSanitizer({ executable: process.env.OTS_SANITIZE_PATH }));
+      worker.listen(0, '127.0.0.1'); await new Promise<void>(resolve => worker!.once('listening', resolve));
+      const workerUrl = `http://127.0.0.1:${(worker.address() as AddressInfo).port}/sanitize`;
+      globalThis.fetch = (input, init) => String(input) === 'http://font-worker:9081/sanitize' ? nativeFetch(workerUrl, init) : nativeFetch(input, init);
+    }
     const app = express();
     app.use('/api/designer', createGenerationLabRouter({ readCurrent: () => 'gen_11111111111111111111111111111111' }, async () => {}));
     // Test-only public media adapter, limited to synthetic fixture files. This is
@@ -79,7 +90,7 @@ test('real headless browser: synthetic designer session, edits, image and logout
       await page.screenshot({ path: path.join(process.env.DESIGNER_TEST_SCREENSHOTS, 'designer-mobile.png'), fullPage: true });
       await page.setViewportSize({ width: 1366, height: 768 });
     }
-    assert.equal(await page.locator('.designer-panel[hidden]').count(), 3);
+    assert.equal(await page.locator('.designer-panel[hidden]').count(), 4);
     await page.getByLabel('Название отеля').fill('Несохранённый черновик');
     await page.getByRole('button', { name: 'Оформление', exact: true }).click();
     await page.frameLocator('iframe[title="Образец оформления ТВ"]').getByText('Тестовая усадьба', { exact: false }).first().waitFor();
@@ -112,6 +123,31 @@ test('real headless browser: synthetic designer session, edits, image and logout
     await page.getByRole('button', { name: 'Тексты', exact: true }).click();
     await page.getByRole('button', { name: 'Карточки и разделы гида', exact: true }).click();
     assert.equal(await page.getByLabel(/Название карточки \d+/).last().inputValue(), 'Черновик карточки', 'switching sections preserves the guide draft');
+    if (process.env.OTS_SANITIZE_PATH) {
+      await page.getByRole('button', { name: 'Шрифты', exact: true }).click();
+      await page.getByLabel('Выберите файл').setInputFiles({ name: 'inter.woff2', mimeType: 'font/woff2', buffer: fs.readFileSync('node_modules/@fontsource/inter/files/inter-cyrillic-400-normal.woff2') });
+      await page.getByText('Шрифт загружен.', { exact: false }).waitFor();
+      const created = conn.prepare('SELECT id FROM tv_fonts WHERE property_id=?').get(hotel.id) as { id: string };
+      await page.getByLabel('Основной текст').selectOption(created.id);
+      await page.waitForFunction(id => document.querySelector<HTMLIFrameElement>('iframe[title="Образец шрифтов ТВ"]')?.contentDocument?.querySelector<HTMLElement>('.usadba-tv')?.style.fontFamily.includes(`HotelFont-${id}`), created.id);
+      await page.locator('.designer-control-group').filter({ has: page.getByLabel('Основной текст') }).getByRole('button', { name: 'Применить' }).click();
+      await page.getByText('Шрифт сохранён, обновление ТВ запрошено', { exact: false }).waitFor();
+      assert.equal(db.getPropertyById(hotel.id)!.tvAppearance?.customFonts?.body, created.id);
+      if (process.env.DESIGNER_TEST_SCREENSHOTS) await page.screenshot({ path: path.join(process.env.DESIGNER_TEST_SCREENSHOTS, 'designer-fonts.png'), fullPage: true });
+    } else if (process.env.DESIGNER_TEST_FONT_PATH) {
+      const fontId = 'font-0123456789abcdef0123456789abcdef';
+      conn.prepare('INSERT INTO tv_fonts VALUES (?, ?, ?, ?, ?)').run(fontId, hotel.id, 'font/ttf', fs.readFileSync(process.env.DESIGNER_TEST_FONT_PATH), 'now');
+      await page.getByRole('button', { name: 'Шрифты', exact: true }).click();
+      await page.getByLabel('Основной текст').selectOption(fontId);
+      await page.waitForFunction(() => {
+        const doc = document.querySelector<HTMLIFrameElement>('iframe[title="Образец шрифтов ТВ"]')?.contentDocument;
+        return doc?.querySelector<HTMLElement>('.usadba-tv')?.style.fontFamily.includes('HotelFont-font-0123456789abcdef0123456789abcdef');
+      });
+      assert.equal(db.getPropertyById(hotel.id)!.tvAppearance?.customFonts?.body, undefined);
+      await page.locator('.designer-control-group').filter({ has: page.getByLabel('Основной текст') }).getByRole('button', { name: 'Применить' }).click();
+      await page.getByText('Шрифт сохранён, обновление ТВ запрошено', { exact: false }).waitFor();
+      assert.equal(db.getPropertyById(hotel.id)!.tvAppearance?.customFonts?.body, fontId);
+    }
     await page.getByRole('button', { name: 'Изображения отеля' }).click();
     if (process.env.DESIGNER_TEST_SCREENSHOTS) await page.screenshot({ path: path.join(process.env.DESIGNER_TEST_SCREENSHOTS, 'designer-images.png'), fullPage: true });
     await page.getByLabel('Загрузить публичное изображение').waitFor();
@@ -145,6 +181,8 @@ test('real headless browser: synthetic designer session, edits, image and logout
     assert.deepEqual(pageErrors, []);
     await context.close();
   } finally {
+    globalThis.fetch = nativeFetch; delete process.env.FONT_UPLOADS_ENABLED; delete process.env.FONT_WORKER_TOKEN;
+    if (worker) { worker.closeAllConnections(); await new Promise<void>(resolve => worker!.close(() => resolve())); }
     await browser?.close();
     if (server) { server.closeAllConnections(); await new Promise<void>(resolve => server!.close(() => resolve())); }
     await vite?.close(); db.resetDbConnection(); fs.rmSync(tmp, { recursive: true, force: true });

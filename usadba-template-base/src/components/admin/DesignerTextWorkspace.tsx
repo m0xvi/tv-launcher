@@ -6,6 +6,7 @@ import { DesignerTextEditor, type DesignerTextSave } from './DesignerTextEditor'
 import { DesignerAppearanceEditor, type DesignerAppearanceSave } from './DesignerAppearanceEditor';
 import { DesignerImageEditor } from './DesignerImageEditor';
 import { DesignerGuideEditor, type DesignerGuideSave } from './DesignerGuideEditor';
+import { DesignerFontEditor } from './DesignerFontEditor';
 
 // Only publish the fields that this save actually committed. A full returned
 // snapshot can be older than a concurrent save in another editor.
@@ -27,13 +28,14 @@ export function DesignerTextWorkspace({ token, onUnauthorized }: { token: string
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const [loaded, setLoaded] = useState<{ token: string; view: DesignerPreviewView } | null>(null);
   const [failedToken, setFailedToken] = useState<string | null>(null);
-  const [tab, setTab] = useState<'text' | 'appearance' | 'guide' | 'images'>('text');
+  const [tab, setTab] = useState<'text' | 'appearance' | 'guide' | 'images' | 'fonts'>('text');
   const [imagesOpened, setImagesOpened] = useState(false);
   const [guideOpened, setGuideOpened] = useState(false);
+  const [fontsOpened, setFontsOpened] = useState(false);
   const [previewImages, setPreviewImages] = useState<DesignerPreviewImages>({});
   useEffect(() => {
     const controller = new AbortController();
-    setLoaded(null); setFailedToken(null); setTab('text'); setImagesOpened(false); setGuideOpened(false); setPreviewImages({});
+    setLoaded(null); setFailedToken(null); setTab('text'); setImagesOpened(false); setGuideOpened(false); setFontsOpened(false); setPreviewImages({});
     void fetchDesignerView(token, controller.signal, unauthorized).then(view => {
       if (!controller.signal.aborted) setLoaded({ token, view });
     }).catch(() => { if (!controller.signal.aborted) setFailedToken(token); });
@@ -62,9 +64,10 @@ export function DesignerTextWorkspace({ token, onUnauthorized }: { token: string
     const result = await makeDesignerGuideSave(token, unauthorized)(propertyId, patch, expected);
     publish(propertyId, patch, result.view); return result;
   };
-  const selectTab = (next: 'text' | 'appearance' | 'guide' | 'images') => {
+  const selectTab = (next: 'text' | 'appearance' | 'guide' | 'images' | 'fonts') => {
     if (next === 'guide') setGuideOpened(true);
     if (next === 'images') setImagesOpened(true);
+    if (next === 'fonts') setFontsOpened(true);
     setTab(next);
     // Re-measure scaled previews when a previously hidden panel becomes visible.
     window.requestAnimationFrame(() => window.dispatchEvent(new window.Event('resize')));
@@ -76,11 +79,13 @@ export function DesignerTextWorkspace({ token, onUnauthorized }: { token: string
       <button type="button" aria-pressed={tab === 'text'} onClick={() => selectTab('text')}><Type size={17} />Тексты</button>
       <button type="button" aria-pressed={tab === 'appearance'} onClick={() => selectTab('appearance')}><LayoutPanelLeft size={17} />Оформление</button>
       <button type="button" aria-pressed={tab === 'guide'} onClick={() => selectTab('guide')}><BookOpen size={17} />Карточки и разделы гида</button>
+      <button type="button" aria-pressed={tab === 'fonts'} onClick={() => selectTab('fonts')}><Type size={17} />Шрифты</button>
       <button type="button" aria-pressed={tab === 'images'} onClick={() => selectTab('images')}><Image size={17} />Изображения отеля</button>
     </nav>
     <div className="designer-panel" hidden={tab !== 'text'}><DesignerTextEditor view={loaded.view} onSave={saveText} images={previewImages} /></div>
     <div className="designer-panel" hidden={tab !== 'appearance'}><DesignerAppearanceEditor view={loaded.view} onSave={saveAppearance} images={previewImages} /></div>
     <div className="designer-panel" hidden={tab !== 'guide'}>{guideOpened && <DesignerGuideEditor view={loaded.view} onSave={saveGuide} onRead={signal => fetchDesignerView(token, signal, unauthorized)} images={previewImages} />}</div>
+    <div className="designer-panel" hidden={tab !== 'fonts'}>{fontsOpened && <DesignerFontEditor token={token} view={loaded.view} onUnauthorized={unauthorized} />}</div>
     <div className="designer-panel" hidden={tab !== 'images'}>{imagesOpened && <DesignerImageEditor token={token} onUnauthorized={unauthorized} onPreview={(target, id) => {
       if (target === 'checkout') return;
       setPreviewImages(current => {

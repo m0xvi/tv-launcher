@@ -2,6 +2,7 @@ import express from 'express';
 import { reencodeUploadedImage } from '../server/images.js';
 import { createLabDesignerSessionRouter, type LabSessionPolicy } from './designer-session-router.js';
 import { createLabDesignerSessionMediaRouter } from './designer-session-media-router.js';
+import { createDesignerSessionFontRouter } from './designer-session-font-router.js';
 import { issueGenerationLabSession, revokeGenerationLabSession, verifyGenerationLabSession, type LabGenerationSource } from './designer-session-generation.js';
 import { createLabLoginLimiter } from './designer-login-limiter.js';
 
@@ -28,6 +29,7 @@ export function createGenerationLabRouter(source: LabGenerationSource, onCommitt
   // Place the limiter before JSON parsing or password hashing.
   router.post('/login', createLabLoginLimiter(limiterClock));
   router.use('/', createLabDesignerSessionMediaRouter(onCommitted, encodeImage, policy.verify));
+  router.use('/', createDesignerSessionFontRouter(policy.verify, onCommitted));
   router.use('/', createLabDesignerSessionRouter(onCommitted, policy));
   return router;
 }
