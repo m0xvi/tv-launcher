@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { applyDesignerRolePilot } from '../server/designerRoleMigrationPilot';
+import { applyDesignerRolePilot, migrateDesignerDraftSchema, migrateDesignerReviewScenesSchema, matchesDesignerPilotSchema } from '../server/designerRoleMigrationPilot';
+import { createDesignerFontNamesSchema } from '../server/designerFontNames';
 
 const migrations = path.resolve('db/migrations');
 const candidate = path.resolve('db/designer/role-pilot-candidate.sql');
@@ -112,4 +113,25 @@ test('pilot SQL remains identical to the previously fault-tested laboratory cand
   assert.equal(fs.readFileSync(candidate, 'utf8'), fs.readFileSync(path.resolve('experiments/designer-role-schema-candidate.sql'), 'utf8'));
   assert.equal(fs.readFileSync(path.resolve('db/designer/session-pilot-candidate.sql'), 'utf8'), fs.readFileSync(path.resolve('experiments/designer-session-schema-candidate.sql'), 'utf8'));
   assert.equal(fs.readFileSync(path.resolve('db/designer/generation-pilot-candidate.sql'), 'utf8'), fs.readFileSync(path.resolve('experiments/designer-session-generation-candidate.sql'), 'utf8'));
+});
+
+test('combined review and scene migration is atomic and preserves existing data from both supported starting schemas', () => {
+  for (const withDrafts of [false, true]) {
+    const db = fixture();
+    try {
+      assert.deepEqual(applyDesignerRolePilot(db, migrations, { ...options, includeSessionSchema: true }), { ok: true, committed: true });
+      db.exec('BEGIN IMMEDIATE'); createDesignerFontNamesSchema(db); db.exec('COMMIT');
+      if (withDrafts) {
+        assert.equal(migrateDesignerDraftSchema(db, migrations), 'created');
+        db.prepare("INSERT INTO designer_draft_templates(id,property_id,name,status,revision,content_json,baseline_json,updated_at) VALUES ('draft-test','hotel','Example','draft',1,'{}','{}','now')").run();
+      }
+      const before = { users: db.prepare('SELECT * FROM users').all(), properties: db.prepare('SELECT * FROM properties').all(), roles: db.prepare('SELECT * FROM roles').all() };
+      assert.equal(migrateDesignerReviewScenesSchema(db, migrations), 'created');
+      assert.equal(migrateDesignerReviewScenesSchema(db, migrations), 'already-present');
+      assert.equal(matchesDesignerPilotSchema(db, migrations), true);
+      assert.deepEqual({ users: db.prepare('SELECT * FROM users').all(), properties: db.prepare('SELECT * FROM properties').all(), roles: db.prepare('SELECT * FROM roles').all() }, before);
+      if (withDrafts) assert.ok(db.prepare("SELECT 1 FROM designer_draft_templates WHERE id='draft-test'").get());
+      assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
+    } finally { db.close(); }
+  }
 });

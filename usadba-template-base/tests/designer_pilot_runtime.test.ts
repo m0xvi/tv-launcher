@@ -11,7 +11,7 @@ process.env.DB_PATH = file; process.env.UPLOADS_DIR = path.join(tmp, 'uploads');
 process.env.JWT_SECRET = 'synthetic-pilot-runtime-secret-0123456789'; process.env.DEFAULT_ADMIN_PASSWORD = 'synthetic-bootstrap-password';
 const db = await import('../server/db');
 const { createDesignerAccount } = await import('../server/designerAccounts');
-const { applyDesignerRolePilot, migrateDesignerDraftSchema, migrateDesignerPublishedScenesSchema, matchesDesignerPilotSchema } = await import('../server/designerRoleMigrationPilot');
+const { applyDesignerRolePilot, migrateDesignerDraftSchema, migrateDesignerPublishedScenesSchema, migrateDesignerReviewScenesSchema, matchesDesignerPilotSchema } = await import('../server/designerRoleMigrationPilot');
 const { prepareDesignerPilotRuntime } = await import('../server/designerPilotRuntime');
 const { issueGenerationLabSession, verifyGenerationLabSession } = await import('../experiments/designer-session-generation');
 const oldSource = { readCurrent: () => 'gen_11111111111111111111111111111111' };
@@ -49,8 +49,15 @@ test('startup validates schema, rolls back failed cleanup, locks one instance an
     const fresh = tx(conn, () => issueGenerationLabSession(conn, first!.source, designer.id));
     assert.ok(tx(conn, () => verifyGenerationLabSession(conn, first!.source, fresh)));
     first.release(); first = undefined;
-    // The migration is explicit and transactional; failure after DDL must roll back.
+    // A combined upgrade must roll back BOTH tables if the second DDL fails.
     const execute = conn.exec.bind(conn);
+    conn.exec = ((sql: string) => { execute(sql); if (sql.startsWith('CREATE TABLE designer_published_scenes')) throw new Error('injected combined failure'); }) as typeof conn.exec;
+    try { assert.throws(() => migrateDesignerReviewScenesSchema(conn, migrations), /injected combined failure/); }
+    finally { conn.exec = execute; }
+    assert.equal(conn.prepare("SELECT 1 FROM sqlite_schema WHERE name='designer_draft_templates'").get(), undefined);
+    assert.equal(conn.prepare("SELECT 1 FROM sqlite_schema WHERE name='designer_published_scenes'").get(), undefined);
+    assert.equal(matchesDesignerPilotSchema(conn, migrations), true);
+    // The individual migration remains explicit and transactional.
     conn.exec = ((sql: string) => { execute(sql); if (sql.startsWith('CREATE TABLE designer_draft_templates')) throw new Error('injected migration failure'); }) as typeof conn.exec;
     try { assert.throws(() => migrateDesignerDraftSchema(conn, migrations), /injected/); }
     finally { conn.exec = execute; }
@@ -80,6 +87,7 @@ test('startup validates schema, rolls back failed cleanup, locks one instance an
     conn.exec('PRAGMA foreign_keys=ON');
     assert.equal(migrateDesignerPublishedScenesSchema(conn, migrations), 'created');
     assert.equal(migrateDesignerPublishedScenesSchema(conn, migrations), 'already-present');
+    assert.equal(migrateDesignerReviewScenesSchema(conn, migrations), 'already-present');
     assert.equal(migrateDesignerDraftSchema(conn, migrations), 'already-present');
     assert.equal(matchesDesignerPilotSchema(conn, migrations), true);
     conn.prepare('INSERT INTO designer_published_scenes(property_id,scenes_json) VALUES (?,?)').run(hotel.id, '{}');

@@ -75,6 +75,12 @@ test('explicit pilot startup serves synthetic requests, invalidates old sessions
     await stopped(child); child = undefined;
     duplicate = start(); duplicate.stdout!.resume(); duplicate.stderr!.resume();
     const [legacyCode] = await once(duplicate, 'exit'); assert.notEqual(legacyCode, 0, 'review database cannot restart with direct designer writes');
+    const startScenes = () => spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], { cwd: process.cwd(), env: { ...env, DESIGNER_REVIEW_ONLY: '1', DESIGNER_SCENES_ENABLED: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
+    child = startScenes(); await waitReady(child);
+    const sceneLogin = await fetch(`${base}/api/designer/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'designer@invalid.test', password: 'synthetic-designer-password' }) });
+    assert.equal(sceneLogin.status, 200); const sceneToken = (await sceneLogin.json() as {token: string}).token;
+    assert.deepEqual(await (await fetch(`${base}/api/designer/published-scenes`, { headers: { Authorization: `Bearer ${sceneToken}` } })).json(), { enabled: true, scenes: {} });
+    await stopped(child); child = undefined;
     child = startReview(); await waitReady(child);
     child.kill('SIGKILL'); await once(child, 'exit'); child = undefined;
     assert.equal(fs.existsSync(`${file}.designer-pilot.lock`), true, 'a crash leaves the lock for operator review');

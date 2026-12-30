@@ -2330,12 +2330,13 @@ if (isMainModule) {
     const runtime = prepareDesignerPilotRuntime(database, migrations, getDb);
     try {
       if (reviewFlag === '1') {
-        const { migrateDesignerDraftSchema, migrateDesignerPublishedScenesSchema } = await import('./designerRoleMigrationPilot.js');
+        const { migrateDesignerDraftSchema, migrateDesignerReviewScenesSchema } = await import('./designerRoleMigrationPilot.js');
         const { createReviewGenerationRouter } = await import('../experiments/designer-review-generation-router.js');
         const { createDesignerDraftAdminRouter } = await import('../experiments/designer-draft-admin-router.js');
-        migrateDesignerDraftSchema(getDb(), migrations);
-        // Explicit opt-in only: this schema is not readable by older images.
-        if (sceneFlag === '1') migrateDesignerPublishedScenesSchema(getDb(), migrations);
+        // Explicit opt-in only: both tables are migrated in one transaction,
+        // and this schema is not readable by older images.
+        if (sceneFlag === '1') migrateDesignerReviewScenesSchema(getDb(), migrations);
+        else migrateDesignerDraftSchema(getDb(), migrations);
         designerPilotRouter = () => createReviewGenerationRouter(runtime.source);
         designerReviewAdminRouter = onCommitted => createDesignerDraftAdminRouter(onCommitted);
       } else {

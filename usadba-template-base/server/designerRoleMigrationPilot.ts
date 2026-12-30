@@ -108,6 +108,31 @@ export function migrateDesignerPublishedScenesSchema(db: DatabaseSync, migration
   } catch (error) { if (db.isTransaction) db.exec('ROLLBACK'); throw error; }
 }
 
+/** Upgrade review drafts and published scenes together. The caller holds the pilot
+ * lock and must arrange a verified backup; earlier images may reject the result. */
+export function migrateDesignerReviewScenesSchema(db: DatabaseSync, migrationsDir: string): 'created' | 'already-present' {
+  if (db.isTransaction) throw new Error('Review scene migration requires its own transaction');
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    if ((db.prepare('PRAGMA foreign_keys').get() as { foreign_keys: number }).foreign_keys !== 1) throw new Error('Foreign keys required');
+    const sql = fs.readFileSync(candidate, 'utf8');
+    const sessions = [fs.readFileSync(sessionCandidate, 'utf8'), fs.readFileSync(generationCandidate, 'utf8')];
+    const before = expectedSchema(migrationsDir, sql, sessions, true);
+    const drafts = expectedSchema(migrationsDir, sql, sessions, true, true);
+    const after = expectedSchema(migrationsDir, sql, sessions, true, true, true);
+    const actual = db.prepare(schemaQuery).all();
+    let result: 'created' | 'already-present';
+    if (isDeepStrictEqual(actual, after)) result = 'already-present';
+    else if (isDeepStrictEqual(actual, drafts)) { db.exec(DESIGNER_PUBLISHED_SCENES_SCHEMA); result = 'created'; }
+    else if (isDeepStrictEqual(actual, before)) { db.exec(DESIGNER_DRAFT_SCHEMA); db.exec(DESIGNER_PUBLISHED_SCENES_SCHEMA); result = 'created'; }
+    else throw new Error('Unexpected pilot schema');
+    if (!isDeepStrictEqual(db.prepare(schemaQuery).all(), after) ||
+        (db.prepare('PRAGMA quick_check(1)').get() as { quick_check: string }).quick_check !== 'ok' ||
+        db.prepare('PRAGMA foreign_key_check').get()) throw new Error('Review scene migration verification failed');
+    db.exec('COMMIT'); return result;
+  } catch (error) { if (db.isTransaction) db.exec('ROLLBACK'); throw error; }
+}
+
 /** Disabled unless explicitly selected; intended only for disposable isolated copies.
  * Optionally prepares the session schema and role; no accounts, routes, backup or downgrade. */
 export function applyDesignerRolePilot(db: DatabaseSync, migrationsDir: string, options: { enabled?: boolean; isolatedCopyConfirmed?: boolean; includeSessionSchema?: boolean } = {}): DesignerMigrationResult {
