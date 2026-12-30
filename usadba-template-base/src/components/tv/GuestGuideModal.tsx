@@ -50,6 +50,7 @@ interface GuestGuideModalProps {
   initialTab?: 'all' | 'room' | 'dining' | 'services' | 'apps' | 'local' | 'wifi';
   scenes?: TvPayload['designerScenes'];
   loadSceneFont?: (id: string, signal: AbortSignal) => Promise<ArrayBuffer | null>;
+  sceneImages?: Readonly<Record<string, string>>;
 }
 
 const CATEGORY_RU: Record<string, string> = {
@@ -92,6 +93,7 @@ export function GuestGuideModal({
   initialTab = 'all',
   scenes,
   loadSceneFont,
+  sceneImages,
 }: GuestGuideModalProps) {
   const guideHeadingSize = homeSize(property.tvAppearance, 'guide-heading-size');
   const guideTabSize = homeSize(property.tvAppearance, 'guide-tab-size');
@@ -410,7 +412,7 @@ export function GuestGuideModal({
         className={`tv-guide-panel relative flex h-full max-h-full w-full max-w-[1600px] flex-col overflow-hidden rounded-lg border border-[#d5b77e]/45 bg-[#101b14] px-6 py-4 shadow-2xl ${open ? 'tv-panel-enter' : 'tv-panel-exit'}`}
         onClick={(e) => e.stopPropagation()}
       >
-        {open && scenes?.[detailItem ? 'guide-detail' : activeTab === 'apps' ? 'apps' : 'guide'] && <div className="pointer-events-none absolute inset-0 z-10"><DesignerSceneLayer input={scenes[detailItem ? 'guide-detail' : activeTab === 'apps' ? 'apps' : 'guide']} loadFont={loadSceneFont} /></div>}
+        {open && scenes?.[detailItem ? 'guide-detail' : activeTab === 'apps' ? 'apps' : 'guide'] && <div className="pointer-events-none absolute inset-0 z-10"><DesignerSceneLayer input={scenes[detailItem ? 'guide-detail' : activeTab === 'apps' ? 'apps' : 'guide']} loadFont={loadSceneFont} imageUrls={sceneImages} /></div>}
         <CornerOrnament className="absolute right-2 top-2 h-16 w-16 -scale-x-100 text-[#d5b77e]/45" />
         <CornerOrnament className="absolute bottom-2 left-2 h-16 w-16 -scale-y-100 text-[#d5b77e]/45" />
         <div className="tv-guide-header relative isolate flex min-h-[66px] shrink-0 items-center justify-between gap-4 overflow-hidden rounded-md bg-[#19291c] px-5 py-2">

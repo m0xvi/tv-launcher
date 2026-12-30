@@ -3,7 +3,7 @@ import { parseDesignerScene, type DesignerScene } from '../../../server/designer
 
 /** Static, non-interactive layer. `loadFont` must use room-authorized delivery;
  * no credential is put in a URL. */
-export function DesignerSceneLayer({ input, loadFont }: { input: unknown; loadFont?: (id: string, signal: AbortSignal) => Promise<ArrayBuffer | null> }) {
+export function DesignerSceneLayer({ input, loadFont, imageUrls }: { input: unknown; loadFont?: (id: string, signal: AbortSignal) => Promise<ArrayBuffer | null>; imageUrls?: Readonly<Record<string, string>> }) {
   const scene = useMemo<DesignerScene | null>(() => {
     try { return parseDesignerScene(input); } catch { return null; }
   }, [input]);
@@ -39,7 +39,7 @@ export function DesignerSceneLayer({ input, loadFont }: { input: unknown; loadFo
       fontFamily: element.fontId && installed.includes(element.fontId) ? `"HotelSceneFont-${element.fontId}", sans-serif` : 'sans-serif',
       fontSize: element.fontSize ? `${element.fontSize / 12.8}vw` : undefined,
     }}>
-      {element.imageId && <img alt="" src={`/api/media/${element.imageId}`} draggable={false} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} />}
+      {element.imageId && <img alt="" src={imageUrls?.[element.imageId] ?? `/api/media/${element.imageId}`} draggable={false} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} />}
       {element.kind === 'text' && <span style={{ position: 'relative', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{element.text}</span>}
     </div>)}
   </div>;
