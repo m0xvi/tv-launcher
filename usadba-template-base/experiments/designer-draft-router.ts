@@ -5,6 +5,7 @@ import { parseDesignerPatch, InvalidDesignerPatch } from '../server/designerPatc
 import { createDesignerDraft, deleteDesignerDraft, listDesignerDrafts, submitDesignerDraft, updateDesignerDraft, updateDesignerDraftVisual, DraftTemplateConflict, DraftTemplateInvalid, DraftTemplateNotFound } from '../server/designerDraftTemplates.js';
 import { InvalidDraftVisual, parseDraftVisual, validateDraftVisualResources } from '../server/designerDraftVisual.js';
 import { readDesignerFontsInTransaction } from '../server/designerFontSelection.js';
+import { readDesignerImageSelectionInTransaction, parseDesignerImageBaseline, DesignerImageInvalid, type DesignerImageBaseline } from '../server/designerImageSelection.js';
 import type { LabSessionPolicy } from './designer-session-router.js';
 
 /** Candidate router only. Do not mount alongside live-writing designer routes. */
@@ -22,7 +23,7 @@ export function createDesignerDraftRouter(verify: LabSessionPolicy['verify']) {
     if ((view.guideReadOnly && fields.some(k => k === 'guestGuide' || k === 'customGuide')) || fields.some(k => view.incompatibleLists?.includes(k as 'amenities' | 'houseRules' | 'checkoutChecklist'))) throw new DraftTemplateInvalid();
     return { content, current: view as unknown as Record<string, unknown> };
   };
-  const fail = (res: express.Response, e: unknown) => res.status(e instanceof DraftTemplateNotFound ? 404 : e instanceof DraftTemplateConflict ? 409 : e instanceof DraftTemplateInvalid || e instanceof InvalidDesignerPatch || e instanceof InvalidDraftVisual ? 400 : 503).json({ error: 'Draft unavailable' });
+  const fail = (res: express.Response, e: unknown) => res.status(e instanceof DraftTemplateNotFound ? 404 : e instanceof DraftTemplateConflict || e instanceof DesignerImageInvalid ? 409 : e instanceof DraftTemplateInvalid || e instanceof InvalidDesignerPatch || e instanceof InvalidDraftVisual ? 400 : 503).json({ error: 'Draft unavailable' });
   router.use((_, res, next) => { res.setHeader('Cache-Control', 'no-store'); res.setHeader('X-Content-Type-Options', 'nosniff'); next(); });
   const json: express.RequestHandler = (req, res, next) => {
     if (!identity(req)) { res.status(401).end(); return; }
@@ -72,7 +73,9 @@ export function createDesignerDraftRouter(verify: LabSessionPolicy['verify']) {
       const user = identity(req); if (!user) { db.exec('ROLLBACK'); res.status(401).end(); return; }
       const visual = parseDraftVisual(req.body.visual); validateDraftVisualResources(user.propertyId, visual);
       const currentFonts = Object.keys(visual.fonts).length ? readDesignerFontsInTransaction(user.id, user.propertyId) : undefined;
-      const draft = updateDesignerDraftVisual(db, user.propertyId, id, req.body.revision, visual, currentFonts);
+      const currentImages: DesignerImageBaseline = {};
+      for (const target of ['logo', 'welcome', 'checkout', 'ornament'] as const) if (Object.hasOwn(visual.images, target)) currentImages[target] = readDesignerImageSelectionInTransaction(user.id, user.propertyId, target);
+      const draft = updateDesignerDraftVisual(db, user.propertyId, id, req.body.revision, visual, currentFonts, parseDesignerImageBaseline(currentImages));
       logAudit({ actor: user.id, action: 'DESIGNER_DRAFT_VISUAL_UPDATED', propertyId: user.propertyId }); db.exec('COMMIT'); res.json(draft);
     } catch (e) { if (db.isTransaction) db.exec('ROLLBACK'); throw e; } } catch (e) { fail(res, e); }
   });

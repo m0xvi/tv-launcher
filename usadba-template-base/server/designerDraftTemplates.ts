@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { DatabaseSync } from 'node:sqlite';
 import { parseDesignerPatch } from './designerPatch.js';
 import { parseDraftVisual, type DraftVisual } from './designerDraftVisual.js';
+import { parseDesignerImageBaseline, type DesignerImageBaseline } from './designerImageSelection.js';
 
 /**
  * Isolated storage foundation, not mounted in the application. The caller must
@@ -26,7 +27,7 @@ export class DraftTemplateInvalid extends Error {}
 export class DraftTemplateConflict extends Error {}
 export class DraftTemplateNotFound extends Error {}
 export type DraftFontBaseline = DraftVisual['fonts'];
-export type DraftTemplate = { id: string; propertyId: string; name: string; status: 'draft' | 'submitted' | 'approved' | 'rejected'; revision: number; content: ReturnType<typeof parseDesignerPatch>; baseline: ReturnType<typeof parseDesignerPatch>; visual: DraftVisual; fontBaseline?: DraftFontBaseline; updatedAt: string };
+export type DraftTemplate = { id: string; propertyId: string; name: string; status: 'draft' | 'submitted' | 'approved' | 'rejected'; revision: number; content: ReturnType<typeof parseDesignerPatch>; baseline: ReturnType<typeof parseDesignerPatch>; visual: DraftVisual; fontBaseline?: DraftFontBaseline; imageBaseline?: DesignerImageBaseline; updatedAt: string };
 type Row = { id: string; property_id: string; name: string; status: 'draft' | 'submitted' | 'approved' | 'rejected'; revision: number; content_json: string; baseline_json: string; visual_json: string; updated_at: string };
 function ownTransaction(db: DatabaseSync, f: () => void) {
   if (!db.isTransaction) throw new Error('Caller must hold a write transaction and authorize actor');
@@ -46,19 +47,20 @@ function encode(input: unknown): string {
   } catch { throw new DraftTemplateInvalid(); }
 }
 // Older rows contain a bare visual object. New rows wrap it with a trusted,
-// server-captured font baseline; no client API accepts that baseline.
-function storedVisual(row: Row): { visual: DraftVisual; fontBaseline: DraftFontBaseline } {
+// server-captured resource baselines; no client API accepts these baselines.
+function storedVisual(row: Row): { visual: DraftVisual; fontBaseline: DraftFontBaseline; imageBaseline: DesignerImageBaseline } {
   const value: unknown = JSON.parse(row.visual_json);
   if (value && typeof value === 'object' && !Array.isArray(value) && Object.hasOwn(value, 'visual')) {
     const obj = value as Record<string, unknown>;
-    if (Object.keys(obj).sort().join(',') !== 'fontBaseline,visual') throw new DraftTemplateInvalid();
-    return { visual: parseDraftVisual(obj.visual), fontBaseline: parseDraftVisual({ scenes: {}, fonts: obj.fontBaseline, images: {} }).fonts };
+    const keys = Object.keys(obj).sort().join(',');
+    if (keys !== 'fontBaseline,visual' && keys !== 'fontBaseline,imageBaseline,visual') throw new DraftTemplateInvalid();
+    return { visual: parseDraftVisual(obj.visual), fontBaseline: parseDraftVisual({ scenes: {}, fonts: obj.fontBaseline, images: {} }).fonts, imageBaseline: parseDesignerImageBaseline(obj.imageBaseline ?? {}) };
   }
-  return { visual: parseDraftVisual(value), fontBaseline: {} };
+  return { visual: parseDraftVisual(value), fontBaseline: {}, imageBaseline: {} };
 }
 function project(row: Row): DraftTemplate {
-  const { visual, fontBaseline } = storedVisual(row);
-  return { id: row.id, propertyId: row.property_id, name: row.name, status: row.status, revision: row.revision, content: parseDesignerPatch(JSON.parse(row.content_json)), baseline: parseDesignerPatch(JSON.parse(row.baseline_json)), visual, fontBaseline, updatedAt: row.updated_at };
+  const { visual, fontBaseline, imageBaseline } = storedVisual(row);
+  return { id: row.id, propertyId: row.property_id, name: row.name, status: row.status, revision: row.revision, content: parseDesignerPatch(JSON.parse(row.content_json)), baseline: parseDesignerPatch(JSON.parse(row.baseline_json)), visual, fontBaseline, imageBaseline, updatedAt: row.updated_at };
 }
 export function listDesignerDrafts(db: DatabaseSync, propertyId: string): DraftTemplate[] {
   return (db.prepare('SELECT * FROM designer_draft_templates WHERE property_id=? ORDER BY updated_at DESC,id').all(propertyId) as Row[]).map(project);
@@ -91,21 +93,28 @@ export function updateDesignerDraft(db: DatabaseSync, propertyId: string, id: st
   return project(db.prepare('SELECT * FROM designer_draft_templates WHERE id=? AND property_id=?').get(id, propertyId) as Row);
 }
 /** Caller checks authorization and resource ownership inside this transaction. */
-export function updateDesignerDraftVisual(db: DatabaseSync, propertyId: string, id: string, expectedRevision: number, visual: unknown, currentFonts?: DraftFontBaseline): DraftTemplate {
+export function updateDesignerDraftVisual(db: DatabaseSync, propertyId: string, id: string, expectedRevision: number, visual: unknown, currentFonts?: DraftFontBaseline, currentImages?: DesignerImageBaseline): DraftTemplate {
   ownTransaction(db, () => {});
   const parsed = parseDraftVisual(visual);
   const row = db.prepare('SELECT * FROM designer_draft_templates WHERE id=? AND property_id=?').get(id, propertyId) as Row | undefined;
   if (!row) throw new DraftTemplateNotFound();
   if (!Number.isSafeInteger(expectedRevision) || row.revision !== expectedRevision || row.status !== 'draft') throw new DraftTemplateConflict();
-  const previous = storedVisual(row).fontBaseline;
+  const previous = storedVisual(row);
   const baseline: DraftFontBaseline = {};
   for (const slot of ['body', 'display'] as const) if (Object.hasOwn(parsed.fonts, slot)) {
-    const original = Object.hasOwn(previous, slot) ? previous[slot] : currentFonts?.[slot];
+    const original = Object.hasOwn(previous.fontBaseline, slot) ? previous.fontBaseline[slot] : currentFonts?.[slot];
     if (original === undefined) throw new DraftTemplateInvalid();
     baseline[slot] = original;
   }
   const checked = parseDraftVisual({ scenes: {}, fonts: baseline, images: {} }).fonts;
-  db.prepare('UPDATE designer_draft_templates SET visual_json=?,revision=revision+1,updated_at=? WHERE id=? AND property_id=?').run(JSON.stringify({ visual: parsed, fontBaseline: checked }), new Date().toISOString(), id, propertyId);
+  const imageBaseline: DesignerImageBaseline = {};
+  for (const target of ['logo', 'welcome', 'checkout', 'ornament'] as const) if (Object.hasOwn(parsed.images, target)) {
+    const original = Object.hasOwn(previous.imageBaseline, target) ? previous.imageBaseline[target] : currentImages?.[target];
+    if (!original) throw new DraftTemplateInvalid();
+    imageBaseline[target] = original;
+  }
+  const checkedImages = parseDesignerImageBaseline(imageBaseline);
+  db.prepare('UPDATE designer_draft_templates SET visual_json=?,revision=revision+1,updated_at=? WHERE id=? AND property_id=?').run(JSON.stringify({ visual: parsed, fontBaseline: checked, imageBaseline: checkedImages }), new Date().toISOString(), id, propertyId);
   return project(db.prepare('SELECT * FROM designer_draft_templates WHERE id=? AND property_id=?').get(id, propertyId) as Row);
 }
 export function submitDesignerDraft(db: DatabaseSync, propertyId: string, id: string, expectedRevision: number): DraftTemplate {
@@ -115,7 +124,7 @@ export function submitDesignerDraft(db: DatabaseSync, propertyId: string, id: st
   if (!Number.isSafeInteger(expectedRevision) || row.revision !== expectedRevision || row.status !== 'draft') throw new DraftTemplateConflict();
   // Older visual drafts without a trusted font snapshot must be saved again.
   const draft = project(row);
-  if (!isDeepStrictEqual(Object.keys(draft.visual.fonts).sort(), Object.keys(draft.fontBaseline ?? {}).sort())) throw new DraftTemplateConflict();
+  if (!isDeepStrictEqual(Object.keys(draft.visual.fonts).sort(), Object.keys(draft.fontBaseline ?? {}).sort()) || !isDeepStrictEqual(Object.keys(draft.visual.images).sort(), Object.keys(draft.imageBaseline ?? {}).sort())) throw new DraftTemplateConflict();
   db.prepare("UPDATE designer_draft_templates SET status='submitted',revision=revision+1,updated_at=? WHERE id=? AND property_id=?").run(new Date().toISOString(), id, propertyId);
   return project(db.prepare('SELECT * FROM designer_draft_templates WHERE id=? AND property_id=?').get(id, propertyId) as Row);
 }
@@ -136,23 +145,27 @@ export function approveDesignerDraft(
   readCurrent: () => Record<string, unknown>,
   apply: (patch: ReturnType<typeof parseDesignerPatch>, baseline: ReturnType<typeof parseDesignerPatch>) => void,
   applyFonts?: (fonts: DraftVisual['fonts'], baseline: DraftFontBaseline) => void,
+  prepareImages?: (images: DraftVisual['images'], baseline: DesignerImageBaseline) => () => void,
 ): DraftTemplate {
   ownTransaction(db, () => {});
   const row = db.prepare('SELECT * FROM designer_draft_templates WHERE id=? AND property_id=?').get(id, propertyId) as Row | undefined;
   if (!row) throw new DraftTemplateNotFound();
   if (!Number.isSafeInteger(expectedRevision) || row.revision !== expectedRevision || row.status !== 'submitted') throw new DraftTemplateConflict();
   const draft = project(row);
-  // Scenes and images remain blocked until their TV application is implemented.
-  if (Object.keys(draft.visual.scenes).length || Object.keys(draft.visual.images).length) throw new DraftTemplateConflict();
-  const fontKeys = Object.keys(draft.visual.fonts).sort();
-  if (!isDeepStrictEqual(fontKeys, Object.keys(draft.fontBaseline ?? {}).sort()) || (fontKeys.length > 0 && !applyFonts)) throw new DraftTemplateConflict();
+  // Free-form scenes remain blocked until their TV application is implemented.
+  if (Object.keys(draft.visual.scenes).length) throw new DraftTemplateConflict();
+  const fontKeys = Object.keys(draft.visual.fonts).sort(); const imageKeys = Object.keys(draft.visual.images).sort();
+  if (!isDeepStrictEqual(fontKeys, Object.keys(draft.fontBaseline ?? {}).sort()) || (fontKeys.length > 0 && !applyFonts) ||
+      !isDeepStrictEqual(imageKeys, Object.keys(draft.imageBaseline ?? {}).sort()) || (imageKeys.length > 0 && !prepareImages)) throw new DraftTemplateConflict();
   const baseline = draft.baseline as Record<string, unknown>;
   const keys = Object.keys(draft.content).sort();
   if (!isDeepStrictEqual(keys, Object.keys(baseline).sort())) throw new DraftTemplateInvalid();
   const current = readCurrent();
   if (keys.some(key => !isDeepStrictEqual(current[key], baseline[key]))) throw new DraftTemplateConflict();
+  const applyImages = imageKeys.length ? prepareImages!(draft.visual.images, draft.imageBaseline!) : undefined;
   apply(draft.content, draft.baseline);
   if (fontKeys.length) applyFonts!(draft.visual.fonts, draft.fontBaseline!);
+  applyImages?.();
   db.prepare("UPDATE designer_draft_templates SET status='approved',revision=revision+1,updated_at=? WHERE id=? AND property_id=?").run(new Date().toISOString(), id, propertyId);
   return project(db.prepare('SELECT * FROM designer_draft_templates WHERE id=? AND property_id=?').get(id, propertyId) as Row);
 }

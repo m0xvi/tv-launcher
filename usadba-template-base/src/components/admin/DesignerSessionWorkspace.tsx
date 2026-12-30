@@ -4,20 +4,22 @@ import { ArrowRight, ChevronLeft, LockKeyhole, LogOut, Palette, Tv } from 'lucid
 import { DesignerTextWorkspace } from './DesignerTextWorkspace';
 import { DesignerDraftTextWorkspace } from './DesignerDraftTextWorkspace';
 import { DesignerFontEditor } from './DesignerFontEditor';
+import { DesignerImageEditor } from './DesignerImageEditor';
 import { fetchDesignerView } from '../../lib/designerApi';
 import { fetchDesignerReviewMode } from '../../lib/designerMode';
 import type { DesignerPreviewView } from '../../lib/designerSamplePreview';
 
 function ReviewDesignerWorkspace({ token, view, onUnauthorized }: { token: string; view: DesignerPreviewView; onUnauthorized: () => void }) {
-  const [tab, setTab] = useState<'drafts' | 'fonts'>('drafts'); const [fontsOpened, setFontsOpened] = useState(false);
-  const select = (next: 'drafts' | 'fonts') => {
-    if (next === 'fonts') setFontsOpened(true);
+  const [tab, setTab] = useState<'drafts' | 'fonts' | 'images'>('drafts'); const [fontsOpened, setFontsOpened] = useState(false); const [imagesOpened, setImagesOpened] = useState(false);
+  const select = (next: 'drafts' | 'fonts' | 'images') => {
+    if (next === 'fonts') setFontsOpened(true); if (next === 'images') setImagesOpened(true);
     setTab(next); window.requestAnimationFrame(() => window.dispatchEvent(new window.Event('resize')));
   };
   return <div className="designer-workspace">
-    <nav className="designer-tabs" aria-label="Разделы кабинета"><button type="button" aria-pressed={tab === 'drafts'} onClick={() => select('drafts')}>Шаблоны</button><button type="button" aria-pressed={tab === 'fonts'} onClick={() => select('fonts')}>Библиотека шрифтов</button></nav>
+    <nav className="designer-tabs" aria-label="Разделы кабинета"><button type="button" aria-pressed={tab === 'drafts'} onClick={() => select('drafts')}>Шаблоны</button><button type="button" aria-pressed={tab === 'fonts'} onClick={() => select('fonts')}>Библиотека шрифтов</button><button type="button" aria-pressed={tab === 'images'} onClick={() => select('images')}>Библиотека изображений</button></nav>
     <div hidden={tab !== 'drafts'}><DesignerDraftTextWorkspace token={token} view={view} onUnauthorized={onUnauthorized} /></div>
     <div hidden={tab !== 'fonts'}>{fontsOpened && <DesignerFontEditor token={token} view={view} onUnauthorized={onUnauthorized} libraryOnly />}</div>
+    <div hidden={tab !== 'images'}>{imagesOpened && <DesignerImageEditor token={token} onUnauthorized={onUnauthorized} libraryOnly />}</div>
   </div>;
 }
 

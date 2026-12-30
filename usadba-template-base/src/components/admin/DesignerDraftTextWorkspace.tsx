@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DraftTemplate } from '../../../server/designerDraftTemplates';
-import type { DesignerPreviewView } from '../../lib/designerSamplePreview';
+import type { DesignerPreviewImages, DesignerPreviewView } from '../../lib/designerSamplePreview';
 import { designerDraftApi } from '../../lib/designerDraftApi';
 import { DesignerSamplePreview } from './DesignerSamplePreview';
 import { readFontResponse } from '../../lib/fontBytes';
@@ -12,7 +12,7 @@ const formFor = (view: DesignerPreviewView, draft?: DraftTemplate): Form => ({
   subtitle: draft?.content.subtitle ?? view.subtitle, welcome: draft?.content.defaultWelcomeNote ?? view.defaultWelcomeNote,
 });
 const status: Record<DraftTemplate['status'], string> = { draft: 'Черновик', submitted: 'На рассмотрении', approved: 'Одобрен', rejected: 'Отклонён' };
-function Preview({ view, token, selection }: { view: DesignerPreviewView; token: string; selection: { body: string | null; display: string | null } }) {
+function Preview({ view, token, selection, images }: { view: DesignerPreviewView; token: string; selection: { body: string | null; display: string | null }; images: DesignerPreviewImages }) {
   const container = useRef<HTMLDivElement>(null); const [scale, setScale] = useState(0);
   const [loaded, setLoaded] = useState<string[]>([]); const [fontError, setFontError] = useState(false);
   const ids = [...new Set([selection.body, selection.display].filter((id): id is string => Boolean(id)))].sort().join(',');
@@ -45,7 +45,7 @@ function Preview({ view, token, selection }: { view: DesignerPreviewView; token:
     if (typeof ResizeObserver === 'undefined') { window.addEventListener('resize', resize); return () => window.removeEventListener('resize', resize); }
     const observer = new ResizeObserver(resize); observer.observe(element); return () => observer.disconnect();
   }, []);
-  return <>{fontError && <p role="status">Шрифт не удалось показать в образце; используется запасной.</p>}<div ref={container} className="designer-preview-frame" aria-label="Образец главного экрана" style={{ height: `${scale * 720}px` }}><div className="designer-preview-canvas" style={{ transform: `scale(${scale})` }}><DesignerSamplePreview view={view} draft={view.tvAppearance ?? null} screen="home" /></div></div></>;
+  return <>{fontError && <p role="status">Шрифт не удалось показать в образце; используется запасной.</p>}<div ref={container} className="designer-preview-frame" aria-label="Образец главного экрана" style={{ height: `${scale * 720}px` }}><div className="designer-preview-canvas" style={{ transform: `scale(${scale})` }}><DesignerSamplePreview view={view} draft={view.tvAppearance ?? null} screen="home" images={images} /></div></div></>;
 }
 
 /** Candidate draft-only text workflow. Does not mount or call any live-writing endpoint. */
@@ -59,10 +59,14 @@ function Workspace({ token, view, onUnauthorized }: { token: string; view: Desig
   const [fonts, setFonts] = useState<Array<{ id: string; name: string | null }>>([]);
   const [liveFonts, setLiveFonts] = useState<{ body: string | null; display: string | null }>({ body: null, display: null });
   const [fontDraft, setFontDraft] = useState<DraftTemplate['visual']['fonts']>({});
+  const [imageDraft, setImageDraft] = useState<DraftTemplate['visual']['images']>({});
+  const [imageLists, setImageLists] = useState<Record<'logo' | 'background' | 'ornament', string[]>>({ logo: [], background: [], ornament: [] });
+  const [liveImages, setLiveImages] = useState<DesignerPreviewImages>({});
   const alive = useRef(true); const lock = useRef(false); const controller = useRef<AbortController | null>(null);
   const formChanged = JSON.stringify(form) !== JSON.stringify(baseline);
   const fontChanged = JSON.stringify(fontDraft) !== JSON.stringify(current?.visual.fonts ?? {});
-  const changed = formChanged || fontChanged;
+  const imageChanged = JSON.stringify(imageDraft) !== JSON.stringify(current?.visual.images ?? {});
+  const changed = formChanged || fontChanged || imageChanged;
   const valid = Boolean(form.name.trim() && form.hotel.trim()) && form.name.length <= 120 && form.hotel.length <= 120 && form.subtitle.length <= 200 && form.welcome.length <= 4000;
   useEffect(() => {
     alive.current = true; const c = new AbortController(); controller.current = c;
@@ -90,14 +94,42 @@ function Workspace({ token, view, onUnauthorized }: { token: string; view: Desig
       if (alive.current && !signal.aborted) { setFonts(entries as Array<{id: string; name: string | null}>); setLiveFonts(selection as {body: string | null; display: string | null}); }
     } catch { if (alive.current && !signal.aborted) setNotice('Не удалось загрузить библиотеку шрифтов. Попробуйте обновить список.'); }
   }
+  async function fetchImages(signal: AbortSignal) {
+    try {
+      const purposes = ['logo', 'background', 'ornament'] as const;
+      const lists = await Promise.all(purposes.map(async purpose => {
+        const response = await fetch(`/api/designer/images/${purpose}`, { headers: { Authorization: `Bearer ${token}` }, signal, cache: 'no-store', credentials: 'omit', redirect: 'error' });
+        if (response.status === 401 && !signal.aborted) onUnauthorized?.();
+        if (!response.ok) throw new Error();
+        const data: unknown = await response.json();
+        if (!data || typeof data !== 'object' || !Array.isArray((data as {images?: unknown}).images)) throw new Error();
+        const entries = (data as {images: unknown[]}).images;
+        if (entries.length > 100 || entries.some(item => !item || typeof item !== 'object' || typeof (item as {id?: unknown}).id !== 'string' || !/^med-[a-z0-9]+-[a-z0-9]{1,8}$/.test((item as {id: string}).id))) throw new Error();
+        return entries.map(item => (item as {id: string}).id);
+      }));
+      const selections = await Promise.all((['logo', 'welcome', 'ornament'] as const).map(async target => {
+        const response = await fetch(`/api/designer/selection/${target}`, { headers: { Authorization: `Bearer ${token}` }, signal, cache: 'no-store', credentials: 'omit', redirect: 'error' });
+        if (response.status === 401 && !signal.aborted) onUnauthorized?.();
+        if (!response.ok) throw new Error();
+        const data: unknown = await response.json();
+        const selection = data && typeof data === 'object' ? (data as {selection?: unknown}).selection : null;
+        if (!selection || typeof selection !== 'object' || Array.isArray(selection)) throw new Error();
+        const value = selection as {kind?: unknown; id?: unknown; style?: unknown};
+        return value.kind === 'asset' && typeof value.id === 'string' && /^med-[a-z0-9]+-[a-z0-9]{1,8}$/.test(value.id) && (target !== 'ornament' || value.style === 'custom') ? value.id : undefined;
+      }));
+      if (alive.current && !signal.aborted) { setImageLists({ logo: lists[0], background: lists[1], ornament: lists[2] }); setLiveImages({ logo: selections[0], welcome: selections[1], ornament: selections[2] }); }
+    } catch { if (alive.current && !signal.aborted) setNotice('Не удалось загрузить библиотеку изображений. Попробуйте обновить список.'); }
+  }
   function choose(next: DraftTemplate | null) {
     if (busy || (changed && !window.confirm('Несохранённые изменения будут потеряны. Продолжить?'))) return;
-    setCurrent(next); setFontDraft({ ...(next?.visual.fonts ?? {}) }); const value = formFor(view, next ?? undefined); setForm(value); setBaseline(value); setNotice('');
+    setCurrent(next); setFontDraft({ ...(next?.visual.fonts ?? {}) }); setImageDraft({ ...(next?.visual.images ?? {}) }); const value = formFor(view, next ?? undefined); setForm(value); setBaseline(value); setNotice('');
+    if (next && controller.current) void fetchImages(controller.current.signal);
   }
-  async function perform(action: 'save' | 'fonts' | 'submit' | 'remove') {
+  async function perform(action: 'save' | 'fonts' | 'images' | 'submit' | 'remove') {
     if (lock.current || !controller.current || controller.current.signal.aborted) return;
     if (action === 'save' && (!valid || (current && current.status !== 'draft'))) return;
     if (action === 'fonts' && (!current || current.status !== 'draft' || !fontChanged)) return;
+    if (action === 'images' && (!current || current.status !== 'draft' || !imageChanged)) return;
     if ((action === 'submit' || action === 'remove') && (!current || current.status !== 'draft' || changed)) return;
     if (action === 'submit' && !window.confirm('Отправить шаблон на рассмотрение? Изменить его после отправки нельзя.')) return;
     if (action === 'remove' && !window.confirm('Удалить черновик?')) return;
@@ -107,24 +139,25 @@ function Workspace({ token, view, onUnauthorized }: { token: string; view: Desig
       if (action === 'remove' && current) {
         await api.remove(current.id, current.revision);
         if (!alive.current || c.signal.aborted) return;
-        setItems(old => old.filter(item => item.id !== current.id)); setCurrent(null); setFontDraft({});
+        setItems(old => old.filter(item => item.id !== current.id)); setCurrent(null); setFontDraft({}); setImageDraft({});
         const value = formFor(view); setForm(value); setBaseline(value); setNotice('Черновик удалён.');
       } else {
         const content = { ...(current?.content ?? {}), name: form.hotel, subtitle: form.subtitle, defaultWelcomeNote: form.welcome };
-        const saved = action === 'submit' && current ? await api.submit(current.id, current.revision) : action === 'fonts' && current ? await api.saveVisual(current.id, current.revision, { ...current.visual, fonts: fontDraft }) : current ? await api.save(current.id, current.revision, form.name, content) : await api.create(form.name, content);
+        const saved = action === 'submit' && current ? await api.submit(current.id, current.revision) : action === 'fonts' && current ? await api.saveVisual(current.id, current.revision, { ...current.visual, fonts: fontDraft }) : action === 'images' && current ? await api.saveVisual(current.id, current.revision, { ...current.visual, images: imageDraft }) : current ? await api.save(current.id, current.revision, form.name, content) : await api.create(form.name, content);
         if (!alive.current || c.signal.aborted) return;
         const expectedStatus = action === 'submit' ? 'submitted' : 'draft';
         if (saved.propertyId !== view.id || saved.status !== expectedStatus || (current && (saved.id !== current.id || saved.revision <= current.revision))) throw new Error('Unexpected response');
         setItems(old => [saved, ...old.filter(item => item.id !== saved.id)]); setCurrent(saved);
         if (action === 'fonts') setFontDraft({ ...saved.visual.fonts });
-        else { const value = formFor(view, saved); setForm(value); setBaseline(value); if (!current) setFontDraft({ ...saved.visual.fonts }); }
-        setNotice(action === 'submit' ? 'Шаблон отправлен на рассмотрение. На телевизорах ничего не изменилось.' : action === 'fonts' ? 'Шрифты сохранены в черновике. На телевизорах ничего не изменилось.' : 'Черновик сохранён. На телевизорах ничего не изменилось.');
+        else if (action === 'images') setImageDraft({ ...saved.visual.images });
+        else { const value = formFor(view, saved); setForm(value); setBaseline(value); if (!current) { setFontDraft({ ...saved.visual.fonts }); setImageDraft({ ...saved.visual.images }); void fetchImages(c.signal); } }
+        setNotice(action === 'submit' ? 'Шаблон отправлен на рассмотрение. На телевизорах ничего не изменилось.' : action === 'fonts' ? 'Шрифты сохранены в черновике. На телевизорах ничего не изменилось.' : action === 'images' ? 'Изображения сохранены в черновике. На телевизорах ничего не изменилось.' : 'Черновик сохранён. На телевизорах ничего не изменилось.');
       }
     } catch { if (alive.current && !c.signal.aborted) setNotice('Результат операции не подтверждён. Ваши правки остаются в форме; перед повтором проверьте список шаблонов и возможный конфликт версий.'); }
     finally { lock.current = false; if (alive.current && !c.signal.aborted) setBusy(false); }
   }
   return <section aria-label="Шаблоны дизайнера" className="designer-workspace">
-    <h2>Шаблоны дизайнера</h2><p>Тексты и выбранные шрифты сохраняются в черновик и применяются только после рассмотрения администратором. Остальные элементы пока недоступны.</p>
+    <h2>Шаблоны дизайнера</h2><p>Тексты, шрифты и изображения сохраняются в черновик и применяются только после рассмотрения администратором. Свободное редактирование элементов пока недоступно.</p>
     {loading && <p role="status">Загрузка шаблонов…</p>}{notice && <p role="status">{notice}</p>}
     <nav aria-label="Список шаблонов"><button type="button" disabled={loading || busy} aria-pressed={!current} onClick={() => choose(null)}>Новый шаблон</button>{items.map(item => <button type="button" key={item.id} disabled={busy} aria-pressed={current?.id === item.id} onClick={() => choose(item)}>{item.name} · {status[item.status]}</button>)}</nav>
     <fieldset disabled={loading || busy || (current !== null && current.status !== 'draft')} className="designer-controls">
@@ -143,8 +176,21 @@ function Workspace({ token, view, onUnauthorized }: { token: string; view: Desig
         <button type="button" onClick={() => { if (controller.current) void fetchFonts(controller.current.signal); }}>Обновить список шрифтов</button>{' '}
         <button type="button" disabled={!fontChanged} onClick={() => void perform('fonts')}>Сохранить шрифты в черновик</button>
       </div>}
+      {current && <div className="designer-control-group"><h3>Изображения в этом шаблоне</h3><p>Фон выезда в образце не показывается. При удалении изображения фона образец может отличаться от ТВ; для узора будет выбран классический стиль.</p>
+        {(['logo', 'welcome', 'checkout', 'ornament'] as const).map(target => {
+          const label = ({ logo: 'Логотип шаблона', welcome: 'Фон приветствия шаблона', checkout: 'Фон выезда шаблона', ornament: 'Узор шаблона' })[target];
+          const list = imageLists[target === 'logo' ? 'logo' : target === 'ornament' ? 'ornament' : 'background'];
+          return <label key={target}>{label}<select aria-label={label} value={!Object.hasOwn(imageDraft, target) ? 'unchanged' : imageDraft[target] ?? 'clear'} onChange={event => { const value = event.target.value; setImageDraft(old => { const next = { ...old }; if (value === 'unchanged') delete next[target]; else next[target] = value === 'clear' ? null : value; return next; }); }}>
+            <option value="unchanged">Не изменять</option><option value="clear">Удалить изображение</option>
+            {imageDraft[target] && !list.includes(imageDraft[target]!) && <option value={imageDraft[target]!}>Недоступно · {imageDraft[target]}</option>}
+            {list.map(id => <option key={id} value={id}>{id}</option>)}
+          </select></label>;
+        })}
+        <button type="button" onClick={() => { if (controller.current) void fetchImages(controller.current.signal); }}>Обновить список изображений</button>{' '}
+        <button type="button" disabled={!imageChanged} onClick={() => void perform('images')}>Сохранить изображения в черновик</button>
+      </div>}
       {current && <><button type="button" disabled={changed} onClick={() => void perform('submit')}>Отправить на рассмотрение</button><button type="button" disabled={changed} onClick={() => void perform('remove')}>Удалить черновик</button></>}
     </fieldset>
-    <Preview token={token} selection={{ body: Object.hasOwn(fontDraft, 'body') ? fontDraft.body ?? null : liveFonts.body, display: Object.hasOwn(fontDraft, 'display') ? fontDraft.display ?? null : liveFonts.display }} view={{ ...view, name: form.hotel, subtitle: form.subtitle, defaultWelcomeNote: form.welcome }} />
+    <Preview token={token} selection={{ body: Object.hasOwn(fontDraft, 'body') ? fontDraft.body ?? null : liveFonts.body, display: Object.hasOwn(fontDraft, 'display') ? fontDraft.display ?? null : liveFonts.display }} images={{ logo: Object.hasOwn(imageDraft, 'logo') ? imageDraft.logo ?? undefined : liveImages.logo, welcome: Object.hasOwn(imageDraft, 'welcome') ? imageDraft.welcome ?? undefined : liveImages.welcome, ornament: Object.hasOwn(imageDraft, 'ornament') ? imageDraft.ornament ?? undefined : liveImages.ornament }} view={{ ...view, name: form.hotel, subtitle: form.subtitle, defaultWelcomeNote: form.welcome }} />
   </section>;
 }

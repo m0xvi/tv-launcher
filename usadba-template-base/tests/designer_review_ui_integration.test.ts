@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
+import sharp from 'sharp';
 import { JSDOM } from 'jsdom';
 import { act, createElement } from 'react';
 import { MemoryRouter } from 'react-router-dom';
@@ -32,6 +33,9 @@ test('connected designer and administrator interfaces review a text draft end to
   const fontId = 'font-0123456789abcdef0123456789abcdef';
   conn.prepare('INSERT INTO tv_fonts VALUES (?,?,?,?,?)').run(fontId, hotel.id, 'font/ttf', Buffer.from('000100000000000000000000', 'hex'), 'now');
   conn.prepare('INSERT INTO designer_font_names VALUES (?,?)').run(fontId, 'Прежний шрифт');
+  const png = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#234567' } }).png().toBuffer();
+  fs.writeFileSync(path.join(process.env.UPLOADS_DIR!, 'review-image.png'), png);
+  const image = db.createMediaAsset({ propertyId: hotel.id, roomId: null, category: 'background', filename: 'review-image.png', mimeType: 'image/png', sizeBytes: png.length, isPrivate: false });
   const app = createApp({ designerPilotRouter: () => createReviewGenerationRouter({ readCurrent: () => 'gen_11111111111111111111111111111111' }), designerReviewAdminRouter: onCommitted => createDesignerDraftAdminRouter(onCommitted) }).app;
   const server = app.listen(0); await new Promise<void>(resolve => server.once('listening', resolve));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -69,7 +73,12 @@ test('connected designer and administrator interfaces review a text draft end to
     assert.equal(installed.size, 1);
     assert.equal(button('Отправить на рассмотрение')!.disabled, true);
     await click('Сохранить шрифты в черновик'); await until(() => win.document.body.textContent!.includes('Шрифты сохранены в черновике'));
+    await until(() => Boolean(win.document.querySelector<HTMLSelectElement>('[aria-label="Фон приветствия шаблона"]')?.querySelector(`option[value="${image.id}"]`)));
+    await act(async () => { const select = win.document.querySelector<HTMLSelectElement>('[aria-label="Фон приветствия шаблона"]')!; select.value = image.id; select.dispatchEvent(new win.Event('change', { bubbles: true })); });
+    assert.equal(win.document.querySelector<HTMLImageElement>('[aria-label="Образец главного экрана"] [data-testid="tv-hero-image"]')?.getAttribute('src'), `/api/media/${image.id}`);
+    await click('Сохранить изображения в черновик'); await until(() => win.document.body.textContent!.includes('Изображения сохранены в черновике'));
     assert.equal(db.getPropertyById(hotel.id)!.name, 'Исходный отель'); assert.equal(db.getPropertyById(hotel.id)!.tvAppearance?.customFonts?.body, undefined);
+    assert.notEqual(db.getPropertyById(hotel.id)!.defaultWelcomeImage, `/api/media/${image.id}`);
     await click('Отправить на рассмотрение'); await until(() => win.document.body.textContent!.includes('Шаблон отправлен на рассмотрение'));
     assert.equal(db.getPropertyById(hotel.id)!.name, 'Исходный отель');
     assert.ok(!calls.some(call => call === 'PUT /api/designer/view'));
@@ -77,9 +86,10 @@ test('connected designer and administrator interfaces review a text draft end to
     await act(async () => root.render(createElement(DesignerDraftReviewPanel, { propertyId: hotel.id, list: listDesignerDraftReviews, review: reviewDesignerDraft })));
     await until(() => !!button('Осенний')); await click('Осенний');
     assert.match(win.document.querySelector('table')!.textContent!, /Исходный отель/); assert.match(win.document.querySelector('table')!.textContent!, /Обновлённый отель/);
-    assert.match(win.document.querySelector('table')!.textContent!, new RegExp(fontId));
+    assert.match(win.document.querySelector('table')!.textContent!, new RegExp(fontId)); assert.match(win.document.querySelector('table')!.textContent!, new RegExp(image.id));
     await click('Одобрить и применить'); await until(() => win.document.body.textContent!.includes('Предложение одобрено и сохранено'));
     assert.equal(db.getPropertyById(hotel.id)!.name, 'Обновлённый отель'); assert.equal(db.getPropertyById(hotel.id)!.tvAppearance?.customFonts?.body, fontId);
+    assert.equal(db.getPropertyById(hotel.id)!.defaultWelcomeImage, `/api/media/${image.id}`);
   } finally {
     await act(async () => root.unmount()); for (const [name, descriptor] of old) { if (descriptor) Object.defineProperty(globalThis, name, descriptor); else Reflect.deleteProperty(globalThis, name); }
     win.close(); await new Promise<void>(resolve => server.close(() => resolve())); db.resetDbConnection(); fs.rmSync(dir, { recursive: true, force: true });
