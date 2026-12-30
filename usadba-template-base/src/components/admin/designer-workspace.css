@@ -134,3 +134,14 @@
 .designer-zoom { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; color: #c8d0d8; font-size: 12px; }
 .designer-zoom button { padding: 6px 10px; color: #e6eaed; background: #1b2530; border: 1px solid #34404c; border-radius: 8px; }
 .designer-zoom-scroll, .designer-preview-card .designer-zoom-scroll { width: 100%; overflow: auto; border: 1px solid rgba(255,255,255,.12); border-radius: 10px; background: #050709; }
+.designer-scene-editor { display: grid; grid-template-columns: minmax(0,1.4fr) minmax(300px,.6fr); gap: 20px; align-items: start; }
+.designer-scene-scroll { overflow: auto; border: 1px solid var(--designer-line); border-radius: 10px; }
+.designer-scene-canvas { position: relative; aspect-ratio: 16 / 9; background: #20291f; container-type: inline-size; overflow: hidden; touch-action: none; }
+.designer-scene-element { position: absolute; overflow: hidden; cursor: move; user-select: none; outline: 1px dashed rgba(255,255,255,.35); }
+.designer-scene-element[aria-pressed='true'] { outline: 2px solid #e9b94f; outline-offset: -2px; }
+.designer-scene-element img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.designer-scene-element span { position: relative; white-space: pre-wrap; overflow-wrap: anywhere; }
+.designer-scene-properties { display: grid; gap: 13px; }
+.designer-scene-add { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.designer-scene-add button { padding: 9px 12px; border: 1px solid #34404c; border-radius: 8px; background: #1b2530; color: #dfe6eb; }
+@media (max-width: 1000px) { .designer-scene-editor { grid-template-columns: 1fr; } }
