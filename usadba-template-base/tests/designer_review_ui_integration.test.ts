@@ -77,6 +77,18 @@ test('connected designer and administrator interfaces review a text draft end to
     await act(async () => { const select = win.document.querySelector<HTMLSelectElement>('[aria-label="Фон приветствия шаблона"]')!; select.value = image.id; select.dispatchEvent(new win.Event('change', { bubbles: true })); });
     assert.equal(win.document.querySelector<HTMLImageElement>('[aria-label="Образец главного экрана"] [data-testid="tv-hero-image"]')?.getAttribute('src'), `/api/media/${image.id}`);
     await click('Сохранить изображения в черновик'); await until(() => win.document.body.textContent!.includes('Изображения сохранены в черновике'));
+    await click('Размеры и расположение'); await set('Горизонтальный сдвиг', '5');
+    await until(() => button('Отправить на рассмотрение')!.disabled);
+    await click('Сохранить оформление'); await until(() => win.document.body.textContent!.includes('Оформление сохранено в черновике'));
+    await click('Карточки и разделы'); await click('Добавить карточку');
+    const cardTitle = [...win.document.querySelectorAll<HTMLInputElement>('input[aria-label^="Название карточки "]')].at(-1)!;
+    await act(async () => { Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value')!.set!.call(cardTitle, 'Бассейн'); cardTitle.dispatchEvent(new win.Event('input', { bubbles: true })); });
+    await until(() => button('Отправить на рассмотрение')!.disabled);
+    await click('Сохранить гид'); await until(() => win.document.body.textContent!.includes('Гид сохранён в черновике'));
+    assert.ok(!db.getPropertyById(hotel.id)!.guestGuide.some(item => item.title === 'Бассейн'));
+    await click('Тексты и ресурсы');
+    assert.equal(input('Название отеля')!.value, 'Обновлённый отель');
+    assert.equal(db.getPropertyById(hotel.id)!.tvAppearance?.elements?.heading?.offsetX, undefined);
     assert.equal(db.getPropertyById(hotel.id)!.name, 'Исходный отель'); assert.equal(db.getPropertyById(hotel.id)!.tvAppearance?.customFonts?.body, undefined);
     assert.notEqual(db.getPropertyById(hotel.id)!.defaultWelcomeImage, `/api/media/${image.id}`);
     await click('Отправить на рассмотрение'); await until(() => win.document.body.textContent!.includes('Шаблон отправлен на рассмотрение'));
@@ -89,6 +101,8 @@ test('connected designer and administrator interfaces review a text draft end to
     assert.match(win.document.querySelector('table')!.textContent!, new RegExp(fontId)); assert.match(win.document.querySelector('table')!.textContent!, new RegExp(image.id));
     await click('Одобрить и применить'); await until(() => win.document.body.textContent!.includes('Предложение одобрено и сохранено'));
     assert.equal(db.getPropertyById(hotel.id)!.name, 'Обновлённый отель'); assert.equal(db.getPropertyById(hotel.id)!.tvAppearance?.customFonts?.body, fontId);
+    assert.equal(db.getPropertyById(hotel.id)!.tvAppearance?.elements?.heading?.offsetX, 5);
+    assert.ok(db.getPropertyById(hotel.id)!.guestGuide.some(item => item.title === 'Бассейн'));
     assert.equal(db.getPropertyById(hotel.id)!.defaultWelcomeImage, `/api/media/${image.id}`);
   } finally {
     await act(async () => root.unmount()); for (const [name, descriptor] of old) { if (descriptor) Object.defineProperty(globalThis, name, descriptor); else Reflect.deleteProperty(globalThis, name); }

@@ -6,17 +6,18 @@ import { validateGuidePreviewDraft, type GuidePreviewDraft } from '../../lib/des
 import { CustomGuideEditor } from './CustomGuideEditor';
 
 type GuidePatch = Partial<GuidePreviewDraft>;
-export type DesignerGuideSave = (propertyId: string, patch: GuidePatch, expected: GuidePatch) => Promise<{ view: DesignerPreviewView; liveUpdate: 'requested' | 'failed' }>;
+export type DesignerGuideSave = (propertyId: string, patch: GuidePatch, expected: GuidePatch) => Promise<{ view: DesignerPreviewView; liveUpdate: 'requested' | 'failed' | 'draft' }>;
 type DesignerGuideRead = (signal: AbortSignal) => Promise<DesignerPreviewView>;
 const snapshot = (view: DesignerPreviewView): GuidePreviewDraft => JSON.parse(JSON.stringify({ guestGuide: view.guestGuide, customGuide: view.customGuide }));
 const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** Unconnected designer UI candidate; scope and identity remain server responsibilities. */
-export function DesignerGuideEditor({ view, onSave, onRead, images }: { view: DesignerPreviewView; onSave: DesignerGuideSave; onRead?: DesignerGuideRead; images?: DesignerPreviewImages }) {
-  if (view.guideReadOnly) return <section className="designer-card" aria-label="Редактор гида отеля"><h2>Карточки и разделы гида</h2><p role="alert">Гид содержит старые или неподдерживаемые данные. Редактирование заблокировано, чтобы не потерять их. Требуется проверка администратором.</p></section>;
-  return <Editor key={view.id} view={view} onSave={onSave} onRead={onRead} images={images} />;
+type GuideEditorProps = { view: DesignerPreviewView; onSave: DesignerGuideSave; onRead?: DesignerGuideRead; images?: DesignerPreviewImages; onDirtyChange?: (changed: boolean) => void; disabled?: boolean };
+export function DesignerGuideEditor(props: GuideEditorProps) {
+  if (props.view.guideReadOnly) return <section className="designer-card" aria-label="Редактор гида отеля"><h2>Карточки и разделы гида</h2><p role="alert">Гид содержит старые или неподдерживаемые данные. Редактирование заблокировано, чтобы не потерять их. Требуется проверка администратором.</p></section>;
+  return <Editor key={props.view.id} {...props} />;
 }
-function Editor({ view, onSave, onRead, images }: { view: DesignerPreviewView; onSave: DesignerGuideSave; onRead?: DesignerGuideRead; images?: DesignerPreviewImages }) {
+function Editor({ view, onSave, onRead, images, onDirtyChange, disabled = false }: GuideEditorProps) {
   const [baseline, setBaseline] = useState(() => snapshot(view));
   const [draft, setDraft] = useState(() => snapshot(view));
   const [expandedCard, setExpandedCard] = useState<string | null>(() => view.guestGuide[0]?.id ?? null);
@@ -49,6 +50,7 @@ function Editor({ view, onSave, onRead, images }: { view: DesignerPreviewView; o
   const previewValid = Boolean(validateGuidePreviewDraft(draft));
   const changedGuide = !equal(baseline.guestGuide, draft.guestGuide);
   const changedCustom = !equal(baseline.customGuide, draft.customGuide);
+  useEffect(() => { onDirtyChange?.(changedGuide || changedCustom); }, [changedGuide, changedCustom, onDirtyChange]);
   const patch: GuidePatch = {}; const expected: GuidePatch = {};
   if (changedGuide) { patch.guestGuide = draft.guestGuide; expected.guestGuide = baseline.guestGuide; }
   if (changedCustom) { patch.customGuide = draft.customGuide; expected.customGuide = baseline.customGuide; }
@@ -85,22 +87,22 @@ function Editor({ view, onSave, onRead, images }: { view: DesignerPreviewView; o
     }
   }
   async function save(event: React.FormEvent) {
-    event.preventDefault(); if (!valid || busy.current) return;
+    event.preventDefault(); if (!valid || busy.current || disabled) return;
     busy.current = true; setPending(true); setNotice(''); setCurrentGuide(null);
     try {
       const result = await onSave(view.id, patch, expected);
       if (!alive.current) return;
       if (result.view.id !== view.id) throw new Error('Unexpected property');
       const saved = snapshot(result.view); setBaseline(saved); setDraft(saved);
-      setNotice(result.liveUpdate === 'failed' ? 'Гид сохранён, но отправка обновления ТВ не удалась.' : 'Гид сохранён; обновление запрошено. Получение на ТВ не подтверждено.');
+      setNotice(result.liveUpdate === 'draft' ? 'Гид сохранён в черновике. На телевизорах ничего не изменилось.' : result.liveUpdate === 'failed' ? 'Гид сохранён, но отправка обновления ТВ не удалась.' : 'Гид сохранён; обновление запрошено. Получение на ТВ не подтверждено.');
     } catch { if (alive.current) setNotice('Не удалось подтвердить сохранение. Правки остаются в форме; проверьте текущие данные перед повтором.'); }
     finally { busy.current = false; if (alive.current) setPending(false); }
   }
   return <section aria-label="Редактор гида отеля" className="designer-guide-layout"><div className="designer-card designer-guide">
     <span className="designer-eyebrow">ГОСТЕВОЙ ГИД</span><h2>Карточки и разделы гида</h2>
-    <p>Редактируйте карточки и разделы. Изменения попадут на ТВ только после сохранения.</p>
+    <p>Редактируйте карточки и разделы. {onDirtyChange ? 'Изменения попадут на ТВ только после рассмотрения администратором.' : 'Изменения попадут на ТВ только после сохранения.'}</p>
     <form className="designer-controls" onSubmit={save}>
-      <fieldset disabled={pending}>
+      <fieldset disabled={pending || disabled}>
         <h3>Карточки гида</h3>
         {draft.guestGuide.map((item, index) => <details className="designer-guide-card" key={item.id} open={expandedCard === item.id} onToggle={event => {
           const open = event.currentTarget.open;
@@ -122,7 +124,7 @@ function Editor({ view, onSave, onRead, images }: { view: DesignerPreviewView; o
           <button type="button" disabled={index === draft.guestGuide.length - 1} onClick={() => setDraft(current => {
             const list = [...current.guestGuide]; [list[index], list[index + 1]] = [list[index + 1], list[index]]; return { ...current, guestGuide: list };
           })}>Ниже</button>
-          <button type="button" onClick={() => { if (window.confirm(`Удалить «${item.title}»? Изменения вступят в силу после сохранения.`)) setDraft(current => ({ ...current, guestGuide: current.guestGuide.filter((_, i) => i !== index) })); }}>Удалить карточку</button></div>
+          <button type="button" onClick={() => { if (window.confirm(`Удалить «${item.title}»? ${onDirtyChange ? 'На ТВ изменение попадёт после согласования.' : 'Изменения вступят в силу после сохранения.'}`)) setDraft(current => ({ ...current, guestGuide: current.guestGuide.filter((_, i) => i !== index) })); }}>Удалить карточку</button></div>
           </div>
         </details>)}
         <button type="button" onClick={addCard} disabled={draft.guestGuide.length >= 200}>Добавить карточку</button>

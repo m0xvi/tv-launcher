@@ -3,6 +3,8 @@ import type { DraftTemplate } from '../../../server/designerDraftTemplates';
 import type { DesignerPreviewImages, DesignerPreviewView } from '../../lib/designerSamplePreview';
 import { designerDraftApi } from '../../lib/designerDraftApi';
 import { DesignerSamplePreview } from './DesignerSamplePreview';
+import { DesignerAppearanceEditor, type DesignerAppearanceSave } from './DesignerAppearanceEditor';
+import { DesignerGuideEditor, type DesignerGuideSave } from './DesignerGuideEditor';
 import { readFontResponse } from '../../lib/fontBytes';
 import { tvBodyFont, tvDisplayFontFallback } from '../../lib/tvAppearanceControls';
 
@@ -56,6 +58,7 @@ function Workspace({ token, view, onUnauthorized }: { token: string; view: Desig
   const [items, setItems] = useState<DraftTemplate[]>([]); const [current, setCurrent] = useState<DraftTemplate | null>(null);
   const [form, setForm] = useState<Form>(() => formFor(view)); const [baseline, setBaseline] = useState<Form>(() => formFor(view));
   const [loading, setLoading] = useState(true); const [busy, setBusy] = useState(false); const [notice, setNotice] = useState('');
+  const [section, setSection] = useState<'content' | 'appearance' | 'guide'>('content'); const [appearanceDirty, setAppearanceDirty] = useState(false); const [guideDirty, setGuideDirty] = useState(false);
   const [fonts, setFonts] = useState<Array<{ id: string; name: string | null }>>([]);
   const [liveFonts, setLiveFonts] = useState<{ body: string | null; display: string | null }>({ body: null, display: null });
   const [fontDraft, setFontDraft] = useState<DraftTemplate['visual']['fonts']>({});
@@ -66,7 +69,7 @@ function Workspace({ token, view, onUnauthorized }: { token: string; view: Desig
   const formChanged = JSON.stringify(form) !== JSON.stringify(baseline);
   const fontChanged = JSON.stringify(fontDraft) !== JSON.stringify(current?.visual.fonts ?? {});
   const imageChanged = JSON.stringify(imageDraft) !== JSON.stringify(current?.visual.images ?? {});
-  const changed = formChanged || fontChanged || imageChanged;
+  const changed = formChanged || fontChanged || imageChanged || appearanceDirty || guideDirty;
   const valid = Boolean(form.name.trim() && form.hotel.trim()) && form.name.length <= 120 && form.hotel.length <= 120 && form.subtitle.length <= 200 && form.welcome.length <= 4000;
   useEffect(() => {
     alive.current = true; const c = new AbortController(); controller.current = c;
@@ -121,8 +124,8 @@ function Workspace({ token, view, onUnauthorized }: { token: string; view: Desig
     } catch { if (alive.current && !signal.aborted) setNotice('Не удалось загрузить библиотеку изображений. Попробуйте обновить список.'); }
   }
   function choose(next: DraftTemplate | null) {
-    if (busy || (changed && !window.confirm('Несохранённые изменения будут потеряны. Продолжить?'))) return;
-    setCurrent(next); setFontDraft({ ...(next?.visual.fonts ?? {}) }); setImageDraft({ ...(next?.visual.images ?? {}) }); const value = formFor(view, next ?? undefined); setForm(value); setBaseline(value); setNotice('');
+    if (next?.id === current?.id || busy || (changed && !window.confirm('Несохранённые изменения будут потеряны. Продолжить?'))) return;
+    setCurrent(next); setAppearanceDirty(false); setGuideDirty(false); setSection('content'); setFontDraft({ ...(next?.visual.fonts ?? {}) }); setImageDraft({ ...(next?.visual.images ?? {}) }); const value = formFor(view, next ?? undefined); setForm(value); setBaseline(value); setNotice('');
     if (next && controller.current) void fetchImages(controller.current.signal);
   }
   async function perform(action: 'save' | 'fonts' | 'images' | 'submit' | 'remove') {
@@ -156,11 +159,39 @@ function Workspace({ token, view, onUnauthorized }: { token: string; view: Desig
     } catch { if (alive.current && !c.signal.aborted) setNotice('Результат операции не подтверждён. Ваши правки остаются в форме; перед повтором проверьте список шаблонов и возможный конфликт версий.'); }
     finally { lock.current = false; if (alive.current && !c.signal.aborted) setBusy(false); }
   }
+  const saveAppearance: DesignerAppearanceSave = async (propertyId, patch, expected) => {
+    if (!current || current.status !== 'draft' || propertyId !== view.id || lock.current || !controller.current || controller.current.signal.aborted) throw new Error('Draft unavailable');
+    const previous = Object.hasOwn(current.content, 'tvAppearance') ? current.content.tvAppearance ?? null : view.tvAppearance ?? null;
+    if (JSON.stringify(previous) !== JSON.stringify(expected.tvAppearance)) throw new Error('Draft changed');
+    const c = controller.current; lock.current = true; setBusy(true);
+    try {
+      const saved = await designerDraftApi(token, c.signal, onUnauthorized).save(current.id, current.revision, current.name, { ...current.content, ...patch });
+      if (!alive.current || c.signal.aborted || saved.propertyId !== view.id || saved.id !== current.id || saved.status !== 'draft' || saved.revision <= current.revision) throw new Error('Draft unavailable');
+      setItems(old => [saved, ...old.filter(item => item.id !== saved.id)]); setCurrent(saved);
+      return { view: { ...view, ...saved.content, name: form.hotel, subtitle: form.subtitle, defaultWelcomeNote: form.welcome, id: view.id }, liveUpdate: 'draft' };
+    } finally { lock.current = false; if (alive.current && !c.signal.aborted) setBusy(false); }
+  };
+  const saveGuide: DesignerGuideSave = async (propertyId, patch, expected) => {
+    if (!current || current.status !== 'draft' || propertyId !== view.id || lock.current || !controller.current || controller.current.signal.aborted || view.guideReadOnly) throw new Error('Draft unavailable');
+    for (const field of ['guestGuide', 'customGuide'] as const) if (Object.hasOwn(patch, field)) {
+      const previous = Object.hasOwn(current.content, field) ? current.content[field] : view[field];
+      if (JSON.stringify(previous) !== JSON.stringify(expected[field])) throw new Error('Draft changed');
+    }
+    const c = controller.current; lock.current = true; setBusy(true);
+    try {
+      const saved = await designerDraftApi(token, c.signal, onUnauthorized).save(current.id, current.revision, current.name, { ...current.content, ...patch });
+      if (!alive.current || c.signal.aborted || saved.propertyId !== view.id || saved.id !== current.id || saved.status !== 'draft' || saved.revision <= current.revision) throw new Error('Draft unavailable');
+      setItems(old => [saved, ...old.filter(item => item.id !== saved.id)]); setCurrent(saved);
+      return { view: { ...view, ...saved.content, name: form.hotel, subtitle: form.subtitle, defaultWelcomeNote: form.welcome, id: view.id }, liveUpdate: 'draft' };
+    } finally { lock.current = false; if (alive.current && !c.signal.aborted) setBusy(false); }
+  };
+  const previewImages: DesignerPreviewImages = { logo: Object.hasOwn(imageDraft, 'logo') ? imageDraft.logo ?? undefined : liveImages.logo, welcome: Object.hasOwn(imageDraft, 'welcome') ? imageDraft.welcome ?? undefined : liveImages.welcome, ornament: Object.hasOwn(imageDraft, 'ornament') ? imageDraft.ornament ?? undefined : liveImages.ornament };
   return <section aria-label="Шаблоны дизайнера" className="designer-workspace">
     <h2>Шаблоны дизайнера</h2><p>Тексты, шрифты и изображения сохраняются в черновик и применяются только после рассмотрения администратором. Свободное редактирование элементов пока недоступно.</p>
     {loading && <p role="status">Загрузка шаблонов…</p>}{notice && <p role="status">{notice}</p>}
     <nav aria-label="Список шаблонов"><button type="button" disabled={loading || busy} aria-pressed={!current} onClick={() => choose(null)}>Новый шаблон</button>{items.map(item => <button type="button" key={item.id} disabled={busy} aria-pressed={current?.id === item.id} onClick={() => choose(item)}>{item.name} · {status[item.status]}</button>)}</nav>
-    <fieldset disabled={loading || busy || (current !== null && current.status !== 'draft')} className="designer-controls">
+    {current && <nav className="designer-tabs" aria-label="Редактирование шаблона"><button type="button" aria-pressed={section === 'content'} onClick={() => { setSection('content'); window.requestAnimationFrame(() => window.dispatchEvent(new window.Event('resize'))); }}>Тексты и ресурсы</button><button type="button" aria-pressed={section === 'appearance'} onClick={() => { setSection('appearance'); window.requestAnimationFrame(() => window.dispatchEvent(new window.Event('resize'))); }}>Размеры и расположение</button><button type="button" aria-pressed={section === 'guide'} onClick={() => { setSection('guide'); window.requestAnimationFrame(() => window.dispatchEvent(new window.Event('resize'))); }}>Карточки и разделы</button></nav>}
+    <div hidden={section !== 'content'}><fieldset disabled={loading || busy || (current !== null && current.status !== 'draft')} className="designer-controls">
       <label>Название шаблона<input aria-label="Название шаблона" maxLength={120} value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} /></label>
       <label>Название отеля<input aria-label="Название отеля" maxLength={120} value={form.hotel} onChange={e => setForm({ ...form, hotel: e.target.value })} /></label>
       <label>Подзаголовок<input aria-label="Подзаголовок" maxLength={200} value={form.subtitle} onChange={e => setForm({ ...form, subtitle: e.target.value })} /></label>
@@ -189,8 +220,10 @@ function Workspace({ token, view, onUnauthorized }: { token: string; view: Desig
         <button type="button" onClick={() => { if (controller.current) void fetchImages(controller.current.signal); }}>Обновить список изображений</button>{' '}
         <button type="button" disabled={!imageChanged} onClick={() => void perform('images')}>Сохранить изображения в черновик</button>
       </div>}
-      {current && <><button type="button" disabled={changed} onClick={() => void perform('submit')}>Отправить на рассмотрение</button><button type="button" disabled={changed} onClick={() => void perform('remove')}>Удалить черновик</button></>}
+      {current && <>{appearanceDirty && <p role="status">Перед отправкой сохраните изменения в разделе «Размеры и расположение».</p>}{guideDirty && <p role="status">Перед отправкой сохраните изменения карточек и разделов.</p>}<button type="button" disabled={changed} onClick={() => void perform('submit')}>Отправить на рассмотрение</button><button type="button" disabled={changed} onClick={() => void perform('remove')}>Удалить черновик</button></>}
     </fieldset>
-    <Preview token={token} selection={{ body: Object.hasOwn(fontDraft, 'body') ? fontDraft.body ?? null : liveFonts.body, display: Object.hasOwn(fontDraft, 'display') ? fontDraft.display ?? null : liveFonts.display }} images={{ logo: Object.hasOwn(imageDraft, 'logo') ? imageDraft.logo ?? undefined : liveImages.logo, welcome: Object.hasOwn(imageDraft, 'welcome') ? imageDraft.welcome ?? undefined : liveImages.welcome, ornament: Object.hasOwn(imageDraft, 'ornament') ? imageDraft.ornament ?? undefined : liveImages.ornament }} view={{ ...view, name: form.hotel, subtitle: form.subtitle, defaultWelcomeNote: form.welcome }} />
+    <Preview token={token} selection={{ body: Object.hasOwn(fontDraft, 'body') ? fontDraft.body ?? null : liveFonts.body, display: Object.hasOwn(fontDraft, 'display') ? fontDraft.display ?? null : liveFonts.display }} images={previewImages} view={{ ...view, ...current?.content, name: form.hotel, subtitle: form.subtitle, defaultWelcomeNote: form.welcome, id: view.id }} /></div>
+    {current && <div hidden={section !== 'appearance'}><DesignerAppearanceEditor key={current.id} view={{ ...view, ...current.content, name: form.hotel, subtitle: form.subtitle, defaultWelcomeNote: form.welcome, id: view.id }} onSave={saveAppearance} images={previewImages} previewFonts={{ body: Object.hasOwn(fontDraft, 'body') ? fontDraft.body ?? null : liveFonts.body, display: Object.hasOwn(fontDraft, 'display') ? fontDraft.display ?? null : liveFonts.display }} fontToken={token} onUnauthorized={onUnauthorized} onDirtyChange={setAppearanceDirty} disabled={busy || current.status !== 'draft'} /></div>}
+    {current && <div hidden={section !== 'guide'}><DesignerGuideEditor key={current.id} view={{ ...view, ...current.content, name: form.hotel, subtitle: form.subtitle, defaultWelcomeNote: form.welcome, id: view.id }} onSave={saveGuide} images={previewImages} onDirtyChange={setGuideDirty} disabled={busy || current.status !== 'draft'} /></div>}
   </section>;
 }

@@ -102,6 +102,11 @@ test('real headless browser: synthetic designer session, edits, image and logout
     await page.getByRole('button', { name: 'По размеру' }).click();
     await page.getByLabel('Размер приветственного заголовка, число').fill('56');
     await page.frameLocator('iframe[title="Образец оформления ТВ"]').locator('[data-design-element="heading"][style*="56px"]').waitFor();
+    const heading = page.frameLocator('iframe[title="Образец оформления ТВ"]').locator('[data-design-element="heading"]').first();
+    await heading.scrollIntoViewIfNeeded(); const box = await heading.boundingBox(); assert.ok(box);
+    await page.mouse.move(box.x + Math.min(30, box.width / 2), box.y + box.height / 2); await page.mouse.down();
+    await page.mouse.move(box.x + Math.min(30, box.width / 2) + 30, box.y + box.height / 2 + 12, { steps: 4 }); await page.mouse.up();
+    await page.waitForFunction(() => Number((document.querySelector<HTMLInputElement>('input[aria-label="Горизонтальный сдвиг"]'))?.value) > 0);
     assert.equal(db.getPropertyById(hotel.id)!.tvAppearance, null, 'appearance draft remains local');
     await page.getByRole('button', { name: 'Тексты', exact: true }).click();
     assert.equal(await page.getByLabel('Название отеля').inputValue(), 'Несохранённый черновик', 'switching sections preserves the text draft');
@@ -120,6 +125,7 @@ test('real headless browser: synthetic designer session, edits, image and logout
     await page.getByRole('button', { name: 'Сохранить оформление' }).click();
     await page.getByText('Оформление сохранено; обновление запрошено.', { exact: false }).waitFor();
     assert.equal(db.getPropertyById(hotel.id)!.tvAppearance?.elements.heading?.fontSize, 56);
+    assert.ok((db.getPropertyById(hotel.id)!.tvAppearance?.elements.heading?.offsetX ?? 0) > 0);
     await page.getByRole('button', { name: 'Карточки и разделы гида', exact: true }).click();
     await page.getByRole('button', { name: 'Добавить карточку', exact: true }).click();
     const guideTitle = page.getByLabel(/Название карточки \d+/).last();
