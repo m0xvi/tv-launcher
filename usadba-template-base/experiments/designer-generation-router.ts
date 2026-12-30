@@ -11,9 +11,9 @@ import { createLabLoginLimiter } from './designer-login-limiter.js';
  * coordinated restore, production migration, or mount in createApp is supplied.
  * Do not mount older JWT/unbound routers alongside this experiment.
  */
-export function createGenerationLabRouter(source: LabGenerationSource, onCommitted: (propertyId: string) => Promise<void>, encodeImage = reencodeUploadedImage, limiterClock?: () => number) {
-  if (!source || typeof source.readCurrent !== 'function' || typeof onCommitted !== 'function') throw new Error('Generation source and delivery required');
-  const policy: LabSessionPolicy = {
+export function createGenerationLabPolicy(source: LabGenerationSource): LabSessionPolicy {
+  if (!source || typeof source.readCurrent !== 'function') throw new Error('Generation source required');
+  return {
     issue: (db, userId) => issueGenerationLabSession(db, source, userId),
     verify: (db, token) => {
       if (db.isTransaction) return verifyGenerationLabSession(db, source, token);
@@ -25,6 +25,10 @@ export function createGenerationLabRouter(source: LabGenerationSource, onCommitt
     },
     revoke: (db, token) => revokeGenerationLabSession(db, source, token),
   };
+}
+export function createGenerationLabRouter(source: LabGenerationSource, onCommitted: (propertyId: string) => Promise<void>, encodeImage = reencodeUploadedImage, limiterClock?: () => number) {
+  if (typeof onCommitted !== 'function') throw new Error('Delivery required');
+  const policy = createGenerationLabPolicy(source);
   const router = express.Router();
   // Place the limiter before JSON parsing or password hashing.
   router.post('/login', createLabLoginLimiter(limiterClock));
