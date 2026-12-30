@@ -58,8 +58,10 @@ export function validateDraftVisualResources(propertyId: string, visual: DraftVi
   };
   checkFont(visual.fonts.body); checkFont(visual.fonts.display);
   checkImage(visual.images.logo, ['logo']); checkImage(visual.images.welcome, ['background']); checkImage(visual.images.checkout, ['background']); checkImage(visual.images.ornament, ['ornament']);
+  const sceneFonts = new Set<string>(); const sceneImages = new Set<string>();
   for (const scene of Object.values(visual.scenes)) for (const element of scene?.elements ?? []) {
-    checkFont(element.fontId); checkImage(element.imageId, ['logo', 'background', 'ornament'], true);
+    if (element.fontId && !sceneFonts.has(element.fontId)) { checkFont(element.fontId); sceneFonts.add(element.fontId); }
+    if (element.imageId && !sceneImages.has(element.imageId)) { checkImage(element.imageId, ['logo', 'background', 'ornament'], true); sceneImages.add(element.imageId); }
   }
 }
 export function hasVisualChanges(visual: DraftVisual): boolean {

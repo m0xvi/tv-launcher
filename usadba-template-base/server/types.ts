@@ -1,4 +1,5 @@
 import type { TvAppearance } from './tvAppearance.js';
+import type { PublishedScenes } from './designerPublishedScenes.js';
 
 export type PropertyType = 'hotel' | 'shortlet';
 
@@ -299,6 +300,8 @@ export interface WeatherForecast {
 }
 
 export interface TvPayload {
+  /** Validated, published static scenes for this room's property, if available. */
+  designerScenes?: PublishedScenes;
   property: Property;
   room: Room;
   resolvedMode: ResolvedScreenMode;

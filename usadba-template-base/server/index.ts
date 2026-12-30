@@ -9,6 +9,7 @@ import { createDesignerPilotAccountRouter } from './designerPilotAccountRouter.j
 import { reencodeUploadedImage } from './images.js';
 import { deleteUnusedPropertyFont, getPropertyFont, listPropertyFonts, storeSanitizedFont, type StoredFontInfo } from './fontStorage.js';
 import { publishedSceneUsesFont } from './designerPublishedScenes.js';
+import { getTvPublishedScenes } from './designerTvScenes.js';
 import { fontWorkerConfigured, requestSanitizedFont } from './fontSanitizer/client.js';
 import { MAX_FONT_INPUT_BYTES } from './fontSanitizer/sanitize.js';
 import crypto from 'node:crypto';
@@ -412,7 +413,9 @@ export function createApp(options: { designerPilotRouter?: (onCommitted: (proper
     const wifiSecurity = effectiveWifiSecurity(fullRoom.wifiSecurityOverride || property.wifiSecurity, wifiPassword);
     const deadline = showStay && stay ? getStayCheckoutDeadline(stay, property) : null;
 
+    const designerScenes = getTvPublishedScenes(property.id);
     return {
+      ...(designerScenes ? { designerScenes } : {}),
       property,
       room: { ...roomRest, stay: publicStay },
       resolvedMode,
