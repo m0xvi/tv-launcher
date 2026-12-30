@@ -145,3 +145,7 @@
 .designer-scene-add { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 .designer-scene-add button { padding: 9px 12px; border: 1px solid #34404c; border-radius: 8px; background: #1b2530; color: #dfe6eb; }
 @media (max-width: 1000px) { .designer-scene-editor { grid-template-columns: 1fr; } }
+.designer-visual-toolbar { margin-bottom: 20px; }
+.designer-visual-toolbar .designer-tabs { margin-bottom: 0; }
+.designer-visual-toolbar .designer-save-row button { border: 1px solid #e9bb59; background: #e9bb59; border-radius: 8px; padding: 9px 14px; color: #1c180e; font-weight: 700; }
+.designer-visual-fields { min-width: 0; margin: 0; padding: 0; border: 0; }

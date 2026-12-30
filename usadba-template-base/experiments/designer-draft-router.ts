@@ -2,7 +2,8 @@ import express from 'express';
 import { getDb, getPropertyById, logAudit } from '../server/db.js';
 import { projectStoredDesignerView } from '../server/designerGuideStorage.js';
 import { parseDesignerPatch, InvalidDesignerPatch } from '../server/designerPatch.js';
-import { createDesignerDraft, deleteDesignerDraft, listDesignerDrafts, submitDesignerDraft, updateDesignerDraft, DraftTemplateConflict, DraftTemplateInvalid, DraftTemplateNotFound } from '../server/designerDraftTemplates.js';
+import { createDesignerDraft, deleteDesignerDraft, listDesignerDrafts, submitDesignerDraft, updateDesignerDraft, updateDesignerDraftVisual, DraftTemplateConflict, DraftTemplateInvalid, DraftTemplateNotFound } from '../server/designerDraftTemplates.js';
+import { InvalidDraftVisual, parseDraftVisual, validateDraftVisualResources } from '../server/designerDraftVisual.js';
 import type { LabSessionPolicy } from './designer-session-router.js';
 
 /** Candidate router only. Do not mount alongside live-writing designer routes. */
@@ -20,7 +21,7 @@ export function createDesignerDraftRouter(verify: LabSessionPolicy['verify']) {
     if ((view.guideReadOnly && fields.some(k => k === 'guestGuide' || k === 'customGuide')) || fields.some(k => view.incompatibleLists?.includes(k as 'amenities' | 'houseRules' | 'checkoutChecklist'))) throw new DraftTemplateInvalid();
     return { content, current: view as unknown as Record<string, unknown> };
   };
-  const fail = (res: express.Response, e: unknown) => res.status(e instanceof DraftTemplateNotFound ? 404 : e instanceof DraftTemplateConflict ? 409 : e instanceof DraftTemplateInvalid || e instanceof InvalidDesignerPatch ? 400 : 503).json({ error: 'Draft unavailable' });
+  const fail = (res: express.Response, e: unknown) => res.status(e instanceof DraftTemplateNotFound ? 404 : e instanceof DraftTemplateConflict ? 409 : e instanceof DraftTemplateInvalid || e instanceof InvalidDesignerPatch || e instanceof InvalidDraftVisual ? 400 : 503).json({ error: 'Draft unavailable' });
   router.use((_, res, next) => { res.setHeader('Cache-Control', 'no-store'); res.setHeader('X-Content-Type-Options', 'nosniff'); next(); });
   const json: express.RequestHandler = (req, res, next) => {
     if (!identity(req)) { res.status(401).end(); return; }
@@ -61,12 +62,23 @@ export function createDesignerDraftRouter(verify: LabSessionPolicy['verify']) {
       logAudit({ actor: user.id, action: 'DESIGNER_DRAFT_UPDATED', propertyId: user.propertyId }); db.exec('COMMIT'); res.json(draft);
     } catch (e) { if (db.isTransaction) db.exec('ROLLBACK'); throw e; } } catch (e) { fail(res, e); }
   });
+  router.put('/drafts/:id/visual', json, (req, res) => {
+    if (!exact(req.body, ['visual', 'revision']) || typeof req.body.revision !== 'number') { res.status(400).end(); return; }
+    const db = getDb();
+    try { db.exec('BEGIN IMMEDIATE'); try {
+      const user = identity(req); if (!user) { db.exec('ROLLBACK'); res.status(401).end(); return; }
+      const visual = parseDraftVisual(req.body.visual); validateDraftVisualResources(user.propertyId, visual);
+      const draft = updateDesignerDraftVisual(db, user.propertyId, req.params.id, req.body.revision, visual);
+      logAudit({ actor: user.id, action: 'DESIGNER_DRAFT_VISUAL_UPDATED', propertyId: user.propertyId }); db.exec('COMMIT'); res.json(draft);
+    } catch (e) { if (db.isTransaction) db.exec('ROLLBACK'); throw e; } } catch (e) { fail(res, e); }
+  });
   router.post('/drafts/:id/submit', json, (req, res) => {
     if (!exact(req.body, ['revision']) || typeof req.body.revision !== 'number') { res.status(400).end(); return; }
     const db = getDb();
     try { db.exec('BEGIN IMMEDIATE'); try {
       const user = identity(req); if (!user) { db.exec('ROLLBACK'); res.status(401).end(); return; }
       const draft = submitDesignerDraft(db, user.propertyId, req.params.id, req.body.revision);
+      validateDraftVisualResources(user.propertyId, draft.visual);
       logAudit({ actor: user.id, action: 'DESIGNER_DRAFT_SUBMITTED', propertyId: user.propertyId }); db.exec('COMMIT'); res.json(draft);
     } catch (e) { if (db.isTransaction) db.exec('ROLLBACK'); throw e; } } catch (e) { fail(res, e); }
   });
