@@ -1,4 +1,5 @@
 import { validateTvAppearance } from './tvAppearance.js';
+import { readPublishedScenes } from './designerPublishedScenes.js';
 import { isAllowedGuestPackage } from './guestAppPolicy.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -963,7 +964,7 @@ export function deletePropertyPermanently(
       `SELECT id FROM media_assets WHERE property_id = ? OR room_id IN (SELECT id FROM rooms WHERE property_id = ?)`
     )
     .all(propertyId, propertyId) as Array<{ id: string }>;
-  for (const a of assets) deleteMediaAssetFile(a.id);
+  for (const a of assets) deleteMediaAssetFileInternal(a.id, propertyId);
   let deactivatedUsers = 0;
   inTransaction(() => {
     db.prepare(
@@ -2075,7 +2076,46 @@ export function checkInReservation(reservationId: string, actor = 'system'): {
 
 // ---------- MEDIA ASSETS (PROTECTED PRIVATE GUEST PHOTOS) ----------
 
+/** Check every asset sharing a filename, not just the ID used by the caller.
+ * The caller must hold a transaction; malformed scene data fails closed. */
+function isPublishedSceneFile(db: DatabaseSync, filename: string, purgedPropertyId?: string): boolean {
+  if (!db.isTransaction) throw new Error('Scene file checks require a transaction');
+  if (!db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='designer_published_scenes'").get()) return false;
+  const assets = db.prepare('SELECT id, property_id FROM media_assets WHERE filename=?').all(filename) as Array<{id: string; property_id: string | null}>;
+  const byProperty = new Map<string, Set<string>>();
+  for (const asset of assets) {
+    if (!asset.property_id || asset.property_id === purgedPropertyId) continue;
+    const ids = byProperty.get(asset.property_id) ?? new Set<string>(); ids.add(asset.id); byProperty.set(asset.property_id, ids);
+  }
+  for (const [propertyId, ids] of byProperty) {
+    try {
+      const scenes = readPublishedScenes(db, propertyId);
+      if (Object.values(scenes).some(scene => scene?.elements.some(element => element.imageId && ids.has(element.imageId)))) return true;
+    } catch { return true; }
+  }
+  return false;
+}
+
 export function createMediaAsset(input: {
+  propertyId: string | null;
+  roomId: string | null;
+  category: MediaAsset['category'];
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+  isPrivate: boolean;
+}): MediaAsset {
+  const db = getDb(); const ownTransaction = !db.isTransaction;
+  if (ownTransaction) db.exec('BEGIN IMMEDIATE');
+  try {
+    if (isPublishedSceneFile(db, input.filename)) throw new ConflictError('File is used by a published scene');
+    const asset = createMediaAssetInTransaction(input);
+    if (ownTransaction) db.exec('COMMIT');
+    return asset;
+  } catch (error) { if (ownTransaction && db.isTransaction) db.exec('ROLLBACK'); throw error; }
+}
+
+function createMediaAssetInTransaction(input: {
   propertyId: string | null;
   roomId: string | null;
   category: MediaAsset['category'];
@@ -2132,25 +2172,44 @@ export function getMediaAssetById(assetId: string): MediaAsset | null {
   };
 }
 
-export function deleteMediaAssetFile(assetIdOrUrl: string): void {
+/** Returns false when a published scene still uses the file. Private guest
+ * cleanup takes precedence if legacy data aliases a public and private file. */
+export function deleteMediaAssetFile(assetIdOrUrl: string): boolean {
+  return deleteMediaAssetFileInternal(assetIdOrUrl);
+}
+function deleteMediaAssetFileInternal(assetIdOrUrl: string, purgedPropertyId?: string): boolean {
+  const db = getDb(); const ownTransaction = !db.isTransaction;
+  if (ownTransaction) db.exec('BEGIN IMMEDIATE');
+  try {
+    const deleted = deleteMediaAssetFileInTransaction(assetIdOrUrl, purgedPropertyId);
+    if (ownTransaction) db.exec('COMMIT');
+    return deleted;
+  } catch (error) { if (ownTransaction && db.isTransaction) db.exec('ROLLBACK'); throw error; }
+}
+function deleteMediaAssetFileInTransaction(assetIdOrUrl: string, purgedPropertyId?: string): boolean {
   const db = getDb();
   let filename: string | null = null;
   let assetId: string | null = null;
+  let privateCleanup = false;
 
   if (assetIdOrUrl.startsWith('/api/media/')) {
     assetId = assetIdOrUrl.replace('/api/media/', '').split('?')[0];
     const asset = getMediaAssetById(assetId);
-    if (asset) filename = asset.filename;
+    if (asset) { filename = asset.filename; privateCleanup = asset.isPrivate; }
   } else if (assetIdOrUrl.startsWith('/uploads/')) {
     filename = path.basename(assetIdOrUrl);
+    // Legacy guest/occasion URLs lack an ID; prioritize erasure of private files.
+    privateCleanup = Boolean(db.prepare('SELECT 1 FROM media_assets WHERE filename=? AND is_private=1 AND deleted_at IS NULL').get(filename));
   } else {
     const asset = getMediaAssetById(assetIdOrUrl);
     if (asset) {
       assetId = asset.id;
       filename = asset.filename;
+      privateCleanup = asset.isPrivate;
     }
   }
 
+  if (filename && !privateCleanup && isPublishedSceneFile(db, filename, purgedPropertyId)) return false;
   if (filename) {
     const fullPath = path.join(UPLOADS_DIR, filename);
     if (fs.existsSync(fullPath)) {
@@ -2168,6 +2227,7 @@ export function deleteMediaAssetFile(assetIdOrUrl: string): void {
       assetId
     );
   }
+  return true;
 }
 
 // ---------- DEVICES & REVOCABLE DEVICE SESSIONS ----------
