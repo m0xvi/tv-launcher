@@ -28,7 +28,8 @@ test('only owned unused fonts can be deleted; selected and archived hotel fonts 
   process.env.JWT_SECRET = 'font-lifecycle-test-secret-enough-randomness';
   process.env.DEFAULT_ADMIN_PASSWORD = 'temporary-font-lifecycle-password';
   const db = await import('../server/db');
-  const { storeSanitizedFont, getPropertyFont, listPropertyFonts } = await import('../server/fontStorage');
+  const { storeSanitizedFont, getPropertyFont, listPropertyFonts, deleteUnusedPropertyFont } = await import('../server/fontStorage');
+  const { DESIGNER_PUBLISHED_SCENES_SCHEMA } = await import('../server/designerPublishedScenes');
   const { issueUserToken } = await import('../server/auth');
   const { createApp } = await import('../server/index');
   const a = db.addProperty({ name: 'Life A', type: 'hotel' }); const b = db.addProperty({ name: 'Life B', type: 'hotel' });
@@ -63,6 +64,31 @@ test('only owned unused fonts can be deleted; selected and archived hotel fonts 
     assert.throws(() => db.updateProperty(a.id, { name: 'Unrelated change' }), /unauthorized custom font/);
     assert.throws(() => db.updateProperty(a.id, { tvAppearance: { version: 1, elements: {}, customFonts: { body: foreign.id } } }), /unauthorized custom font/);
     assert.equal((await save({})).status, 200);
+    const conn = db.getDb(); conn.exec(DESIGNER_PUBLISHED_SCENES_SCHEMA);
+    const otherFont = storeSanitizedFont(a.id, sample);
+    const sceneFor = (id: string) => JSON.stringify({ home: { version: 1, elements: [{ id: 'text', kind: 'text', x: 0, y: 0, width: 10, height: 10, z: 0, visible: true, fontId: id }] } });
+    conn.prepare('INSERT INTO designer_published_scenes VALUES (?,?)').run(a.id, sceneFor(f2.id));
+    assert.equal((await remove(a.id, f2.id)).status, 409, 'scene font remains protected even when not selected globally');
+    conn.prepare('UPDATE designer_published_scenes SET scenes_json=? WHERE property_id=?').run('{bad', a.id);
+    assert.equal((await remove(a.id, otherFont.id)).status, 409, 'invalid scenes fail closed');
+    conn.prepare('UPDATE designer_published_scenes SET scenes_json=? WHERE property_id=?').run(sceneFor(f2.id), a.id);
+    const prepare = conn.prepare.bind(conn);
+    conn.prepare = ((sql: string) => {
+      const statement = prepare(sql);
+      if (!sql.includes('DELETE FROM tv_fonts')) return statement;
+      return new Proxy(statement, { get(target, key) {
+        if (key === 'run') return (...args: Parameters<typeof target.run>) => {
+          prepare('UPDATE designer_published_scenes SET scenes_json=? WHERE property_id=?').run(sceneFor(otherFont.id), a.id);
+          return target.run(...args);
+        };
+        const value = Reflect.get(target, key, target); return typeof value === 'function' ? value.bind(target) : value;
+      } });
+    }) as typeof conn.prepare;
+    try { assert.throws(() => deleteUnusedPropertyFont(a.id, otherFont.id), /Font is in use/); }
+    finally { conn.prepare = prepare; }
+    assert.ok(getPropertyFont(a.id, otherFont.id), 'changed snapshot must prevent deletion');
+    conn.prepare('DELETE FROM designer_published_scenes WHERE property_id=?').run(a.id);
+    assert.equal((await remove(a.id, otherFont.id)).status, 200);
     db.archiveProperty(a.id);
     assert.equal((await remove(a.id, f2.id)).status, 409);
     assert.equal(listPropertyFonts(a.id).length, 1);

@@ -2,6 +2,7 @@
 import crypto from 'node:crypto';
 import { ConflictError, getDb, NotFoundError, ValidationError } from './db.js';
 import { MAX_FONT_OUTPUT_BYTES, type FontSanitizeResult } from './fontSanitizer/sanitize.js';
+import { parsePublishedScenes } from './designerPublishedScenes.js';
 
 export const MAX_FONTS_PER_PROPERTY = 3;
 export const MAX_FONT_BYTES_PER_PROPERTY = 12 * 1024 * 1024;
@@ -49,6 +50,37 @@ export function getPropertyFont(propertyId: string, id: string): (StoredFontInfo
 /** Delete only an unused font belonging to this active property. The check and deletion are atomic. */
 export function deleteUnusedPropertyFont(propertyId: string, id: string): boolean {
   const db = getDb();
+  const ownTransaction = !db.isTransaction;
+  if (ownTransaction) db.exec('BEGIN IMMEDIATE');
+  try {
+    const deleted = deleteUnusedPropertyFontInTransaction(propertyId, id);
+    if (ownTransaction) db.exec('COMMIT');
+    return deleted;
+  } catch (error) {
+    if (ownTransaction && db.isTransaction) db.exec('ROLLBACK');
+    throw error;
+  }
+}
+function deleteUnusedPropertyFontInTransaction(propertyId: string, id: string): boolean {
+  const db = getDb();
+  if (!db.prepare('SELECT 1 FROM tv_fonts WHERE property_id = ? AND id = ?').get(propertyId, id)) return false;
+  // Validate the published scene snapshot and compare it again in the DELETE.
+  // This also protects standalone callers that do not already hold a write lock.
+  const hasScenes = Boolean(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='designer_published_scenes'").get());
+  let snapshot: string | null = null;
+  if (hasScenes) {
+    const row = db.prepare('SELECT scenes_json FROM designer_published_scenes WHERE property_id=?').get(propertyId) as {scenes_json: string} | undefined;
+    snapshot = row?.scenes_json ?? null;
+    if (snapshot !== null) {
+      try {
+        const scenes = parsePublishedScenes(JSON.parse(snapshot));
+        if (Object.values(scenes).some(scene => scene?.elements.some(element => element.fontId === id))) throw new ConflictError('Font is in use');
+      } catch (error) {
+        if (error instanceof ConflictError) throw error;
+        throw new ConflictError('Published scenes are invalid');
+      }
+    }
+  }
   const result = db.prepare(`
     DELETE FROM tv_fonts
     WHERE property_id = ? AND id = ? AND EXISTS (
@@ -59,7 +91,8 @@ export function deleteUnusedPropertyFont(propertyId: string, id: string): boolea
           OR json_extract(p.tv_appearance_json, '$.customFonts.display') = ? THEN 0
         ELSE 1 END
     )
-  `).run(propertyId, id, propertyId, id, id);
+    ${hasScenes ? 'AND (SELECT scenes_json FROM designer_published_scenes WHERE property_id = ?) IS ?' : ''}
+  `).run(...(hasScenes ? [propertyId, id, propertyId, id, id, propertyId, snapshot] : [propertyId, id, propertyId, id, id]));
   if (Number(result.changes) === 1) return true;
   if (!db.prepare('SELECT 1 FROM tv_fonts WHERE property_id = ? AND id = ?').get(propertyId, id)) return false;
   throw new ConflictError('Font is in use or property is archived');

@@ -31,12 +31,13 @@ function parseMap(value: unknown, allowNull: boolean): SceneChanges {
 
 /** Parse server-captured baselines or proposed per-screen changes, including removals. */
 export function parseSceneChanges(value: unknown): SceneChanges { return parseMap(value, true); }
+export function parsePublishedScenes(value: unknown): PublishedScenes { return parseMap(value, false) as PublishedScenes; }
 
 /** Requires an already authorized property. Corrupt persisted data fails closed. */
 export function readPublishedScenes(db: DatabaseSync, propertyId: string): PublishedScenes {
   const row = db.prepare('SELECT scenes_json FROM designer_published_scenes WHERE property_id=?').get(propertyId) as { scenes_json: string } | undefined;
   if (!row) return {};
-  try { return parseMap(JSON.parse(row.scenes_json), false) as PublishedScenes; }
+  try { return parsePublishedScenes(JSON.parse(row.scenes_json)); }
   catch { throw new PublishedScenesInvalid(); }
 }
 
