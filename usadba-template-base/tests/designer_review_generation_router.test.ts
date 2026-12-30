@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import express from 'express';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -16,6 +15,7 @@ const { createDesignerAccount } = await import('../server/designerAccounts');
 const { createReviewGenerationRouter } = await import('../experiments/designer-review-generation-router');
 const { createDesignerDraftAdminRouter } = await import('../experiments/designer-draft-admin-router');
 const { issueUserToken } = await import('../server/auth');
+const { createApp } = await import('../server/index');
 
 test('isolated review flow blocks live writes and applies submitted text only after admin approval', async () => {
   const hotel = db.addProperty({ name: 'Original', type: 'hotel' }); const other = db.addProperty({ name: 'Other', type: 'hotel' });
@@ -29,13 +29,16 @@ test('isolated review flow blocks live writes and applies submitted text only af
   const fontId = 'font-0123456789abcdef0123456789abcdef';
   conn.prepare('INSERT INTO tv_fonts VALUES (?,?,?,?,?)').run(fontId, hotel.id, 'font/ttf', Buffer.from('000100000000000000000000', 'hex'), 'now');
   conn.prepare('INSERT INTO designer_font_names VALUES (?,?)').run(fontId, 'Свой шрифт');
-  const deliveries: string[] = []; const app = express();
-  app.use('/api/designer', createReviewGenerationRouter({ readCurrent: () => 'gen_11111111111111111111111111111111' }));
-  app.use('/api/admin', createDesignerDraftAdminRouter(async id => { assert.equal(conn.isTransaction, false); deliveries.push(id); }));
+  const deliveries: string[] = [];
+  const app = createApp({
+    designerPilotRouter: () => createReviewGenerationRouter({ readCurrent: () => 'gen_11111111111111111111111111111111' }),
+    designerReviewAdminRouter: onCommitted => createDesignerDraftAdminRouter(async id => { assert.equal(conn.isTransaction, false); await onCommitted(id); deliveries.push(id); }),
+  }).app;
   const server = app.listen(0); await new Promise<void>(resolve => server.once('listening', resolve));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const call = (url: string, method: string, token?: string, body?: unknown) => fetch(base + url, { method, headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   try {
+    assert.deepEqual(await (await call('/api/designer/mode', 'GET')).json(), { reviewOnly: true });
     const login = await call('/api/designer/login', 'POST', undefined, { email: 'designer@invalid.test', password: 'test-password-123' }); assert.equal(login.status, 200);
     const { token } = await login.json() as { token: string };
     assert.equal((await call('/api/designer/view', 'GET', token)).status, 200);

@@ -53,41 +53,45 @@ export function createDesignerDraftRouter(verify: LabSessionPolicy['verify']) {
     } catch (e) { fail(res, e); }
   });
   router.put('/drafts/:id', json, (req, res) => {
+    const id = req.params.id; if (typeof id !== 'string') { res.status(400).end(); return; }
     if (!exact(req.body, ['name', 'content', 'revision']) || typeof req.body.revision !== 'number') { res.status(400).end(); return; }
     const db = getDb();
     try { db.exec('BEGIN IMMEDIATE'); try {
       const user = identity(req); if (!user) { db.exec('ROLLBACK'); res.status(401).end(); return; }
       const { content, current } = snapshot(user.propertyId, req.body.content);
-      const draft = updateDesignerDraft(db, user.propertyId, req.params.id, req.body.revision, req.body.name, content, current);
+      const draft = updateDesignerDraft(db, user.propertyId, id, req.body.revision, req.body.name, content, current);
       logAudit({ actor: user.id, action: 'DESIGNER_DRAFT_UPDATED', propertyId: user.propertyId }); db.exec('COMMIT'); res.json(draft);
     } catch (e) { if (db.isTransaction) db.exec('ROLLBACK'); throw e; } } catch (e) { fail(res, e); }
   });
   router.put('/drafts/:id/visual', json, (req, res) => {
+    const id = req.params.id; if (typeof id !== 'string') { res.status(400).end(); return; }
     if (!exact(req.body, ['visual', 'revision']) || typeof req.body.revision !== 'number') { res.status(400).end(); return; }
     const db = getDb();
     try { db.exec('BEGIN IMMEDIATE'); try {
       const user = identity(req); if (!user) { db.exec('ROLLBACK'); res.status(401).end(); return; }
       const visual = parseDraftVisual(req.body.visual); validateDraftVisualResources(user.propertyId, visual);
-      const draft = updateDesignerDraftVisual(db, user.propertyId, req.params.id, req.body.revision, visual);
+      const draft = updateDesignerDraftVisual(db, user.propertyId, id, req.body.revision, visual);
       logAudit({ actor: user.id, action: 'DESIGNER_DRAFT_VISUAL_UPDATED', propertyId: user.propertyId }); db.exec('COMMIT'); res.json(draft);
     } catch (e) { if (db.isTransaction) db.exec('ROLLBACK'); throw e; } } catch (e) { fail(res, e); }
   });
   router.post('/drafts/:id/submit', json, (req, res) => {
+    const id = req.params.id; if (typeof id !== 'string') { res.status(400).end(); return; }
     if (!exact(req.body, ['revision']) || typeof req.body.revision !== 'number') { res.status(400).end(); return; }
     const db = getDb();
     try { db.exec('BEGIN IMMEDIATE'); try {
       const user = identity(req); if (!user) { db.exec('ROLLBACK'); res.status(401).end(); return; }
-      const draft = submitDesignerDraft(db, user.propertyId, req.params.id, req.body.revision);
+      const draft = submitDesignerDraft(db, user.propertyId, id, req.body.revision);
       validateDraftVisualResources(user.propertyId, draft.visual);
       logAudit({ actor: user.id, action: 'DESIGNER_DRAFT_SUBMITTED', propertyId: user.propertyId }); db.exec('COMMIT'); res.json(draft);
     } catch (e) { if (db.isTransaction) db.exec('ROLLBACK'); throw e; } } catch (e) { fail(res, e); }
   });
   router.delete('/drafts/:id', json, (req, res) => {
+    const id = req.params.id; if (typeof id !== 'string') { res.status(400).end(); return; }
     if (!exact(req.body, ['revision']) || typeof req.body.revision !== 'number') { res.status(400).end(); return; }
     const db = getDb();
     try { db.exec('BEGIN IMMEDIATE'); try {
       const user = identity(req); if (!user) { db.exec('ROLLBACK'); res.status(401).end(); return; }
-      deleteDesignerDraft(db, user.propertyId, req.params.id, req.body.revision);
+      deleteDesignerDraft(db, user.propertyId, id, req.body.revision);
       logAudit({ actor: user.id, action: 'DESIGNER_DRAFT_DELETED', propertyId: user.propertyId }); db.exec('COMMIT'); res.json({ ok: true });
     } catch (e) { if (db.isTransaction) db.exec('ROLLBACK'); throw e; } } catch (e) { fail(res, e); }
   });

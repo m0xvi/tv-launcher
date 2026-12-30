@@ -20,7 +20,7 @@ COPY server ./server
 COPY db ./db
 COPY scripts ./scripts
 # Pilot code is present but not mounted unless the explicit runtime option is set.
-COPY experiments/designer-generation-router.ts experiments/designer-session-router.ts experiments/designer-session-media-router.ts experiments/designer-session-font-router.ts experiments/designer-session-generation.ts experiments/designer-session-service.ts experiments/designer-login-limiter.ts experiments/designer-session-schema-candidate.sql experiments/designer-session-generation-candidate.sql ./experiments/
+COPY experiments/designer-generation-router.ts experiments/designer-review-generation-router.ts experiments/designer-draft-router.ts experiments/designer-draft-admin-router.ts experiments/designer-session-router.ts experiments/designer-session-media-router.ts experiments/designer-session-font-router.ts experiments/designer-session-generation.ts experiments/designer-session-service.ts experiments/designer-login-limiter.ts experiments/designer-session-schema-candidate.sql experiments/designer-session-generation-candidate.sql ./experiments/
 
 RUN mkdir -p /app/data/uploads
 EXPOSE 3001

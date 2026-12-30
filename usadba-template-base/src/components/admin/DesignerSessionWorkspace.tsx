@@ -2,6 +2,27 @@ import { useEffect, useRef, useState } from 'react';
 import { DesignerSessionError, loginDesigner, logoutDesigner } from '../../lib/designerSessionApi';
 import { ArrowRight, ChevronLeft, LockKeyhole, LogOut, Palette, Tv } from 'lucide-react';
 import { DesignerTextWorkspace } from './DesignerTextWorkspace';
+import { DesignerDraftTextWorkspace } from './DesignerDraftTextWorkspace';
+import { fetchDesignerView } from '../../lib/designerApi';
+import { fetchDesignerReviewMode } from '../../lib/designerMode';
+import type { DesignerPreviewView } from '../../lib/designerSamplePreview';
+
+function ActiveDesignerWorkspace({ token, onUnauthorized }: { token: string; onUnauthorized: () => void }) {
+  const [state, setState] = useState<{ mode: 'loading' | 'legacy' | 'error' } | { mode: 'review'; view: DesignerPreviewView }>({ mode: 'loading' });
+  const unauthorized = useRef(onUnauthorized); unauthorized.current = onUnauthorized;
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetchDesignerReviewMode(controller.signal).then(async review => {
+      if (!review) { if (!controller.signal.aborted) setState({ mode: 'legacy' }); return; }
+      const view = await fetchDesignerView(token, controller.signal, () => unauthorized.current());
+      if (!controller.signal.aborted) setState({ mode: 'review', view });
+    }).catch(() => { if (!controller.signal.aborted) setState({ mode: 'error' }); });
+    return () => controller.abort();
+  }, [token]);
+  if (state.mode === 'legacy') return <DesignerTextWorkspace token={token} onUnauthorized={onUnauthorized} />;
+  if (state.mode === 'review') return <DesignerDraftTextWorkspace token={token} view={state.view} onUnauthorized={onUnauthorized} />;
+  return state.mode === 'error' ? <p role="alert">Не удалось определить режим работы дизайнера. Перезагрузите страницу и проверьте соединение.</p> : <p role="status">Загрузка…</p>;
+}
 
 type Phase = 'signedOut' | 'signingIn' | 'active' | 'signingOut' | 'logoutFailed';
 const TIMEOUT_MS = 10_000;
@@ -90,7 +111,7 @@ export function DesignerSessionWorkspace() {
         </div>
       </div>
     </header>
-    <DesignerTextWorkspace key={token} token={token} onUnauthorized={() => unauthorized(token)} />
+    <ActiveDesignerWorkspace key={token} token={token} onUnauthorized={() => unauthorized(token)} />
   </main>;
   if (phase === 'signingOut') return <main className="designer-auth"><div className="designer-auth-card"><p role="status">Завершение сеанса…</p></div></main>;
   if (phase === 'logoutFailed') return <main className="designer-auth"><div className="designer-auth-card designer-controls">
@@ -101,7 +122,7 @@ export function DesignerSessionWorkspace() {
   return <main className="designer-auth">
     <div className="designer-auth-card">
       <div className="designer-auth-brand"><span className="designer-brand-icon"><Tv size={22} /></span><div><strong>Smart Hotel TV</strong><span>Управление оформлением</span></div></div>
-      <div className="designer-auth-heading"><span className="designer-eyebrow"><Palette size={14} /> КАБИНЕТ ДИЗАЙНЕРА</span><h1>Рады вас видеть</h1><p>Войдите, чтобы настроить оформление экранов вашего объекта.</p><p className="designer-pilot-note">Пилотная версия · сохранённые изменения применяются к подключённому объекту.</p>{typeof window !== 'undefined' && window.location.protocol !== 'https:' && <p className="designer-security-note" role="note">Незащищённое соединение HTTP: пароль передаётся открытым текстом и может быть перехвачен. Не используйте реальные пароли; для работы настройте HTTPS.</p>}</div>
+      <div className="designer-auth-heading"><span className="designer-eyebrow"><Palette size={14} /> КАБИНЕТ ДИЗАЙНЕРА</span><h1>Рады вас видеть</h1><p>Войдите, чтобы настроить оформление экранов вашего объекта.</p><p className="designer-pilot-note">Пилотная версия · режим сохранения зависит от настроек сервера.</p>{typeof window !== 'undefined' && window.location.protocol !== 'https:' && <p className="designer-security-note" role="note">Незащищённое соединение HTTP: пароль передаётся открытым текстом и может быть перехвачен. Не используйте реальные пароли; для работы настройте HTTPS.</p>}</div>
       {notice && <p className="designer-notice designer-notice-error" role="alert">{notice}</p>}
       <form className="designer-controls designer-auth-form" onSubmit={event => void signIn(event)}>
         <fieldset disabled={phase === 'signingIn'}>

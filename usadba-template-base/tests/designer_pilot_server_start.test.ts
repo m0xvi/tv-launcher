@@ -45,7 +45,7 @@ test('explicit pilot startup serves synthetic requests, invalidates old sessions
     catch (error) { if (conn.isTransaction) conn.exec('ROLLBACK'); throw error; }
     db.resetDbConnection();
     const port = await reservePort();
-    const env = { ...process.env, NODE_ENV: 'test', PORT: String(port), DESIGNER_PILOT_ENABLED: '1', TRUST_PROXY: '' };
+    const env = { ...process.env, NODE_ENV: 'test', PORT: String(port), DESIGNER_PILOT_ENABLED: '1', DESIGNER_REVIEW_ONLY: '0', TRUST_PROXY: '' };
     const start = () => spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], { cwd: process.cwd(), env, stdio: ['ignore', 'pipe', 'pipe'] });
     child = start(); await waitReady(child);
     const base = `http://127.0.0.1:${port}`;
@@ -64,6 +64,18 @@ test('explicit pilot startup serves synthetic requests, invalidates old sessions
     assert.equal(fs.existsSync(`${file}.designer-pilot.lock`), false, 'normal SIGTERM releases the pilot lock');
     child = start(); await waitReady(child);
     assert.equal((await fetch(`${base}/api/designer/view`, { headers: { Authorization: `Bearer ${token}` } })).status, 401, 'restart revokes the previous session');
+    await stopped(child); child = undefined;
+    const startReview = () => spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], { cwd: process.cwd(), env: { ...env, DESIGNER_REVIEW_ONLY: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
+    child = startReview(); await waitReady(child);
+    assert.deepEqual(await (await fetch(`${base}/api/designer/mode`)).json(), { reviewOnly: true });
+    const reviewLogin = await fetch(`${base}/api/designer/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'designer@invalid.test', password: 'synthetic-designer-password' }) });
+    assert.equal(reviewLogin.status, 200); const reviewToken = (await reviewLogin.json() as {token: string}).token;
+    assert.equal((await fetch(`${base}/api/designer/drafts`, { headers: { Authorization: `Bearer ${reviewToken}` } })).status, 200);
+    assert.equal((await fetch(`${base}/api/designer/view`, { method: 'PUT', headers: { Authorization: `Bearer ${reviewToken}`, 'Content-Type': 'application/json' }, body: '{}' })).status, 404);
+    await stopped(child); child = undefined;
+    duplicate = start(); duplicate.stdout!.resume(); duplicate.stderr!.resume();
+    const [legacyCode] = await once(duplicate, 'exit'); assert.notEqual(legacyCode, 0, 'review database cannot restart with direct designer writes');
+    child = startReview(); await waitReady(child);
     child.kill('SIGKILL'); await once(child, 'exit'); child = undefined;
     assert.equal(fs.existsSync(`${file}.designer-pilot.lock`), true, 'a crash leaves the lock for operator review');
     duplicate = start(); duplicate.stdout!.resume(); duplicate.stderr!.resume();

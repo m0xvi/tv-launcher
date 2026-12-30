@@ -1,4 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { fetchDesignerReviewMode } from '../../lib/designerMode';
+import { listDesignerDraftReviews, reviewDesignerDraft } from '../../lib/designerDraftReviewApi';
+import { DesignerDraftReviewPanel } from './DesignerDraftReviewPanel';
 import { Clock, Layers, Plus, Sparkles, Trash2 } from 'lucide-react';
 import type {
   DisplayTemplate,
@@ -83,6 +86,13 @@ export function TemplatesPanel({
   const [ovrHours, setOvrHours] = useState('2');
 
   const [busy, setBusy] = useState(false);
+  const [reviewMode, setReviewMode] = useState(false);
+  useEffect(() => {
+    if (!canEdit) { setReviewMode(false); return; }
+    const controller = new AbortController();
+    void fetchDesignerReviewMode(controller.signal).then(value => { if (!controller.signal.aborted) setReviewMode(value); }).catch(() => { if (!controller.signal.aborted) setReviewMode(false); });
+    return () => controller.abort();
+  }, [canEdit]);
 
   async function handleCreateTemplate(e: React.FormEvent) {
     e.preventDefault();
@@ -179,6 +189,7 @@ export function TemplatesPanel({
 
   return (
     <div className="space-y-8">
+      {canEdit && reviewMode && <DesignerDraftReviewPanel propertyId={property.id} list={listDesignerDraftReviews} review={reviewDesignerDraft} />}
       {/* Display Templates Section */}
       <div className="space-y-4">
         <div>

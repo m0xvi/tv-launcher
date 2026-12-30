@@ -185,7 +185,8 @@ const LOGIN_MAX_FAILURES = 10;
 
 // Injection point for isolated pilot integration tests only. The normal server
 // does not supply a router or expose designer endpoints; this is not a runtime flag.
-export function createApp(options: { designerPilotRouter?: (onCommitted: (propertyId: string) => Promise<void>) => express.Router } = {}) {
+export function createApp(options: { designerPilotRouter?: (onCommitted: (propertyId: string) => Promise<void>) => express.Router; designerReviewAdminRouter?: (onCommitted: (propertyId: string) => Promise<void>) => express.Router } = {}) {
+  if (options.designerReviewAdminRouter && !options.designerPilotRouter) throw new Error('Review mode requires designer router');
   const app = express();
   // Behind a proxy, req.ip must be the visitor's address or the login lockout is shared (config-check.ts).
   const trustProxy = trustProxySetting(process.env);
@@ -207,8 +208,10 @@ export function createApp(options: { designerPilotRouter?: (onCommitted: (proper
   // The candidate owns its parsers and must be installed before the general
   // parser. This hook has no effect unless code explicitly injects a router.
   if (options.designerPilotRouter) {
+    app.get('/api/designer/mode', (_req, res) => { res.setHeader('Cache-Control', 'no-store'); res.json({ reviewOnly: Boolean(options.designerReviewAdminRouter) }); });
     app.use('/api/designer', options.designerPilotRouter(broadcastPropertyUpdate));
     app.use('/api/admin/designer-accounts', createDesignerPilotAccountRouter());
+    if (options.designerReviewAdminRouter) app.use('/api/admin', options.designerReviewAdminRouter(broadcastPropertyUpdate));
   }
   const jsonBody = express.json({ limit: '10mb' });
   app.use((req, res, next) => {
@@ -2304,8 +2307,10 @@ if (isMainModule) {
   const PORT = Number(process.env.PORT || 3001);
   for (const warning of productionConfigWarnings(process.env)) console.warn(`[config] ${warning}`);
   const pilotFlag = process.env.DESIGNER_PILOT_ENABLED || '0';
-  if (pilotFlag !== '0' && pilotFlag !== '1') throw new Error('Invalid designer pilot configuration');
+  const reviewFlag = process.env.DESIGNER_REVIEW_ONLY || '0';
+  if ((pilotFlag !== '0' && pilotFlag !== '1') || (reviewFlag !== '0' && reviewFlag !== '1') || (reviewFlag === '1' && pilotFlag !== '1')) throw new Error('Invalid designer pilot configuration');
   let designerPilotRouter: NonNullable<Parameters<typeof createApp>[0]>['designerPilotRouter'];
+  let designerReviewAdminRouter: NonNullable<Parameters<typeof createApp>[0]>['designerReviewAdminRouter'];
   let pilotRelease: (() => void) | undefined;
   const database = process.env.DB_PATH ? path.resolve(process.env.DB_PATH) : path.resolve(process.cwd(), 'data/hotel-tv.db');
   if (pilotFlag === '0' && fs.existsSync(database)) {
@@ -2316,13 +2321,28 @@ if (isMainModule) {
   if (pilotFlag === '1') {
     if (trustProxySetting(process.env) !== false) throw new Error('Designer pilot requires direct connections');
     const { prepareDesignerPilotRuntime } = await import('./designerPilotRuntime.js');
-    const { createGenerationLabRouter } = await import('../experiments/designer-generation-router.js');
-    const runtime = prepareDesignerPilotRuntime(database, path.resolve(process.cwd(), 'db/migrations'), getDb);
+    const migrations = path.resolve(process.cwd(), 'db/migrations');
+    const runtime = prepareDesignerPilotRuntime(database, migrations, getDb);
+    try {
+      if (reviewFlag === '1') {
+        const { migrateDesignerDraftSchema } = await import('./designerRoleMigrationPilot.js');
+        const { createReviewGenerationRouter } = await import('../experiments/designer-review-generation-router.js');
+        const { createDesignerDraftAdminRouter } = await import('../experiments/designer-draft-admin-router.js');
+        migrateDesignerDraftSchema(getDb(), migrations);
+        designerPilotRouter = () => createReviewGenerationRouter(runtime.source);
+        designerReviewAdminRouter = onCommitted => createDesignerDraftAdminRouter(onCommitted);
+      } else {
+        // A database prepared for review-only mode must not silently return to
+        // a server that permits direct designer writes.
+        if (getDb().prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='designer_draft_templates'").get()) throw new Error('Review mode required for this database');
+        const { createGenerationLabRouter } = await import('../experiments/designer-generation-router.js');
+        designerPilotRouter = onCommitted => createGenerationLabRouter(runtime.source, onCommitted);
+      }
+    } catch (error) { runtime.release(); throw error; }
     pilotRelease = runtime.release;
     process.once('exit', runtime.release);
-    designerPilotRouter = onCommitted => createGenerationLabRouter(runtime.source, onCommitted);
   }
-  const { app, broadcastRoomUpdate, announceDeviceStatus } = createApp({ designerPilotRouter });
+  const { app, broadcastRoomUpdate, announceDeviceStatus } = createApp({ designerPilotRouter, designerReviewAdminRouter });
   // Erase personal data of guests whose stays ended before erase-at-checkout (DEC-031).
   const erasedPastGuests = erasePastGuests();
   if (erasedPastGuests > 0) console.log(`Erased personal data of ${erasedPastGuests} past guest(s)`);
