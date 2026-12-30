@@ -29,6 +29,8 @@ test('isolated review flow blocks live writes and applies submitted text only af
   const fontId = 'font-0123456789abcdef0123456789abcdef';
   conn.prepare('INSERT INTO tv_fonts VALUES (?,?,?,?,?)').run(fontId, hotel.id, 'font/ttf', Buffer.from('000100000000000000000000', 'hex'), 'now');
   conn.prepare('INSERT INTO designer_font_names VALUES (?,?)').run(fontId, 'Свой шрифт');
+  const foreignFont = 'font-11111111111111111111111111111111';
+  conn.prepare('INSERT INTO tv_fonts VALUES (?,?,?,?,?)').run(foreignFont, other.id, 'font/ttf', Buffer.from('000100000000000000000000', 'hex'), 'now');
   const deliveries: string[] = [];
   const app = createApp({
     designerPilotRouter: () => createReviewGenerationRouter({ readCurrent: () => 'gen_11111111111111111111111111111111' }),
@@ -37,15 +39,32 @@ test('isolated review flow blocks live writes and applies submitted text only af
   const server = app.listen(0); await new Promise<void>(resolve => server.once('listening', resolve));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const call = (url: string, method: string, token?: string, body?: unknown) => fetch(base + url, { method, headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  const nativeFetch = globalThis.fetch; const oldEnabled = process.env.FONT_UPLOADS_ENABLED; const oldWorker = process.env.FONT_WORKER_TOKEN;
+  process.env.FONT_UPLOADS_ENABLED = '1'; process.env.FONT_WORKER_TOKEN = 'a'.repeat(64);
+  let sanitized = 0;
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    if (String(input) === 'http://font-worker:9081/sanitize') { sanitized++; return new Response(new Uint8Array(Buffer.from('000100000000000000000000', 'hex')), { headers: { 'Content-Type': 'font/ttf' } }); }
+    return nativeFetch(input, init);
+  }) as typeof fetch;
   try {
     assert.deepEqual(await (await call('/api/designer/mode', 'GET')).json(), { reviewOnly: true });
     const login = await call('/api/designer/login', 'POST', undefined, { email: 'designer@invalid.test', password: 'test-password-123' }); assert.equal(login.status, 200);
     const { token } = await login.json() as { token: string };
     assert.equal((await call('/api/designer/view', 'GET', token)).status, 200);
     const before = db.getPropertyById(hotel.id)!;
-    for (const [method, route] of [['PUT', '/view'], ['PUT', '/selection/logo'], ['POST', '/images/logo'], ['POST', '/fonts'], ['PUT', '/fonts/selection'], ['DELETE', `/fonts/${fontId}`], ['PUT', `/fonts/${fontId}/name`], ['PATCH', '/view'], ['PUT', '/VIEW/']] as const) {
+    for (const [method, route] of [['PUT', '/view'], ['PUT', '/selection/logo'], ['POST', '/images/logo'], ['PUT', '/fonts/selection'], ['DELETE', `/fonts/${fontId}`], ['PATCH', '/view'], ['PUT', '/VIEW/']] as const) {
       assert.equal((await call(`/api/designer${route}`, method, token, {})).status, 404, `${method} ${route} must be blocked`);
     }
+    assert.equal((await call('/api/designer/fonts', 'GET')).status, 401);
+    const fontList = await (await call('/api/designer/fonts', 'GET', token)).json() as { fonts: Array<{id: string; name: string}> };
+    assert.equal(fontList.fonts[0].name, 'Свой шрифт');
+    assert.equal((await call(`/api/designer/fonts/${fontId}`, 'GET', token)).status, 200);
+    assert.equal((await call(`/api/designer/fonts/${foreignFont}`, 'GET', token)).status, 404);
+    assert.equal((await call(`/api/designer/fonts/${foreignFont}/name`, 'PUT', token, { name: 'Чужой', expected: null })).status, 404);
+    const upload = await fetch(`${base}/api/designer/fonts`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/octet-stream' }, body: new Uint8Array(12) });
+    assert.equal(upload.status, 201); assert.equal(sanitized, 1);
+    const uploaded = await upload.json() as { id: string };
+    assert.equal((await call(`/api/designer/fonts/${uploaded.id}/name`, 'PUT', token, { name: 'Новый шрифт', expected: null })).status, 200);
     assert.deepEqual(db.getPropertyById(hotel.id), before); assert.deepEqual(deliveries, []);
     const create = await call('/api/designer/drafts', 'POST', token, { name: 'Черновик', content: { name: 'Proposed' } }); assert.equal(create.status, 201);
     const created = await create.json() as { id: string; revision: number; baseline: { name: string } }; assert.equal(created.baseline.name, 'Original');
@@ -66,5 +85,10 @@ test('isolated review flow blocks live writes and applies submitted text only af
     assert.equal((conn.prepare('SELECT display_name FROM designer_font_names WHERE font_id=?').get(fontId) as { display_name: string }).display_name, 'Свой шрифт');
     assert.equal((await call('/api/designer/logout', 'POST', token)).status, 204);
     assert.equal((await call('/api/designer/drafts', 'GET', token)).status, 401);
-  } finally { await new Promise<void>(resolve => server.close(() => resolve())); db.resetDbConnection(); fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally {
+    globalThis.fetch = nativeFetch;
+    if (oldEnabled === undefined) delete process.env.FONT_UPLOADS_ENABLED; else process.env.FONT_UPLOADS_ENABLED = oldEnabled;
+    if (oldWorker === undefined) delete process.env.FONT_WORKER_TOKEN; else process.env.FONT_WORKER_TOKEN = oldWorker;
+    await new Promise<void>(resolve => server.close(() => resolve())); db.resetDbConnection(); fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

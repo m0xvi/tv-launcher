@@ -3,9 +3,23 @@ import { DesignerSessionError, loginDesigner, logoutDesigner } from '../../lib/d
 import { ArrowRight, ChevronLeft, LockKeyhole, LogOut, Palette, Tv } from 'lucide-react';
 import { DesignerTextWorkspace } from './DesignerTextWorkspace';
 import { DesignerDraftTextWorkspace } from './DesignerDraftTextWorkspace';
+import { DesignerFontEditor } from './DesignerFontEditor';
 import { fetchDesignerView } from '../../lib/designerApi';
 import { fetchDesignerReviewMode } from '../../lib/designerMode';
 import type { DesignerPreviewView } from '../../lib/designerSamplePreview';
+
+function ReviewDesignerWorkspace({ token, view, onUnauthorized }: { token: string; view: DesignerPreviewView; onUnauthorized: () => void }) {
+  const [tab, setTab] = useState<'drafts' | 'fonts'>('drafts'); const [fontsOpened, setFontsOpened] = useState(false);
+  const select = (next: 'drafts' | 'fonts') => {
+    if (next === 'fonts') setFontsOpened(true);
+    setTab(next); window.requestAnimationFrame(() => window.dispatchEvent(new window.Event('resize')));
+  };
+  return <div className="designer-workspace">
+    <nav className="designer-tabs" aria-label="Разделы кабинета"><button type="button" aria-pressed={tab === 'drafts'} onClick={() => select('drafts')}>Шаблоны</button><button type="button" aria-pressed={tab === 'fonts'} onClick={() => select('fonts')}>Библиотека шрифтов</button></nav>
+    <div hidden={tab !== 'drafts'}><DesignerDraftTextWorkspace token={token} view={view} onUnauthorized={onUnauthorized} /></div>
+    <div hidden={tab !== 'fonts'}>{fontsOpened && <DesignerFontEditor token={token} view={view} onUnauthorized={onUnauthorized} libraryOnly />}</div>
+  </div>;
+}
 
 function ActiveDesignerWorkspace({ token, onUnauthorized }: { token: string; onUnauthorized: () => void }) {
   const [state, setState] = useState<{ mode: 'loading' | 'legacy' | 'error' } | { mode: 'review'; view: DesignerPreviewView }>({ mode: 'loading' });
@@ -20,7 +34,7 @@ function ActiveDesignerWorkspace({ token, onUnauthorized }: { token: string; onU
     return () => controller.abort();
   }, [token]);
   if (state.mode === 'legacy') return <DesignerTextWorkspace token={token} onUnauthorized={onUnauthorized} />;
-  if (state.mode === 'review') return <DesignerDraftTextWorkspace token={token} view={state.view} onUnauthorized={onUnauthorized} />;
+  if (state.mode === 'review') return <ReviewDesignerWorkspace token={token} view={state.view} onUnauthorized={onUnauthorized} />;
   return state.mode === 'error' ? <p role="alert">Не удалось определить режим работы дизайнера. Перезагрузите страницу и проверьте соединение.</p> : <p role="status">Загрузка…</p>;
 }
 

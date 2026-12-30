@@ -29,6 +29,9 @@ test('connected designer and administrator interfaces review a text draft end to
   assert.equal(applyDesignerRolePilot(conn, migrations, { enabled: true, isolatedCopyConfirmed: true, includeSessionSchema: true }).ok, true);
   conn.exec('BEGIN IMMEDIATE'); createDesignerFontNamesSchema(conn); conn.exec('COMMIT'); migrateDesignerDraftSchema(conn, migrations);
   createDesignerAccount(manager.id, hotel.id, { email: 'designer@invalid.test', name: 'Designer', password: 'test-password-123' });
+  const fontId = 'font-0123456789abcdef0123456789abcdef';
+  conn.prepare('INSERT INTO tv_fonts VALUES (?,?,?,?,?)').run(fontId, hotel.id, 'font/ttf', Buffer.from('000100000000000000000000', 'hex'), 'now');
+  conn.prepare('INSERT INTO designer_font_names VALUES (?,?)').run(fontId, 'Прежний шрифт');
   const app = createApp({ designerPilotRouter: () => createReviewGenerationRouter({ readCurrent: () => 'gen_11111111111111111111111111111111' }), designerReviewAdminRouter: onCommitted => createDesignerDraftAdminRouter(onCommitted) }).app;
   const server = app.listen(0); await new Promise<void>(resolve => server.once('listening', resolve));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -50,6 +53,12 @@ test('connected designer and administrator interfaces review a text draft end to
     await until(() => !!input('Название шаблона'));
     await until(() => !win.document.querySelector('fieldset')!.disabled);
     await set('Название шаблона', 'Осенний'); await set('Название отеля', 'Обновлённый отель');
+    await click('Библиотека шрифтов'); await until(() => win.document.body.textContent!.includes('Прежний шрифт'));
+    assert.equal(button('Применить'), undefined); assert.equal(button('Удалить'), undefined);
+    await click('Переименовать'); await set('Название шрифта 1', 'Новый шрифт'); await click('Сохранить название');
+    await until(() => win.document.body.textContent!.includes('Название шрифта сохранено'));
+    assert.equal((conn.prepare('SELECT display_name FROM designer_font_names WHERE font_id=?').get(fontId) as { display_name: string }).display_name, 'Новый шрифт');
+    await click('Шаблоны'); assert.equal(input('Название отеля')!.value, 'Обновлённый отель');
     await click('Сохранить черновик'); await until(() => !!button('Отправить на рассмотрение'));
     assert.equal(db.getPropertyById(hotel.id)!.name, 'Исходный отель');
     await click('Отправить на рассмотрение'); await until(() => win.document.body.textContent!.includes('Шаблон отправлен на рассмотрение'));
