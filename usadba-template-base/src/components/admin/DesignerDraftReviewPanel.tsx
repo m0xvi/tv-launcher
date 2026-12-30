@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DraftTemplate } from '../../../server/designerDraftTemplates';
 
-type ReviewDraft = Pick<DraftTemplate, 'id' | 'name' | 'status' | 'revision' | 'updatedAt' | 'content' | 'baseline' | 'visual'>;
+type ReviewDraft = Pick<DraftTemplate, 'id' | 'name' | 'status' | 'revision' | 'updatedAt' | 'content' | 'baseline' | 'visual' | 'fontBaseline'>;
 type Result = { draft: ReviewDraft; liveUpdate: 'requested' | 'failed' | 'not_requested' };
 type Props = {
   propertyId: string;
@@ -12,7 +12,7 @@ const labels: Record<string, string> = {
   name: 'Название объекта', subtitle: 'Подзаголовок', locationLabel: 'Местоположение', logoText: 'Текст логотипа', accentColor: 'Основной цвет', fontTheme: 'Тема шрифтов', tvAppearance: 'Оформление экрана', defaultWelcomeNote: 'Приветствие', farewellMessage: 'Прощание', checkoutChecklist: 'Памятка при выезде', amenities: 'Удобства', houseRules: 'Правила', guestGuide: 'Гид', customGuide: 'Разделы гида', showWeather: 'Показывать погоду', showAmenities: 'Показывать удобства', showHouseRules: 'Показывать правила',
 };
 const describe = (value: unknown) => typeof value === 'string' ? value || '—' : value === undefined ? '—' : JSON.stringify(value, null, 2);
-const visualChanges = (draft: ReviewDraft) => Object.keys(draft.visual.scenes).length > 0 || Object.keys(draft.visual.fonts).length > 0 || Object.keys(draft.visual.images).length > 0;
+const visualChanges = (draft: ReviewDraft) => Object.keys(draft.visual.scenes).length > 0 || Object.keys(draft.visual.images).length > 0 || JSON.stringify(Object.keys(draft.visual.fonts).sort()) !== JSON.stringify(Object.keys(draft.fontBaseline ?? {}).sort());
 
 /** Candidate review UI. Mount only with the corresponding scoped review API. */
 export function DesignerDraftReviewPanel({ propertyId, list, review }: Props) {
@@ -58,6 +58,7 @@ export function DesignerDraftReviewPanel({ propertyId, list, review }: Props) {
       <h3>{draft.name}</h3><p>Версия {draft.revision} · {draft.updatedAt}</p>
       <table><thead><tr><th>Настройка</th><th>Было при подготовке</th><th>Предлагается</th></tr></thead><tbody>
         {Object.entries(draft.content).map(([key, value]) => <tr key={key}><th scope="row">{labels[key] ?? key}</th><td><pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{describe((draft.baseline as Record<string, unknown>)[key])}</pre></td><td><pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{describe(value)}</pre></td></tr>)}
+        {(['body', 'display'] as const).filter(slot => Object.hasOwn(draft.visual.fonts, slot)).map(slot => <tr key={`font-${slot}`}><th scope="row">{slot === 'body' ? 'Основной шрифт' : 'Шрифт заголовков'}</th><td>{Object.hasOwn(draft.fontBaseline ?? {}, slot) ? draft.fontBaseline?.[slot] ?? 'Встроенный' : 'Неизвестно'}</td><td>{draft.visual.fonts[slot] ?? 'Встроенный'}</td></tr>)}
       </tbody></table>
       {visualChanges(draft) && <p role="note">Предложение содержит визуальные изменения. Их одобрение пока недоступно; можно отклонить предложение.</p>}
       {draft.status === 'submitted' && <div><button type="button" disabled={busy || visualChanges(draft)} onClick={() => void decide('approve')}>Одобрить и применить</button>{' '}<button type="button" disabled={busy} onClick={() => void decide('reject')}>Отклонить</button></div>}

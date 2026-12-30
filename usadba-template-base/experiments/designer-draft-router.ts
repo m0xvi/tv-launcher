@@ -4,6 +4,7 @@ import { projectStoredDesignerView } from '../server/designerGuideStorage.js';
 import { parseDesignerPatch, InvalidDesignerPatch } from '../server/designerPatch.js';
 import { createDesignerDraft, deleteDesignerDraft, listDesignerDrafts, submitDesignerDraft, updateDesignerDraft, updateDesignerDraftVisual, DraftTemplateConflict, DraftTemplateInvalid, DraftTemplateNotFound } from '../server/designerDraftTemplates.js';
 import { InvalidDraftVisual, parseDraftVisual, validateDraftVisualResources } from '../server/designerDraftVisual.js';
+import { readDesignerFontsInTransaction } from '../server/designerFontSelection.js';
 import type { LabSessionPolicy } from './designer-session-router.js';
 
 /** Candidate router only. Do not mount alongside live-writing designer routes. */
@@ -70,7 +71,8 @@ export function createDesignerDraftRouter(verify: LabSessionPolicy['verify']) {
     try { db.exec('BEGIN IMMEDIATE'); try {
       const user = identity(req); if (!user) { db.exec('ROLLBACK'); res.status(401).end(); return; }
       const visual = parseDraftVisual(req.body.visual); validateDraftVisualResources(user.propertyId, visual);
-      const draft = updateDesignerDraftVisual(db, user.propertyId, id, req.body.revision, visual);
+      const currentFonts = Object.keys(visual.fonts).length ? readDesignerFontsInTransaction(user.id, user.propertyId) : undefined;
+      const draft = updateDesignerDraftVisual(db, user.propertyId, id, req.body.revision, visual, currentFonts);
       logAudit({ actor: user.id, action: 'DESIGNER_DRAFT_VISUAL_UPDATED', propertyId: user.propertyId }); db.exec('COMMIT'); res.json(draft);
     } catch (e) { if (db.isTransaction) db.exec('ROLLBACK'); throw e; } } catch (e) { fail(res, e); }
   });

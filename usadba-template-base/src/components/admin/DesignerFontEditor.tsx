@@ -86,7 +86,7 @@ export function DesignerFontEditor({ token, view, onUnauthorized, libraryOnly = 
         try { const result = await (await request(`/api/designer/fonts/${font.id}/name`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, expected: null }) })).json(); name = result.name; }
         catch { name = null; }
       }
-      setFonts(list => [...list, { ...font, name }]); setMessage(libraryOnly ? 'Шрифт загружен в библиотеку. Применение к шаблону пока недоступно.' : 'Шрифт загружен. Выберите его и нажмите «Применить».');
+      setFonts(list => [...list, { ...font, name }]); setMessage(libraryOnly ? 'Шрифт загружен в библиотеку. Выберите его в сохранённом шаблоне и отправьте на рассмотрение.' : 'Шрифт загружен. Выберите его и нажмите «Применить».');
     } catch { setMessage('Не удалось загрузить шрифт. Проверьте файл или попробуйте позже.'); } finally { setBusy(false); }
   }
   async function save(slot: keyof Selection) {
@@ -117,7 +117,7 @@ export function DesignerFontEditor({ token, view, onUnauthorized, libraryOnly = 
   return <div className="designer-text-layout">
     <section className="designer-card designer-controls designer-font-controls"><div className="designer-card-heading"><span className="designer-eyebrow">ТИПОГРАФИКА</span><h2>Шрифты отеля</h2></div>
       <p>Загрузите TTF, OTF, WOFF или WOFF2 до 4 МиБ. Используйте только шрифты, на которые у вас есть права. Не более трёх файлов на объект.</p>
-      {libraryOnly && <p className="designer-notice">Шрифты сохраняются в библиотеке. Применение к шаблону пока недоступно; выбор ниже меняет только образец. Удаление отключено.</p>}
+      {libraryOnly && <p className="designer-notice">Шрифты сохраняются в библиотеке. Для применения выберите шрифт в шаблоне; выбор ниже меняет только образец. Удаление отключено.</p>}
       {loading ? <p>Загрузка…</p> : <>
         {!enabled && <p className="designer-notice">Загрузка на сервере пока не настроена. Ранее загруженные шрифты доступны для выбора.</p>}
         <label>Выберите файл<input type="file" accept=".ttf,.otf,.woff,.woff2" disabled={!enabled || busy || fonts.length >= 3} onChange={e => { const f = e.target.files?.[0]; if (f) void upload(f); e.target.value = ''; }} /></label>

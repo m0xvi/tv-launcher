@@ -36,6 +36,9 @@ test('connected designer and administrator interfaces review a text draft end to
   const server = app.listen(0); await new Promise<void>(resolve => server.once('listening', resolve));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const dom = new JSDOM('<div id="root"></div>', { url: base, pretendToBeVisual: true }); const win = dom.window; win.confirm = () => true;
+  const installed = new Set<unknown>();
+  Object.defineProperty(win.document, 'fonts', { value: { add: (font: unknown) => installed.add(font), delete: (font: unknown) => installed.delete(font) }, configurable: true });
+  Object.defineProperty(win, 'FontFace', { value: class { constructor(public family: string) {} async load() { return this; } }, configurable: true });
   const nativeFetch = globalThis.fetch; const calls: string[] = [];
   const names = ['window', 'document', 'navigator', 'HTMLElement', 'localStorage', 'IS_REACT_ACT_ENVIRONMENT', 'fetch'] as const;
   const old = new Map(names.map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
@@ -60,7 +63,13 @@ test('connected designer and administrator interfaces review a text draft end to
     assert.equal((conn.prepare('SELECT display_name FROM designer_font_names WHERE font_id=?').get(fontId) as { display_name: string }).display_name, 'Новый шрифт');
     await click('Шаблоны'); assert.equal(input('Название отеля')!.value, 'Обновлённый отель');
     await click('Сохранить черновик'); await until(() => !!button('Отправить на рассмотрение'));
-    assert.equal(db.getPropertyById(hotel.id)!.name, 'Исходный отель');
+    await click('Обновить список шрифтов'); await until(() => Boolean(win.document.querySelector<HTMLSelectElement>('[aria-label="Основной шрифт шаблона"]')?.querySelector(`option[value="${fontId}"]`)));
+    await act(async () => { const select = win.document.querySelector<HTMLSelectElement>('[aria-label="Основной шрифт шаблона"]')!; select.value = fontId; select.dispatchEvent(new win.Event('change', { bubbles: true })); });
+    await until(() => Boolean(win.document.querySelector<HTMLElement>('[aria-label="Образец главного экрана"] .usadba-tv')?.style.fontFamily.includes(`DraftFont-${fontId}`)));
+    assert.equal(installed.size, 1);
+    assert.equal(button('Отправить на рассмотрение')!.disabled, true);
+    await click('Сохранить шрифты в черновик'); await until(() => win.document.body.textContent!.includes('Шрифты сохранены в черновике'));
+    assert.equal(db.getPropertyById(hotel.id)!.name, 'Исходный отель'); assert.equal(db.getPropertyById(hotel.id)!.tvAppearance?.customFonts?.body, undefined);
     await click('Отправить на рассмотрение'); await until(() => win.document.body.textContent!.includes('Шаблон отправлен на рассмотрение'));
     assert.equal(db.getPropertyById(hotel.id)!.name, 'Исходный отель');
     assert.ok(!calls.some(call => call === 'PUT /api/designer/view'));
@@ -68,8 +77,9 @@ test('connected designer and administrator interfaces review a text draft end to
     await act(async () => root.render(createElement(DesignerDraftReviewPanel, { propertyId: hotel.id, list: listDesignerDraftReviews, review: reviewDesignerDraft })));
     await until(() => !!button('Осенний')); await click('Осенний');
     assert.match(win.document.querySelector('table')!.textContent!, /Исходный отель/); assert.match(win.document.querySelector('table')!.textContent!, /Обновлённый отель/);
+    assert.match(win.document.querySelector('table')!.textContent!, new RegExp(fontId));
     await click('Одобрить и применить'); await until(() => win.document.body.textContent!.includes('Предложение одобрено и сохранено'));
-    assert.equal(db.getPropertyById(hotel.id)!.name, 'Обновлённый отель');
+    assert.equal(db.getPropertyById(hotel.id)!.name, 'Обновлённый отель'); assert.equal(db.getPropertyById(hotel.id)!.tvAppearance?.customFonts?.body, fontId);
   } finally {
     await act(async () => root.unmount()); for (const [name, descriptor] of old) { if (descriptor) Object.defineProperty(globalThis, name, descriptor); else Reflect.deleteProperty(globalThis, name); }
     win.close(); await new Promise<void>(resolve => server.close(() => resolve())); db.resetDbConnection(); fs.rmSync(dir, { recursive: true, force: true });

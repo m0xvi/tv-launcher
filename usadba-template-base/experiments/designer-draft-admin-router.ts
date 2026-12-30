@@ -5,6 +5,8 @@ import { projectStoredDesignerView } from '../server/designerGuideStorage.js';
 import { applyReviewedDesignerPatchInTransaction, DesignerSaveConflict, DesignerSaveForbidden } from '../server/designerSave.js';
 import { approveDesignerDraft, rejectDesignerDraft, listDesignerDrafts, DraftTemplateConflict, DraftTemplateInvalid, DraftTemplateNotFound } from '../server/designerDraftTemplates.js';
 import { InvalidDesignerPatch } from '../server/designerPatch.js';
+import { applyReviewedDesignerFontsInTransaction, DesignerFontConflict, DesignerFontInvalid, DesignerFontDenied } from '../server/designerFontSelection.js';
+import { InvalidDraftVisual } from '../server/designerDraftVisual.js';
 
 /** Candidate only; not mounted by the application. Publish only after commit. */
 export function createDesignerDraftAdminRouter(onCommitted: (propertyId: string) => Promise<void>) {
@@ -18,7 +20,7 @@ export function createDesignerDraftAdminRouter(onCommitted: (propertyId: string)
       WHERE u.id=? AND u.is_active=1 AND (u.role='super_admin' OR (u.role='manager' AND u.property_id=p.id))`).get(propertyId, user.sub);
     return row ? user : null;
   }
-  const fail = (res: express.Response, error: unknown) => res.status(error instanceof DraftTemplateNotFound ? 404 : error instanceof DraftTemplateConflict || error instanceof DesignerSaveConflict ? 409 : error instanceof DraftTemplateInvalid || error instanceof InvalidDesignerPatch ? 400 : error instanceof DesignerSaveForbidden ? 403 : 503).json({ error: 'Review unavailable' });
+  const fail = (res: express.Response, error: unknown) => res.status(error instanceof DraftTemplateNotFound ? 404 : error instanceof DraftTemplateConflict || error instanceof DesignerSaveConflict || error instanceof DesignerFontConflict || error instanceof DesignerFontInvalid ? 409 : error instanceof DraftTemplateInvalid || error instanceof InvalidDesignerPatch || error instanceof InvalidDraftVisual ? 400 : error instanceof DesignerSaveForbidden || error instanceof DesignerFontDenied ? 403 : 503).json({ error: 'Review unavailable' });
   router.get('/properties/:propertyId/designer-drafts', (req, res) => {
     const db = getDb();
     try { db.exec('BEGIN'); try {
@@ -40,7 +42,8 @@ export function createDesignerDraftAdminRouter(onCommitted: (propertyId: string)
       if (action === 'approve') {
         result = approveDesignerDraft(db, propertyId, id, req.body.revision,
           () => { const property = getPropertyById(propertyId); if (!property) throw new DraftTemplateNotFound(); return projectStoredDesignerView(property) as unknown as Record<string, unknown>; },
-          (patch, baseline) => { applyReviewedDesignerPatchInTransaction(user.sub, propertyId, patch, baseline); });
+          (patch, baseline) => { applyReviewedDesignerPatchInTransaction(user.sub, propertyId, patch, baseline); },
+          (fonts, baseline) => { applyReviewedDesignerFontsInTransaction(user.sub, propertyId, fonts, baseline); });
       } else result = rejectDesignerDraft(db, propertyId, id, req.body.revision);
       logAudit({ actor: user.sub, action: action === 'approve' ? 'DESIGNER_DRAFT_APPROVED' : 'DESIGNER_DRAFT_REJECTED', propertyId });
       db.exec('COMMIT');
