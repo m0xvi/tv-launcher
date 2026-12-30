@@ -11,7 +11,7 @@ process.env.DB_PATH = file; process.env.UPLOADS_DIR = path.join(tmp, 'uploads');
 process.env.JWT_SECRET = 'synthetic-pilot-runtime-secret-0123456789'; process.env.DEFAULT_ADMIN_PASSWORD = 'synthetic-bootstrap-password';
 const db = await import('../server/db');
 const { createDesignerAccount } = await import('../server/designerAccounts');
-const { applyDesignerRolePilot, migrateDesignerDraftSchema, matchesDesignerPilotSchema } = await import('../server/designerRoleMigrationPilot');
+const { applyDesignerRolePilot, migrateDesignerDraftSchema, migrateDesignerPublishedScenesSchema, matchesDesignerPilotSchema } = await import('../server/designerRoleMigrationPilot');
 const { prepareDesignerPilotRuntime } = await import('../server/designerPilotRuntime');
 const { issueGenerationLabSession, verifyGenerationLabSession } = await import('../experiments/designer-session-generation');
 const oldSource = { readCurrent: () => 'gen_11111111111111111111111111111111' };
@@ -68,7 +68,23 @@ test('startup validates schema, rolls back failed cleanup, locks one instance an
     assert.equal(migrateDesignerDraftSchema(conn, migrations), 'already-present');
     assert.equal(matchesDesignerPilotSchema(conn, migrations), true);
     conn.prepare("INSERT INTO designer_draft_templates(id,property_id,name,status,revision,content_json,baseline_json,updated_at) VALUES (?,?,?,'draft',1,'{}','{}','now')").run('draft-test', hotel.id, 'Черновик');
+    conn.exec = ((sql: string) => { execute(sql); if (sql.startsWith('CREATE TABLE designer_published_scenes')) throw new Error('injected scene migration failure'); }) as typeof conn.exec;
+    try { assert.throws(() => migrateDesignerPublishedScenesSchema(conn, migrations), /injected/); }
+    finally { conn.exec = execute; }
+    assert.equal(conn.prepare("SELECT 1 FROM sqlite_schema WHERE name='designer_published_scenes'").get(), undefined);
+    conn.exec('CREATE TABLE unexpected_scene_migration_test(id INTEGER)');
+    assert.throws(() => migrateDesignerPublishedScenesSchema(conn, migrations), /Unexpected pilot schema/);
+    conn.exec('DROP TABLE unexpected_scene_migration_test');
+    conn.exec('PRAGMA foreign_keys=OFF');
+    assert.throws(() => migrateDesignerPublishedScenesSchema(conn, migrations), /Foreign keys required/);
+    conn.exec('PRAGMA foreign_keys=ON');
+    assert.equal(migrateDesignerPublishedScenesSchema(conn, migrations), 'created');
+    assert.equal(migrateDesignerPublishedScenesSchema(conn, migrations), 'already-present');
+    assert.equal(migrateDesignerDraftSchema(conn, migrations), 'already-present');
+    assert.equal(matchesDesignerPilotSchema(conn, migrations), true);
+    conn.prepare('INSERT INTO designer_published_scenes(property_id,scenes_json) VALUES (?,?)').run(hotel.id, '{}');
     second = prepareDesignerPilotRuntime(file, migrations, db.getDb);
+    assert.equal((conn.prepare('SELECT scenes_json FROM designer_published_scenes WHERE property_id=?').get(hotel.id) as {scenes_json: string}).scenes_json, '{}');
     assert.equal((conn.prepare('SELECT name FROM designer_draft_templates WHERE id=?').get('draft-test') as {name: string}).name, 'Черновик');
     assert.equal((conn.prepare('SELECT display_name FROM designer_font_names WHERE font_id=?').get(font) as {display_name: string}).display_name, 'Тестовый шрифт');
     assert.equal(tx(conn, () => verifyGenerationLabSession(conn, second!.source, fresh)), null);

@@ -6,6 +6,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { DESIGNER_LAB_MIGRATIONS, inspectDesignerSchema, type SchemaPreflightResult } from './designerSchemaPreflight.js';
 import { createDesignerFontNamesSchema } from './designerFontNames.js';
 import { DESIGNER_DRAFT_SCHEMA } from './designerDraftTemplates.js';
+import { DESIGNER_PUBLISHED_SCENES_SCHEMA } from './designerPublishedScenes.js';
 
 // Pilot candidate only: not called by getDb(), createApp(), or any CLI.
 // The caller's assertions do not prove isolation, backup, or service shutdown.
@@ -27,7 +28,7 @@ function rows(db: DatabaseSync) {
     memberships: db.prepare('SELECT * FROM property_memberships ORDER BY id').all(),
   };
 }
-function expectedSchema(migrationsDir: string, sql: string, sessionSql: string[], fontNames = false, drafts = false) {
+function expectedSchema(migrationsDir: string, sql: string, sessionSql: string[], fontNames = false, drafts = false, publishedScenes = false) {
   const expected = new DatabaseSync(':memory:');
   try {
     expected.exec('PRAGMA foreign_keys=ON');
@@ -40,7 +41,7 @@ function expectedSchema(migrationsDir: string, sql: string, sessionSql: string[]
     for (const name of DESIGNER_LAB_MIGRATIONS) expected.exec(fs.readFileSync(path.join(migrationsDir, name), 'utf8'));
     expected.exec('BEGIN IMMEDIATE'); expected.exec(sql);
     for (const statement of sessionSql) expected.exec(statement);
-    expected.exec(markerSql); if (fontNames) createDesignerFontNamesSchema(expected); if (drafts) expected.exec(DESIGNER_DRAFT_SCHEMA); expected.exec('COMMIT');
+    expected.exec(markerSql); if (fontNames) createDesignerFontNamesSchema(expected); if (drafts) expected.exec(DESIGNER_DRAFT_SCHEMA); if (publishedScenes) expected.exec(DESIGNER_PUBLISHED_SCENES_SCHEMA); expected.exec('COMMIT');
     return expected.prepare(schemaQuery).all();
   } finally { expected.close(); }
 }
@@ -53,7 +54,8 @@ export function matchesDesignerPilotSchema(db: DatabaseSync, migrationsDir: stri
     const actual = db.prepare(schemaQuery).all();
     return isDeepStrictEqual(expectedSchema(migrationsDir, sql, sessions), actual) ||
       isDeepStrictEqual(expectedSchema(migrationsDir, sql, sessions, true), actual) ||
-      isDeepStrictEqual(expectedSchema(migrationsDir, sql, sessions, true, true), actual);
+      isDeepStrictEqual(expectedSchema(migrationsDir, sql, sessions, true, true), actual) ||
+      isDeepStrictEqual(expectedSchema(migrationsDir, sql, sessions, true, true, true), actual);
   } catch { return false; }
 }
 
@@ -69,14 +71,39 @@ export function migrateDesignerDraftSchema(db: DatabaseSync, migrationsDir: stri
     const sessions = [fs.readFileSync(sessionCandidate, 'utf8'), fs.readFileSync(generationCandidate, 'utf8')];
     const before = expectedSchema(migrationsDir, sql, sessions, true);
     const after = expectedSchema(migrationsDir, sql, sessions, true, true);
+    const withScenes = expectedSchema(migrationsDir, sql, sessions, true, true, true);
+    const actual = db.prepare(schemaQuery).all();
+    let result: 'created' | 'already-present';
+    if (isDeepStrictEqual(actual, after) || isDeepStrictEqual(actual, withScenes)) result = 'already-present';
+    else if (isDeepStrictEqual(actual, before)) { db.exec(DESIGNER_DRAFT_SCHEMA); result = 'created'; }
+    else throw new Error('Unexpected pilot schema');
+    const finalSchema = db.prepare(schemaQuery).all();
+    if ((!isDeepStrictEqual(finalSchema, after) && !isDeepStrictEqual(finalSchema, withScenes)) ||
+        (db.prepare('PRAGMA quick_check(1)').get() as { quick_check: string }).quick_check !== 'ok' ||
+        db.prepare('PRAGMA foreign_key_check').get()) throw new Error('Draft migration verification failed');
+    db.exec('COMMIT'); return result;
+  } catch (error) { if (db.isTransaction) db.exec('ROLLBACK'); throw error; }
+}
+
+/** Explicit candidate upgrade. Caller must stop other writers, hold the pilot lock,
+ * and arrange a verified backup. Older images will not accept the new schema. */
+export function migrateDesignerPublishedScenesSchema(db: DatabaseSync, migrationsDir: string): 'created' | 'already-present' {
+  if (db.isTransaction) throw new Error('Scene migration requires its own transaction');
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    if ((db.prepare('PRAGMA foreign_keys').get() as { foreign_keys: number }).foreign_keys !== 1) throw new Error('Foreign keys required');
+    const sql = fs.readFileSync(candidate, 'utf8');
+    const sessions = [fs.readFileSync(sessionCandidate, 'utf8'), fs.readFileSync(generationCandidate, 'utf8')];
+    const before = expectedSchema(migrationsDir, sql, sessions, true, true);
+    const after = expectedSchema(migrationsDir, sql, sessions, true, true, true);
     const actual = db.prepare(schemaQuery).all();
     let result: 'created' | 'already-present';
     if (isDeepStrictEqual(actual, after)) result = 'already-present';
-    else if (isDeepStrictEqual(actual, before)) { db.exec(DESIGNER_DRAFT_SCHEMA); result = 'created'; }
+    else if (isDeepStrictEqual(actual, before)) { db.exec(DESIGNER_PUBLISHED_SCENES_SCHEMA); result = 'created'; }
     else throw new Error('Unexpected pilot schema');
     if (!isDeepStrictEqual(db.prepare(schemaQuery).all(), after) ||
         (db.prepare('PRAGMA quick_check(1)').get() as { quick_check: string }).quick_check !== 'ok' ||
-        db.prepare('PRAGMA foreign_key_check').get()) throw new Error('Draft migration verification failed');
+        db.prepare('PRAGMA foreign_key_check').get()) throw new Error('Scene migration verification failed');
     db.exec('COMMIT'); return result;
   } catch (error) { if (db.isTransaction) db.exec('ROLLBACK'); throw error; }
 }
