@@ -10,7 +10,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'designer-review-flow-'));
 process.env.DB_PATH = path.join(dir, 'test.db'); process.env.UPLOADS_DIR = path.join(dir, 'uploads');
 process.env.JWT_SECRET = 'synthetic-review-secret-0123456789abcdef'; process.env.DEFAULT_ADMIN_PASSWORD = 'synthetic-review-password';
 const db = await import('../server/db');
-const { applyDesignerRolePilot, migrateDesignerDraftSchema } = await import('../server/designerRoleMigrationPilot');
+const { applyDesignerRolePilot, migrateDesignerDraftSchema, migrateDesignerPublishedScenesSchema } = await import('../server/designerRoleMigrationPilot');
 const { createDesignerFontNamesSchema } = await import('../server/designerFontNames');
 const { createDesignerAccount } = await import('../server/designerAccounts');
 const { createReviewGenerationRouter } = await import('../experiments/designer-review-generation-router');
@@ -149,6 +149,29 @@ test('isolated review flow blocks live writes and applies submitted text only af
     assert.equal((await call(`/api/admin/properties/${hotel.id}/designer-drafts/${visualDraft.id}/approve`, 'POST', issueUserToken(manager), { revision: 3 })).status, 409);
     assert.deepEqual(db.getPropertyById(hotel.id), beforeSceneApproval, 'a blocked scene must not partially publish text, fonts, or images');
     assert.deepEqual({ ...conn.prepare('SELECT status, revision FROM designer_draft_templates WHERE id=?').get(visualDraft.id) }, { status: 'submitted', revision: 3 });
+    assert.deepEqual(deliveries, [hotel.id, hotel.id, hotel.id, hotel.id]);
+
+    // Scene snapshots are trusted server state, retained per screen across saves.
+    assert.equal(migrateDesignerPublishedScenesSchema(conn, migrations), 'created');
+    const existingScene = { version: 1, elements: [{ id: 'old', kind: 'text', x: 0, y: 0, width: 20, height: 20, z: 1, visible: true, text: 'Old' }] };
+    const changedScene = { ...existingScene, elements: [{ ...existingScene.elements[0], text: 'Changed elsewhere' }] };
+    conn.prepare('INSERT INTO designer_published_scenes VALUES (?,?)').run(hotel.id, JSON.stringify({ home: existingScene }));
+    const sceneCreate = await call('/api/designer/drafts', 'POST', token, { name: 'Снимок сцены', content: { name: 'Font edited' } });
+    assert.equal(sceneCreate.status, 201);
+    const sceneDraft = await sceneCreate.json() as {id: string};
+    const sceneVisual = { scenes: { home: visual.scenes.home }, fonts: {}, images: {} };
+    assert.equal((await call(`/api/designer/drafts/${sceneDraft.id}/visual`, 'PUT', token, { revision: 1, visual: { ...sceneVisual, sceneBaseline: {} } })).status, 400);
+    const firstSceneSave = await call(`/api/designer/drafts/${sceneDraft.id}/visual`, 'PUT', token, { revision: 1, visual: sceneVisual });
+    assert.equal(firstSceneSave.status, 200);
+    assert.deepEqual((await firstSceneSave.json() as {sceneBaseline: unknown}).sceneBaseline, { home: existingScene });
+    conn.prepare('UPDATE designer_published_scenes SET scenes_json=? WHERE property_id=?').run(JSON.stringify({ home: changedScene }), hotel.id);
+    const nextVisual = { ...sceneVisual, scenes: { ...sceneVisual.scenes, story: visual.scenes.home } };
+    const secondSceneSave = await call(`/api/designer/drafts/${sceneDraft.id}/visual`, 'PUT', token, { revision: 2, visual: nextVisual });
+    assert.equal(secondSceneSave.status, 200);
+    assert.deepEqual((await secondSceneSave.json() as {sceneBaseline: unknown}).sceneBaseline, { home: existingScene, story: null });
+    assert.equal((await call(`/api/designer/drafts/${sceneDraft.id}/submit`, 'POST', token, { revision: 3 })).status, 200);
+    assert.equal((await call(`/api/admin/properties/${hotel.id}/designer-drafts/${sceneDraft.id}/approve`, 'POST', issueUserToken(manager), { revision: 4 })).status, 409);
+    assert.deepEqual(JSON.parse((conn.prepare('SELECT scenes_json FROM designer_published_scenes WHERE property_id=?').get(hotel.id) as {scenes_json: string}).scenes_json), { home: changedScene });
     assert.deepEqual(deliveries, [hotel.id, hotel.id, hotel.id, hotel.id]);
     assert.equal((conn.prepare('SELECT display_name FROM designer_font_names WHERE font_id=?').get(fontId) as { display_name: string }).display_name, 'Свой шрифт');
     assert.equal((await call('/api/designer/logout', 'POST', token)).status, 204);

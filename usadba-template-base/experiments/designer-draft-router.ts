@@ -5,6 +5,7 @@ import { parseDesignerPatch, InvalidDesignerPatch } from '../server/designerPatc
 import { createDesignerDraft, deleteDesignerDraft, listDesignerDrafts, submitDesignerDraft, updateDesignerDraft, updateDesignerDraftVisual, DraftTemplateConflict, DraftTemplateInvalid, DraftTemplateNotFound } from '../server/designerDraftTemplates.js';
 import { InvalidDraftVisual, parseDraftVisual, validateDraftVisualResources } from '../server/designerDraftVisual.js';
 import { readDesignerFontsInTransaction } from '../server/designerFontSelection.js';
+import { readPublishedScenes } from '../server/designerPublishedScenes.js';
 import { readDesignerImageSelectionInTransaction, parseDesignerImageBaseline, DesignerImageInvalid, type DesignerImageBaseline } from '../server/designerImageSelection.js';
 import type { LabSessionPolicy } from './designer-session-router.js';
 
@@ -75,7 +76,9 @@ export function createDesignerDraftRouter(verify: LabSessionPolicy['verify']) {
       const currentFonts = Object.keys(visual.fonts).length ? readDesignerFontsInTransaction(user.id, user.propertyId) : undefined;
       const currentImages: DesignerImageBaseline = {};
       for (const target of ['logo', 'welcome', 'checkout', 'ornament'] as const) if (Object.hasOwn(visual.images, target)) currentImages[target] = readDesignerImageSelectionInTransaction(user.id, user.propertyId, target);
-      const draft = updateDesignerDraftVisual(db, user.propertyId, id, req.body.revision, visual, currentFonts, parseDesignerImageBaseline(currentImages));
+      const hasSceneStorage = Boolean(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='designer_published_scenes'").get());
+      const currentScenes = hasSceneStorage ? readPublishedScenes(db, user.propertyId) : undefined;
+      const draft = updateDesignerDraftVisual(db, user.propertyId, id, req.body.revision, visual, currentFonts, parseDesignerImageBaseline(currentImages), currentScenes);
       logAudit({ actor: user.id, action: 'DESIGNER_DRAFT_VISUAL_UPDATED', propertyId: user.propertyId }); db.exec('COMMIT'); res.json(draft);
     } catch (e) { if (db.isTransaction) db.exec('ROLLBACK'); throw e; } } catch (e) { fail(res, e); }
   });

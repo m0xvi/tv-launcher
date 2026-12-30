@@ -4,6 +4,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { parseDesignerPatch } from './designerPatch.js';
 import { parseDraftVisual, type DraftVisual } from './designerDraftVisual.js';
 import { parseDesignerImageBaseline, type DesignerImageBaseline } from './designerImageSelection.js';
+import { parseSceneChanges, type PublishedScenes, type SceneChanges, type DesignerSceneScreen } from './designerPublishedScenes.js';
 
 /**
  * Isolated storage foundation, not mounted in the application. The caller must
@@ -27,7 +28,7 @@ export class DraftTemplateInvalid extends Error {}
 export class DraftTemplateConflict extends Error {}
 export class DraftTemplateNotFound extends Error {}
 export type DraftFontBaseline = DraftVisual['fonts'];
-export type DraftTemplate = { id: string; propertyId: string; name: string; status: 'draft' | 'submitted' | 'approved' | 'rejected'; revision: number; content: ReturnType<typeof parseDesignerPatch>; baseline: ReturnType<typeof parseDesignerPatch>; visual: DraftVisual; fontBaseline?: DraftFontBaseline; imageBaseline?: DesignerImageBaseline; updatedAt: string };
+export type DraftTemplate = { id: string; propertyId: string; name: string; status: 'draft' | 'submitted' | 'approved' | 'rejected'; revision: number; content: ReturnType<typeof parseDesignerPatch>; baseline: ReturnType<typeof parseDesignerPatch>; visual: DraftVisual; fontBaseline?: DraftFontBaseline; imageBaseline?: DesignerImageBaseline; sceneBaseline?: SceneChanges; updatedAt: string };
 type Row = { id: string; property_id: string; name: string; status: 'draft' | 'submitted' | 'approved' | 'rejected'; revision: number; content_json: string; baseline_json: string; visual_json: string; updated_at: string };
 function ownTransaction(db: DatabaseSync, f: () => void) {
   if (!db.isTransaction) throw new Error('Caller must hold a write transaction and authorize actor');
@@ -48,19 +49,19 @@ function encode(input: unknown): string {
 }
 // Older rows contain a bare visual object. New rows wrap it with a trusted,
 // server-captured resource baselines; no client API accepts these baselines.
-function storedVisual(row: Row): { visual: DraftVisual; fontBaseline: DraftFontBaseline; imageBaseline: DesignerImageBaseline } {
+function storedVisual(row: Row): { visual: DraftVisual; fontBaseline: DraftFontBaseline; imageBaseline: DesignerImageBaseline; sceneBaseline?: SceneChanges } {
   const value: unknown = JSON.parse(row.visual_json);
   if (value && typeof value === 'object' && !Array.isArray(value) && Object.hasOwn(value, 'visual')) {
     const obj = value as Record<string, unknown>;
     const keys = Object.keys(obj).sort().join(',');
-    if (keys !== 'fontBaseline,visual' && keys !== 'fontBaseline,imageBaseline,visual') throw new DraftTemplateInvalid();
-    return { visual: parseDraftVisual(obj.visual), fontBaseline: parseDraftVisual({ scenes: {}, fonts: obj.fontBaseline, images: {} }).fonts, imageBaseline: parseDesignerImageBaseline(obj.imageBaseline ?? {}) };
+    if (keys !== 'fontBaseline,visual' && keys !== 'fontBaseline,imageBaseline,visual' && keys !== 'fontBaseline,imageBaseline,sceneBaseline,visual') throw new DraftTemplateInvalid();
+    return { visual: parseDraftVisual(obj.visual), fontBaseline: parseDraftVisual({ scenes: {}, fonts: obj.fontBaseline, images: {} }).fonts, imageBaseline: parseDesignerImageBaseline(obj.imageBaseline ?? {}), ...(Object.hasOwn(obj, 'sceneBaseline') ? { sceneBaseline: parseSceneChanges(obj.sceneBaseline) } : {}) };
   }
   return { visual: parseDraftVisual(value), fontBaseline: {}, imageBaseline: {} };
 }
 function project(row: Row): DraftTemplate {
-  const { visual, fontBaseline, imageBaseline } = storedVisual(row);
-  return { id: row.id, propertyId: row.property_id, name: row.name, status: row.status, revision: row.revision, content: parseDesignerPatch(JSON.parse(row.content_json)), baseline: parseDesignerPatch(JSON.parse(row.baseline_json)), visual, fontBaseline, imageBaseline, updatedAt: row.updated_at };
+  const { visual, fontBaseline, imageBaseline, sceneBaseline } = storedVisual(row);
+  return { id: row.id, propertyId: row.property_id, name: row.name, status: row.status, revision: row.revision, content: parseDesignerPatch(JSON.parse(row.content_json)), baseline: parseDesignerPatch(JSON.parse(row.baseline_json)), visual, fontBaseline, imageBaseline, ...(sceneBaseline ? { sceneBaseline } : {}), updatedAt: row.updated_at };
 }
 export function listDesignerDrafts(db: DatabaseSync, propertyId: string): DraftTemplate[] {
   return (db.prepare('SELECT * FROM designer_draft_templates WHERE property_id=? ORDER BY updated_at DESC,id').all(propertyId) as Row[]).map(project);
@@ -93,7 +94,7 @@ export function updateDesignerDraft(db: DatabaseSync, propertyId: string, id: st
   return project(db.prepare('SELECT * FROM designer_draft_templates WHERE id=? AND property_id=?').get(id, propertyId) as Row);
 }
 /** Caller checks authorization and resource ownership inside this transaction. */
-export function updateDesignerDraftVisual(db: DatabaseSync, propertyId: string, id: string, expectedRevision: number, visual: unknown, currentFonts?: DraftFontBaseline, currentImages?: DesignerImageBaseline): DraftTemplate {
+export function updateDesignerDraftVisual(db: DatabaseSync, propertyId: string, id: string, expectedRevision: number, visual: unknown, currentFonts?: DraftFontBaseline, currentImages?: DesignerImageBaseline, currentScenes?: PublishedScenes): DraftTemplate {
   ownTransaction(db, () => {});
   const parsed = parseDraftVisual(visual);
   const row = db.prepare('SELECT * FROM designer_draft_templates WHERE id=? AND property_id=?').get(id, propertyId) as Row | undefined;
@@ -114,7 +115,18 @@ export function updateDesignerDraftVisual(db: DatabaseSync, propertyId: string, 
     imageBaseline[target] = original;
   }
   const checkedImages = parseDesignerImageBaseline(imageBaseline);
-  db.prepare('UPDATE designer_draft_templates SET visual_json=?,revision=revision+1,updated_at=? WHERE id=? AND property_id=?').run(JSON.stringify({ visual: parsed, fontBaseline: checked, imageBaseline: checkedImages }), new Date().toISOString(), id, propertyId);
+  // Capture each screen only on first addition; never replace it on resave.
+  // Before the scene migration, keep the older wire format and publication blocked.
+  if (previous.sceneBaseline && currentScenes === undefined) throw new DraftTemplateConflict();
+  let sceneBaseline: SceneChanges | undefined;
+  if (currentScenes !== undefined) {
+    sceneBaseline = {};
+    for (const key of Object.keys(parsed.scenes) as DesignerSceneScreen[]) {
+      sceneBaseline[key] = previous.sceneBaseline && Object.hasOwn(previous.sceneBaseline, key) ? previous.sceneBaseline[key]! : currentScenes[key] ?? null;
+    }
+    sceneBaseline = parseSceneChanges(sceneBaseline);
+  }
+  db.prepare('UPDATE designer_draft_templates SET visual_json=?,revision=revision+1,updated_at=? WHERE id=? AND property_id=?').run(JSON.stringify({ visual: parsed, fontBaseline: checked, imageBaseline: checkedImages, ...(sceneBaseline ? { sceneBaseline } : {}) }), new Date().toISOString(), id, propertyId);
   return project(db.prepare('SELECT * FROM designer_draft_templates WHERE id=? AND property_id=?').get(id, propertyId) as Row);
 }
 export function submitDesignerDraft(db: DatabaseSync, propertyId: string, id: string, expectedRevision: number): DraftTemplate {
