@@ -1,0 +1,83 @@
+import express from 'express';
+import { getDb, getPropertyById, logAudit } from '../server/db.js';
+import { projectStoredDesignerView } from '../server/designerGuideStorage.js';
+import { parseDesignerPatch, InvalidDesignerPatch } from '../server/designerPatch.js';
+import { createDesignerDraft, deleteDesignerDraft, listDesignerDrafts, submitDesignerDraft, updateDesignerDraft, DraftTemplateConflict, DraftTemplateInvalid, DraftTemplateNotFound } from '../server/designerDraftTemplates.js';
+import type { LabSessionPolicy } from './designer-session-router.js';
+
+/** Candidate router only. Do not mount alongside live-writing designer routes. */
+export function createDesignerDraftRouter(verify: LabSessionPolicy['verify']) {
+  const router = express.Router();
+  const identity = (req: express.Request) => {
+    const header = req.headers.authorization || '';
+    return verify(getDb(), header.startsWith('Bearer ') ? header.slice(7).trim() : '');
+  };
+  const exact = (body: unknown, fields: string[]): body is Record<string, unknown> => Boolean(body && typeof body === 'object' && !Array.isArray(body) && Object.getPrototypeOf(body) === Object.prototype && Object.keys(body).sort().join(',') === [...fields].sort().join(','));
+  const snapshot = (propertyId: string, input: unknown) => {
+    const property = getPropertyById(propertyId); if (!property) throw new DraftTemplateNotFound();
+    const content = parseDesignerPatch(input); const view = projectStoredDesignerView(property);
+    const fields = Object.keys(content);
+    if ((view.guideReadOnly && fields.some(k => k === 'guestGuide' || k === 'customGuide')) || fields.some(k => view.incompatibleLists?.includes(k as 'amenities' | 'houseRules' | 'checkoutChecklist'))) throw new DraftTemplateInvalid();
+    return { content, current: view as unknown as Record<string, unknown> };
+  };
+  const fail = (res: express.Response, e: unknown) => res.status(e instanceof DraftTemplateNotFound ? 404 : e instanceof DraftTemplateConflict ? 409 : e instanceof DraftTemplateInvalid || e instanceof InvalidDesignerPatch ? 400 : 503).json({ error: 'Draft unavailable' });
+  router.use((_, res, next) => { res.setHeader('Cache-Control', 'no-store'); res.setHeader('X-Content-Type-Options', 'nosniff'); next(); });
+  const json: express.RequestHandler = (req, res, next) => {
+    if (!identity(req)) { res.status(401).end(); return; }
+    if (!req.is('application/json') || req.body !== undefined || Object.keys(req.query).length) { res.status(400).end(); return; }
+    express.json({ limit: '256kb', strict: true })(req, res, err => { if (err) { res.status(400).end(); return; } next(); });
+  };
+  router.get('/drafts', (req, res) => {
+    const db = getDb();
+    try {
+      db.exec('BEGIN');
+      try { const user = identity(req); if (!user) { db.exec('ROLLBACK'); res.status(401).end(); return; }
+        const drafts = listDesignerDrafts(db, user.propertyId); db.exec('COMMIT'); res.json({ drafts });
+      } catch (e) { if (db.isTransaction) db.exec('ROLLBACK'); throw e; }
+    } catch (e) { fail(res, e); }
+  });
+  router.post('/drafts', json, (req, res) => {
+    if (!exact(req.body, ['name', 'content'])) { res.status(400).end(); return; }
+    const db = getDb();
+    try {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const user = identity(req); if (!user) { db.exec('ROLLBACK'); res.status(401).end(); return; }
+        const { content, current } = snapshot(user.propertyId, req.body.content);
+        const baseline = Object.fromEntries(Object.keys(content).map(key => [key, current[key]]));
+        const draft = createDesignerDraft(db, user.propertyId, req.body.name, content, baseline);
+        logAudit({ actor: user.id, action: 'DESIGNER_DRAFT_CREATED', propertyId: user.propertyId });
+        db.exec('COMMIT'); res.status(201).json(draft);
+      } catch (e) { if (db.isTransaction) db.exec('ROLLBACK'); throw e; }
+    } catch (e) { fail(res, e); }
+  });
+  router.put('/drafts/:id', json, (req, res) => {
+    if (!exact(req.body, ['name', 'content', 'revision']) || typeof req.body.revision !== 'number') { res.status(400).end(); return; }
+    const db = getDb();
+    try { db.exec('BEGIN IMMEDIATE'); try {
+      const user = identity(req); if (!user) { db.exec('ROLLBACK'); res.status(401).end(); return; }
+      const { content, current } = snapshot(user.propertyId, req.body.content);
+      const draft = updateDesignerDraft(db, user.propertyId, req.params.id, req.body.revision, req.body.name, content, current);
+      logAudit({ actor: user.id, action: 'DESIGNER_DRAFT_UPDATED', propertyId: user.propertyId }); db.exec('COMMIT'); res.json(draft);
+    } catch (e) { if (db.isTransaction) db.exec('ROLLBACK'); throw e; } } catch (e) { fail(res, e); }
+  });
+  router.post('/drafts/:id/submit', json, (req, res) => {
+    if (!exact(req.body, ['revision']) || typeof req.body.revision !== 'number') { res.status(400).end(); return; }
+    const db = getDb();
+    try { db.exec('BEGIN IMMEDIATE'); try {
+      const user = identity(req); if (!user) { db.exec('ROLLBACK'); res.status(401).end(); return; }
+      const draft = submitDesignerDraft(db, user.propertyId, req.params.id, req.body.revision);
+      logAudit({ actor: user.id, action: 'DESIGNER_DRAFT_SUBMITTED', propertyId: user.propertyId }); db.exec('COMMIT'); res.json(draft);
+    } catch (e) { if (db.isTransaction) db.exec('ROLLBACK'); throw e; } } catch (e) { fail(res, e); }
+  });
+  router.delete('/drafts/:id', json, (req, res) => {
+    if (!exact(req.body, ['revision']) || typeof req.body.revision !== 'number') { res.status(400).end(); return; }
+    const db = getDb();
+    try { db.exec('BEGIN IMMEDIATE'); try {
+      const user = identity(req); if (!user) { db.exec('ROLLBACK'); res.status(401).end(); return; }
+      deleteDesignerDraft(db, user.propertyId, req.params.id, req.body.revision);
+      logAudit({ actor: user.id, action: 'DESIGNER_DRAFT_DELETED', propertyId: user.propertyId }); db.exec('COMMIT'); res.json({ ok: true });
+    } catch (e) { if (db.isTransaction) db.exec('ROLLBACK'); throw e; } } catch (e) { fail(res, e); }
+  });
+  return router;
+}

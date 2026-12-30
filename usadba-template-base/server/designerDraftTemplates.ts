@@ -58,15 +58,21 @@ export function createDesignerDraft(db: DatabaseSync, propertyId: string, name: 
   if (Number(result.changes) !== 1) throw new DraftTemplateInvalid();
   return project(db.prepare('SELECT * FROM designer_draft_templates WHERE id=?').get(id) as Row);
 }
-export function updateDesignerDraft(db: DatabaseSync, propertyId: string, id: string, expectedRevision: number, name: unknown, content: unknown): DraftTemplate {
+export function updateDesignerDraft(db: DatabaseSync, propertyId: string, id: string, expectedRevision: number, name: unknown, content: unknown, current: Record<string, unknown>): DraftTemplate {
   ownTransaction(db, () => {});
   const label = validName(name), json = encode(content);
   if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1) throw new DraftTemplateInvalid();
   const row = db.prepare('SELECT * FROM designer_draft_templates WHERE id=? AND property_id=?').get(id, propertyId) as Row | undefined;
   if (!row) throw new DraftTemplateNotFound();
   if (row.revision !== expectedRevision || row.status !== 'draft') throw new DraftTemplateConflict();
-  if (!isDeepStrictEqual(Object.keys(JSON.parse(json)).sort(), Object.keys(JSON.parse(row.baseline_json)).sort())) throw new DraftTemplateInvalid();
-  db.prepare('UPDATE designer_draft_templates SET name=?,content_json=?,revision=revision+1,updated_at=? WHERE id=? AND property_id=?').run(label, json, new Date().toISOString(), id, propertyId);
+  // Retain original values for existing fields; capture added fields only from a
+  // trusted server-side snapshot taken inside the caller's write transaction.
+  const old = parseDesignerPatch(JSON.parse(row.baseline_json)) as Record<string, unknown>;
+  const next = JSON.parse(json) as Record<string, unknown>;
+  const baseline = Object.fromEntries(Object.keys(next).map(key => [key, Object.hasOwn(old, key) ? old[key] : current[key]]));
+  const original = encode(baseline);
+  if (!isDeepStrictEqual(Object.keys(next).sort(), Object.keys(JSON.parse(original)).sort())) throw new DraftTemplateInvalid();
+  db.prepare('UPDATE designer_draft_templates SET name=?,content_json=?,baseline_json=?,revision=revision+1,updated_at=? WHERE id=? AND property_id=?').run(label, json, original, new Date().toISOString(), id, propertyId);
   return project(db.prepare('SELECT * FROM designer_draft_templates WHERE id=? AND property_id=?').get(id, propertyId) as Row);
 }
 export function submitDesignerDraft(db: DatabaseSync, propertyId: string, id: string, expectedRevision: number): DraftTemplate {
@@ -94,7 +100,7 @@ export function deleteDesignerDraft(db: DatabaseSync, propertyId: string, id: st
 export function approveDesignerDraft(
   db: DatabaseSync, propertyId: string, id: string, expectedRevision: number,
   readCurrent: () => Record<string, unknown>,
-  apply: (patch: ReturnType<typeof parseDesignerPatch>) => void,
+  apply: (patch: ReturnType<typeof parseDesignerPatch>, baseline: ReturnType<typeof parseDesignerPatch>) => void,
 ): DraftTemplate {
   ownTransaction(db, () => {});
   const row = db.prepare('SELECT * FROM designer_draft_templates WHERE id=? AND property_id=?').get(id, propertyId) as Row | undefined;
@@ -106,7 +112,7 @@ export function approveDesignerDraft(
   if (!isDeepStrictEqual(keys, Object.keys(baseline).sort())) throw new DraftTemplateInvalid();
   const current = readCurrent();
   if (keys.some(key => !isDeepStrictEqual(current[key], baseline[key]))) throw new DraftTemplateConflict();
-  apply(draft.content);
+  apply(draft.content, draft.baseline);
   db.prepare("UPDATE designer_draft_templates SET status='approved',revision=revision+1,updated_at=? WHERE id=? AND property_id=?").run(new Date().toISOString(), id, propertyId);
   return project(db.prepare('SELECT * FROM designer_draft_templates WHERE id=? AND property_id=?').get(id, propertyId) as Row);
 }

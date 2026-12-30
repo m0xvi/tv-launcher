@@ -43,6 +43,13 @@ export function saveDesignerTextPatchInTransaction(actorId: string, propertyId: 
   if (!db.isTransaction) throw new Error('Designer save requires a transaction');
   // Read fresh identity and scope under the same write transaction as the change.
   if (getDesignerIdentity(actorId)?.propertyId !== propertyId) throw new DesignerSaveForbidden();
+  return applyReviewedDesignerPatchInTransaction(actorId, propertyId, input, expected);
+}
+
+/** Internal shared writer. Caller MUST authorize actor and property in the same write transaction. */
+export function applyReviewedDesignerPatchInTransaction(actorId: string, propertyId: string, input: unknown, expected: unknown) {
+  const db = getDb();
+  if (!db.isTransaction) throw new Error('Reviewed save requires a transaction');
   const patch = parseDesignerPatch(input);
   const baseline = parseDesignerPatch(expected);
   const keys = Object.keys(patch).sort();
