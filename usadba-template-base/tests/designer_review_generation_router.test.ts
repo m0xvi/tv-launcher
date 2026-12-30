@@ -142,11 +142,14 @@ test('isolated review flow blocks live writes and applies submitted text only af
     assert.equal(db.getPropertyById(hotel.id)!.tvAppearance?.ornamentStyle, 'custom');
     assert.equal(db.getPropertyById(hotel.id)!.tvAppearance?.customFonts?.body, fontId);
     const visualDraft = await (await call('/api/designer/drafts', 'POST', token, { name: 'Визуальный', content: { name: 'Visual name' } })).json() as { id: string; revision: number };
-    const visual = { scenes: { home: { version: 1, elements: [{ id: 'text', kind: 'text', x: 10, y: 10, width: 30, height: 20, z: 1, visible: true, text: 'Preview' }] } }, fonts: {}, images: {} };
+    const visual = { scenes: { home: { version: 1, elements: [{ id: 'text', kind: 'text', x: 10, y: 10, width: 30, height: 20, z: 1, visible: true, text: 'Preview', fontId }] } }, fonts: { display: uploaded.id }, images: { welcome: uploadedImage.id } };
     assert.equal((await call(`/api/designer/drafts/${visualDraft.id}/visual`, 'PUT', token, { revision: visualDraft.revision, visual })).status, 200);
     assert.equal((await call(`/api/designer/drafts/${visualDraft.id}/submit`, 'POST', token, { revision: 2 })).status, 200);
+    const beforeSceneApproval = db.getPropertyById(hotel.id);
     assert.equal((await call(`/api/admin/properties/${hotel.id}/designer-drafts/${visualDraft.id}/approve`, 'POST', issueUserToken(manager), { revision: 3 })).status, 409);
-    assert.equal(db.getPropertyById(hotel.id)!.name, 'Font edited'); assert.deepEqual(deliveries, [hotel.id, hotel.id, hotel.id, hotel.id]);
+    assert.deepEqual(db.getPropertyById(hotel.id), beforeSceneApproval, 'a blocked scene must not partially publish text, fonts, or images');
+    assert.deepEqual({ ...conn.prepare('SELECT status, revision FROM designer_draft_templates WHERE id=?').get(visualDraft.id) }, { status: 'submitted', revision: 3 });
+    assert.deepEqual(deliveries, [hotel.id, hotel.id, hotel.id, hotel.id]);
     assert.equal((conn.prepare('SELECT display_name FROM designer_font_names WHERE font_id=?').get(fontId) as { display_name: string }).display_name, 'Свой шрифт');
     assert.equal((await call('/api/designer/logout', 'POST', token)).status, 204);
     assert.equal((await call('/api/designer/drafts', 'GET', token)).status, 401);
