@@ -8,6 +8,7 @@ import { productionConfigWarnings, trustProxySetting } from './config-check.js';
 import { createDesignerPilotAccountRouter } from './designerPilotAccountRouter.js';
 import { reencodeUploadedImage } from './images.js';
 import { deleteUnusedPropertyFont, getPropertyFont, listPropertyFonts, storeSanitizedFont, type StoredFontInfo } from './fontStorage.js';
+import { publishedSceneUsesFont } from './designerPublishedScenes.js';
 import { fontWorkerConfigured, requestSanitizedFont } from './fontSanitizer/client.js';
 import { MAX_FONT_INPUT_BYTES } from './fontSanitizer/sanitize.js';
 import crypto from 'node:crypto';
@@ -539,7 +540,7 @@ export function createApp(options: { designerPilotRouter?: (onCommitted: (proper
     if (!room || !resolveTvAccess(req, room.id)) { res.status(401).json({ error: 'Valid room access required' }); return; }
     const property = getPropertyById(room.propertyId);
     const chosen = property?.tvAppearance?.customFonts;
-    if (!property || isPropertyArchived(property.id) || (chosen?.body !== req.params.fontId && chosen?.display !== req.params.fontId)) {
+    if (!property || isPropertyArchived(property.id) || (chosen?.body !== req.params.fontId && chosen?.display !== req.params.fontId && !publishedSceneUsesFont(getDb(), property.id, req.params.fontId))) {
       res.status(404).json({ error: 'Selected font not found' }); return;
     }
     const font = getPropertyFont(property.id, req.params.fontId);

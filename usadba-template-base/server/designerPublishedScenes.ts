@@ -41,6 +41,14 @@ export function readPublishedScenes(db: DatabaseSync, propertyId: string): Publi
   catch { throw new PublishedScenesInvalid(); }
 }
 
+/** Optional storage may not yet be migrated. Invalid scenes authorize nothing. */
+export function publishedSceneUsesFont(db: DatabaseSync, propertyId: string, fontId: string): boolean {
+  try {
+    if (!db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='designer_published_scenes'").get()) return false;
+    return Object.values(readPublishedScenes(db, propertyId)).some(scene => scene?.elements.some(element => element.fontId === fontId));
+  } catch { return false; }
+}
+
 /** The caller must hold a write transaction, authorize the property, and capture
  * baseline from trusted storage (never client input). Resource validation must
  * check ownership, existence, and suitability within that same transaction. */
