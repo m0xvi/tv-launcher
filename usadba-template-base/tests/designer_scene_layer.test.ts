@@ -26,10 +26,9 @@ test('candidate TV layer renders safe data, falls back on font failure and remov
     assert.equal((win.document.querySelector('[data-testid="designer-scene-layer"]') as HTMLElement).style.pointerEvents, 'none');
     assert.equal(calls, 1); assert.equal(registered.size, 0);
     fail = false;
-    const loader = (fontId: string) => loadFont(fontId);
-    await act(async () => root.render(createElement(DesignerSceneLayer, { input: scene, loadFont: loader })));
-    assert.equal(registered.size, 1); assert.match(node.style.fontFamily, /HotelSceneFont/);
-    await act(async () => root.render(createElement(DesignerSceneLayer, { input: { ...scene, elements: [{ ...scene.elements[0], imageId: 'https://invalid' }] }, loadFont: loader })));
+    await act(async () => win.dispatchEvent(new win.Event('online')));
+    assert.equal(calls, 2); assert.equal(registered.size, 1); assert.match(node.style.fontFamily, /HotelSceneFont/);
+    await act(async () => root.render(createElement(DesignerSceneLayer, { input: { ...scene, elements: [{ ...scene.elements[0], imageId: 'https://invalid' }] }, loadFont })) );
     assert.equal(win.document.querySelector('[data-testid="designer-scene-layer"]'), null); assert.equal(registered.size, 0);
   } finally { await act(async () => root.unmount()); for (const [k, d] of old) { if (d) Object.defineProperty(globalThis, k, d); else Reflect.deleteProperty(globalThis, k); } win.close(); }
 });

@@ -1,14 +1,21 @@
 import { useEffect, useMemo, useState } from 'react';
 import { parseDesignerScene, type DesignerScene } from '../../../server/designerScene';
 
-/** Experimental TV layer. Not mounted by the live TV until review/persistence are wired.
- * `loadFont` must use room-authorized font delivery; no token is put in a URL. */
+/** Static, non-interactive layer. `loadFont` must use room-authorized delivery;
+ * no credential is put in a URL. */
 export function DesignerSceneLayer({ input, loadFont }: { input: unknown; loadFont?: (id: string, signal: AbortSignal) => Promise<ArrayBuffer | null> }) {
   const scene = useMemo<DesignerScene | null>(() => {
     try { return parseDesignerScene(input); } catch { return null; }
   }, [input]);
   const ids = useMemo(() => [...new Set(scene?.elements.map(element => element.fontId).filter((id): id is string => Boolean(id)) ?? [])].sort().join(','), [scene]);
   const [installed, setInstalled] = useState<string[]>([]);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (!ids || !loadFont) return;
+    const online = () => setAttempt(value => value + 1);
+    window.addEventListener('online', online);
+    return () => window.removeEventListener('online', online);
+  }, [ids, loadFont]);
   useEffect(() => {
     setInstalled([]);
     if (!ids || !loadFont || typeof window.FontFace !== 'function' || !document.fonts?.add) return;
@@ -23,7 +30,7 @@ export function DesignerSceneLayer({ input, loadFont }: { input: unknown; loadFo
       } catch { /* Keep the built-in fallback when offline or invalid. */ }
     }));
     return () => { active = false; controller.abort(); for (const face of faces) document.fonts.delete(face); };
-  }, [ids, loadFont]);
+  }, [ids, loadFont, attempt]);
   if (!scene) return null;
   return <div aria-hidden="true" data-testid="designer-scene-layer" style={{ position: 'absolute', inset: 0, pointerEvents: 'none', overflow: 'hidden' }}>
     {scene.elements.filter(element => element.visible).map(element => <div key={element.id} data-scene-element={element.id} style={{

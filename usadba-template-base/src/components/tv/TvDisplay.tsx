@@ -1,4 +1,6 @@
 import { useCustomTvFont } from '../../lib/useCustomTvFont';
+import { createSceneFontLoader } from '../../lib/designerSceneFont';
+import { DesignerSceneLayer } from './DesignerSceneLayer';
 import { useOfflineOrnament } from '../../lib/useOfflineOrnament';
 import { homeOffsetStyle } from '../../lib/tvAppearancePosition';
 import { homeSize, tvBodyFont, tvDisplayFont, tvDisplayFontFallback } from '../../lib/tvAppearanceControls';
@@ -81,6 +83,7 @@ export function TvDisplay({ designPreview, designPreviewScreen = 'home' }: { des
   const bodyFont = useCustomTvFont(roomId, bodyFontId, previewToken, !isDesignPreview, 'body');
   const separateDisplayFont = useCustomTvFont(roomId, displayFontId, previewToken, !isDesignPreview && displayFontId !== bodyFontId, 'display');
   const displayFont = displayFontId && displayFontId === bodyFontId ? bodyFont : separateDisplayFont;
+  const sceneFontLoader = useMemo(() => isDesignPreview ? undefined : createSceneFontLoader(roomId, previewToken), [isDesignPreview, roomId, previewToken]);
   const [error, setError] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState(true);
   const [guideOpen, setGuideOpen] = useState(isDesignPreview && (designPreviewScreen === 'guide' || designPreviewScreen === 'guide-detail' || designPreviewScreen === 'apps'));
@@ -632,6 +635,8 @@ export function TvDisplay({ designPreview, designPreviewScreen = 'home' }: { des
         )}
       </main>
 
+      {!guideOpen && !hotelInfoOpen && payload?.designerScenes?.home && <div className="pointer-events-none absolute inset-0 z-[15]"><DesignerSceneLayer input={payload.designerScenes.home} loadFont={sceneFontLoader} /></div>}
+
       <section data-testid="tv-hotel-story" aria-hidden={!hotelInfoOpen}
         className={`tv-hotel-story absolute inset-0 z-10 overflow-auto bg-[#102016] text-[#f4ecdf] ${hotelInfoOpen ? 'is-open' : ''}`}>
         <div className="absolute inset-0 overflow-hidden" aria-hidden="true">
@@ -646,9 +651,10 @@ export function TvDisplay({ designPreview, designPreviewScreen = 'home' }: { des
           <p data-design-element="storyText" style={{ ...homeOffsetStyle(property.tvAppearance, 'storyText'), ...(storyText === undefined ? {} : { fontSize: `${storyText}px` }) }} className="mt-6 max-w-4xl whitespace-pre-line font-serif text-xl leading-relaxed text-[#f4ecdf]/90 lg:text-2xl">{hotelStory?.description || property.defaultWelcomeNote}</p>
           <p className="mt-8 text-sm tracking-wide text-[#e5d6ba]/75">▲ или Back — на главный экран</p>
         </div>
+        {hotelInfoOpen && !guideOpen && payload?.designerScenes?.story && <div className="pointer-events-none absolute inset-0 z-10"><DesignerSceneLayer input={payload.designerScenes.story} loadFont={sceneFontLoader} /></div>}
       </section>
 
-      <GuestGuideModal designPreview={isDesignPreview && (designPreviewScreen === 'guide' || designPreviewScreen === 'guide-detail' || designPreviewScreen === 'apps') ? designPreviewScreen : undefined} open={guideOpen} onClose={closeGuide} property={property} effectiveWifi={effectiveWifi} roomId={room.id} conciergePath={conciergePath} initialTab={guideInitialTab} inactivityTimeoutMs={(property.guideInactivitySeconds || 120) * 1000} />
+      <GuestGuideModal designPreview={isDesignPreview && (designPreviewScreen === 'guide' || designPreviewScreen === 'guide-detail' || designPreviewScreen === 'apps') ? designPreviewScreen : undefined} open={guideOpen} onClose={closeGuide} property={property} effectiveWifi={effectiveWifi} roomId={room.id} conciergePath={conciergePath} initialTab={guideInitialTab} inactivityTimeoutMs={(property.guideInactivitySeconds || 120) * 1000} scenes={payload?.designerScenes} loadSceneFont={sceneFontLoader} />
     </div>
   );
 }
