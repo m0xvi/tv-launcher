@@ -88,6 +88,14 @@ test('candidate drafts API uses live scoped sessions and never publishes changes
     assert.equal((await putVisual(1, visual)).status, 400, 'symlink is rejected');
     fs.unlinkSync(path.join(process.env.UPLOADS_DIR!, 'sample.png'));
     fs.renameSync(path.join(process.env.UPLOADS_DIR!, 'other.png'), path.join(process.env.UPLOADS_DIR!, 'sample.png'));
+    fs.linkSync(path.join(process.env.UPLOADS_DIR!, 'sample.png'), path.join(process.env.UPLOADS_DIR!, 'hardlink.png'));
+    assert.equal((await putVisual(1, visual)).status, 400, 'a multiply linked scene file is rejected');
+    fs.unlinkSync(path.join(process.env.UPLOADS_DIR!, 'hardlink.png'));
+    const alias = db.createMediaAsset({ propertyId: b.id, roomId: null, category: 'guest_photo', filename: 'sample.png', mimeType: 'image/png', sizeBytes: 12, isPrivate: true });
+    assert.equal((await putVisual(1, visual)).status, 400, 'a file shared with another asset is rejected');
+    conn.prepare('UPDATE media_assets SET deleted_at=? WHERE id=?').run('now', alias.id);
+    assert.equal((await putVisual(1, visual)).status, 400, 'a soft-deleted alias must not be ignored');
+    conn.prepare('DELETE FROM media_assets WHERE id=?').run(alias.id);
     assert.equal((await putVisual(1, visual, tokenB)).status, 400);
     const savedVisual = await putVisual(1, visual); assert.equal(savedVisual.status, 200);
     assert.deepEqual((await savedVisual.json() as {visual: unknown}).visual, visual);

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { getMediaAssetById, UPLOADS_DIR } from './db.js';
+import { getDb, getMediaAssetById, UPLOADS_DIR } from './db.js';
 import { parseDesignerScene, type DesignerScene } from './designerScene.js';
 import { findDesignerFont, findDesignerImage } from './designerResources.js';
 
@@ -43,18 +43,23 @@ export function parseDraftVisual(input: unknown): DraftVisual {
 /** Requires actor/property authorization in the caller's transaction; references are not authorization. */
 export function validateDraftVisualResources(propertyId: string, visual: DraftVisual): void {
   const checkFont = (id: string | null | undefined) => { if (id && !findDesignerFont(propertyId, id)) throw new InvalidDraftVisual(); };
-  const checkImage = (id: string | null | undefined, kinds: Array<'logo' | 'background' | 'ornament'>) => {
+  const checkImage = (id: string | null | undefined, kinds: Array<'logo' | 'background' | 'ornament'>, sceneImage = false) => {
     if (!id) return;
     if (!kinds.some(kind => findDesignerImage(propertyId, id, kind))) throw new InvalidDraftVisual();
     const asset = getMediaAssetById(id);
     if (!asset?.filename || path.basename(asset.filename) !== asset.filename) throw new InvalidDraftVisual();
-    try { const stat = fs.lstatSync(path.join(UPLOADS_DIR, asset.filename)); if (!stat.isFile() || stat.isSymbolicLink()) throw new InvalidDraftVisual(); }
-    catch { throw new InvalidDraftVisual(); }
+    try {
+      const stat = fs.lstatSync(path.join(UPLOADS_DIR, asset.filename));
+      if (!stat.isFile() || stat.isSymbolicLink() || (sceneImage && stat.nlink !== 1)) throw new InvalidDraftVisual();
+      // A scene file must not also belong to another asset, including a private
+      // or soft-deleted one: their independent cleanup could unlink the same file.
+      if (sceneImage && getDb().prepare('SELECT 1 FROM media_assets WHERE filename=? AND id<>? LIMIT 1').get(asset.filename, id)) throw new InvalidDraftVisual();
+    } catch { throw new InvalidDraftVisual(); }
   };
   checkFont(visual.fonts.body); checkFont(visual.fonts.display);
   checkImage(visual.images.logo, ['logo']); checkImage(visual.images.welcome, ['background']); checkImage(visual.images.checkout, ['background']); checkImage(visual.images.ornament, ['ornament']);
   for (const scene of Object.values(visual.scenes)) for (const element of scene?.elements ?? []) {
-    checkFont(element.fontId); checkImage(element.imageId, ['logo', 'background', 'ornament']);
+    checkFont(element.fontId); checkImage(element.imageId, ['logo', 'background', 'ornament'], true);
   }
 }
 export function hasVisualChanges(visual: DraftVisual): boolean {
