@@ -2312,7 +2312,8 @@ if (isMainModule) {
   for (const warning of productionConfigWarnings(process.env)) console.warn(`[config] ${warning}`);
   const pilotFlag = process.env.DESIGNER_PILOT_ENABLED || '0';
   const reviewFlag = process.env.DESIGNER_REVIEW_ONLY || '0';
-  if ((pilotFlag !== '0' && pilotFlag !== '1') || (reviewFlag !== '0' && reviewFlag !== '1') || (reviewFlag === '1' && pilotFlag !== '1')) throw new Error('Invalid designer pilot configuration');
+  const sceneFlag = process.env.DESIGNER_SCENES_ENABLED || '0';
+  if ((pilotFlag !== '0' && pilotFlag !== '1') || (reviewFlag !== '0' && reviewFlag !== '1') || (sceneFlag !== '0' && sceneFlag !== '1') || (reviewFlag === '1' && pilotFlag !== '1') || (sceneFlag === '1' && reviewFlag !== '1')) throw new Error('Invalid designer pilot configuration');
   let designerPilotRouter: NonNullable<Parameters<typeof createApp>[0]>['designerPilotRouter'];
   let designerReviewAdminRouter: NonNullable<Parameters<typeof createApp>[0]>['designerReviewAdminRouter'];
   let pilotRelease: (() => void) | undefined;
@@ -2329,10 +2330,12 @@ if (isMainModule) {
     const runtime = prepareDesignerPilotRuntime(database, migrations, getDb);
     try {
       if (reviewFlag === '1') {
-        const { migrateDesignerDraftSchema } = await import('./designerRoleMigrationPilot.js');
+        const { migrateDesignerDraftSchema, migrateDesignerPublishedScenesSchema } = await import('./designerRoleMigrationPilot.js');
         const { createReviewGenerationRouter } = await import('../experiments/designer-review-generation-router.js');
         const { createDesignerDraftAdminRouter } = await import('../experiments/designer-draft-admin-router.js');
         migrateDesignerDraftSchema(getDb(), migrations);
+        // Explicit opt-in only: this schema is not readable by older images.
+        if (sceneFlag === '1') migrateDesignerPublishedScenesSchema(getDb(), migrations);
         designerPilotRouter = () => createReviewGenerationRouter(runtime.source);
         designerReviewAdminRouter = onCommitted => createDesignerDraftAdminRouter(onCommitted);
       } else {

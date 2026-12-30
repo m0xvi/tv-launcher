@@ -158,17 +158,18 @@ export function approveDesignerDraft(
   apply: (patch: ReturnType<typeof parseDesignerPatch>, baseline: ReturnType<typeof parseDesignerPatch>) => void,
   applyFonts?: (fonts: DraftVisual['fonts'], baseline: DraftFontBaseline) => void,
   prepareImages?: (images: DraftVisual['images'], baseline: DesignerImageBaseline) => () => void,
+  applyScenes?: (scenes: DraftVisual['scenes'], baseline: SceneChanges) => void,
 ): DraftTemplate {
   ownTransaction(db, () => {});
   const row = db.prepare('SELECT * FROM designer_draft_templates WHERE id=? AND property_id=?').get(id, propertyId) as Row | undefined;
   if (!row) throw new DraftTemplateNotFound();
   if (!Number.isSafeInteger(expectedRevision) || row.revision !== expectedRevision || row.status !== 'submitted') throw new DraftTemplateConflict();
   const draft = project(row);
-  // Free-form scenes remain blocked until their TV application is implemented.
-  if (Object.keys(draft.visual.scenes).length) throw new DraftTemplateConflict();
   const fontKeys = Object.keys(draft.visual.fonts).sort(); const imageKeys = Object.keys(draft.visual.images).sort();
+  const sceneKeys = Object.keys(draft.visual.scenes).sort();
   if (!isDeepStrictEqual(fontKeys, Object.keys(draft.fontBaseline ?? {}).sort()) || (fontKeys.length > 0 && !applyFonts) ||
-      !isDeepStrictEqual(imageKeys, Object.keys(draft.imageBaseline ?? {}).sort()) || (imageKeys.length > 0 && !prepareImages)) throw new DraftTemplateConflict();
+      !isDeepStrictEqual(imageKeys, Object.keys(draft.imageBaseline ?? {}).sort()) || (imageKeys.length > 0 && !prepareImages) ||
+      !isDeepStrictEqual(sceneKeys, Object.keys(draft.sceneBaseline ?? {}).sort()) || (sceneKeys.length > 0 && !applyScenes)) throw new DraftTemplateConflict();
   const baseline = draft.baseline as Record<string, unknown>;
   const keys = Object.keys(draft.content).sort();
   if (!isDeepStrictEqual(keys, Object.keys(baseline).sort())) throw new DraftTemplateInvalid();
@@ -178,6 +179,7 @@ export function approveDesignerDraft(
   apply(draft.content, draft.baseline);
   if (fontKeys.length) applyFonts!(draft.visual.fonts, draft.fontBaseline!);
   applyImages?.();
+  if (sceneKeys.length) applyScenes!(draft.visual.scenes, draft.sceneBaseline!);
   db.prepare("UPDATE designer_draft_templates SET status='approved',revision=revision+1,updated_at=? WHERE id=? AND property_id=?").run(new Date().toISOString(), id, propertyId);
   return project(db.prepare('SELECT * FROM designer_draft_templates WHERE id=? AND property_id=?').get(id, propertyId) as Row);
 }

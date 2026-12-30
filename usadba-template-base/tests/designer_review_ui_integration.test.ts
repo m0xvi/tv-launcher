@@ -16,7 +16,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'designer-review-ui-'));
 process.env.DB_PATH = path.join(dir, 'test.db'); process.env.UPLOADS_DIR = path.join(dir, 'uploads');
 process.env.JWT_SECRET = 'synthetic-review-ui-secret-0123456789'; process.env.DEFAULT_ADMIN_PASSWORD = 'synthetic-review-ui-password';
 const db = await import('../server/db'); const { createApp } = await import('../server/index');
-const { applyDesignerRolePilot, migrateDesignerDraftSchema } = await import('../server/designerRoleMigrationPilot');
+const { applyDesignerRolePilot, migrateDesignerDraftSchema, migrateDesignerPublishedScenesSchema } = await import('../server/designerRoleMigrationPilot');
 const { createDesignerFontNamesSchema } = await import('../server/designerFontNames');
 const { createDesignerAccount } = await import('../server/designerAccounts');
 const { createReviewGenerationRouter } = await import('../experiments/designer-review-generation-router');
@@ -28,7 +28,7 @@ test('connected designer and administrator interfaces review a text draft end to
   const manager = db.createUser({ email: 'manager@invalid.test', name: 'Manager', password: 'test-password-123', role: 'manager', propertyId: hotel.id });
   const conn = db.getDb(); const migrations = path.resolve('db/migrations');
   assert.equal(applyDesignerRolePilot(conn, migrations, { enabled: true, isolatedCopyConfirmed: true, includeSessionSchema: true }).ok, true);
-  conn.exec('BEGIN IMMEDIATE'); createDesignerFontNamesSchema(conn); conn.exec('COMMIT'); migrateDesignerDraftSchema(conn, migrations);
+  conn.exec('BEGIN IMMEDIATE'); createDesignerFontNamesSchema(conn); conn.exec('COMMIT'); migrateDesignerDraftSchema(conn, migrations); migrateDesignerPublishedScenesSchema(conn, migrations);
   createDesignerAccount(manager.id, hotel.id, { email: 'designer@invalid.test', name: 'Designer', password: 'test-password-123' });
   const fontId = 'font-0123456789abcdef0123456789abcdef';
   conn.prepare('INSERT INTO tv_fonts VALUES (?,?,?,?,?)').run(fontId, hotel.id, 'font/ttf', Buffer.from('000100000000000000000000', 'hex'), 'now');
@@ -86,6 +86,14 @@ test('connected designer and administrator interfaces review a text draft end to
     await until(() => button('Отправить на рассмотрение')!.disabled);
     await click('Сохранить гид'); await until(() => win.document.body.textContent!.includes('Гид сохранён в черновике'));
     assert.ok(!db.getPropertyById(hotel.id)!.guestGuide.some(item => item.title === 'Бассейн'));
+    await click('Сцены экранов'); await until(() => Boolean(win.document.querySelector('[aria-label="Черновик оформления"]')));
+    await click('Добавить текст');
+    const sceneText = win.document.querySelector<HTMLTextAreaElement>('[aria-label="Содержимое элемента"]')!;
+    await act(async () => { Object.getOwnPropertyDescriptor(win.HTMLTextAreaElement.prototype, 'value')!.set!.call(sceneText, 'Слой отеля'); sceneText.dispatchEvent(new win.Event('input', { bubbles: true })); });
+    assert.equal(button('Отправить на рассмотрение')!.disabled, true);
+    await act(async () => [...win.document.querySelectorAll<HTMLButtonElement>('[aria-label="Черновик оформления"] button')].find(node => node.textContent === 'Сохранить черновик')!.click());
+    await until(() => (conn.prepare('SELECT visual_json FROM designer_draft_templates WHERE property_id=?').get(hotel.id) as {visual_json: string}).visual_json.includes('Слой отеля'));
+    assert.equal(conn.prepare('SELECT 1 FROM designer_published_scenes WHERE property_id=?').get(hotel.id), undefined);
     await click('Тексты и ресурсы');
     assert.equal(input('Название отеля')!.value, 'Обновлённый отель');
     assert.equal(db.getPropertyById(hotel.id)!.tvAppearance?.elements?.heading?.offsetX, undefined);
@@ -99,11 +107,13 @@ test('connected designer and administrator interfaces review a text draft end to
     await until(() => !!button('Осенний')); await click('Осенний');
     assert.match(win.document.querySelector('table')!.textContent!, /Исходный отель/); assert.match(win.document.querySelector('table')!.textContent!, /Обновлённый отель/);
     assert.match(win.document.querySelector('table')!.textContent!, new RegExp(fontId)); assert.match(win.document.querySelector('table')!.textContent!, new RegExp(image.id));
+    assert.match(win.document.querySelector('table')!.textContent!, /Слой отеля/);
     await click('Одобрить и применить'); await until(() => win.document.body.textContent!.includes('Предложение одобрено и сохранено'));
     assert.equal(db.getPropertyById(hotel.id)!.name, 'Обновлённый отель'); assert.equal(db.getPropertyById(hotel.id)!.tvAppearance?.customFonts?.body, fontId);
     assert.equal(db.getPropertyById(hotel.id)!.tvAppearance?.elements?.heading?.offsetX, 5);
     assert.ok(db.getPropertyById(hotel.id)!.guestGuide.some(item => item.title === 'Бассейн'));
     assert.equal(db.getPropertyById(hotel.id)!.defaultWelcomeImage, `/api/media/${image.id}`);
+    assert.match((conn.prepare('SELECT scenes_json FROM designer_published_scenes WHERE property_id=?').get(hotel.id) as {scenes_json: string}).scenes_json, /Слой отеля/);
   } finally {
     await act(async () => root.unmount()); for (const [name, descriptor] of old) { if (descriptor) Object.defineProperty(globalThis, name, descriptor); else Reflect.deleteProperty(globalThis, name); }
     win.close(); await new Promise<void>(resolve => server.close(() => resolve())); db.resetDbConnection(); fs.rmSync(dir, { recursive: true, force: true });

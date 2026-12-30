@@ -6,7 +6,8 @@ import { applyReviewedDesignerPatchInTransaction, DesignerSaveConflict, Designer
 import { approveDesignerDraft, rejectDesignerDraft, listDesignerDrafts, DraftTemplateConflict, DraftTemplateInvalid, DraftTemplateNotFound } from '../server/designerDraftTemplates.js';
 import { InvalidDesignerPatch } from '../server/designerPatch.js';
 import { applyReviewedDesignerFontsInTransaction, DesignerFontConflict, DesignerFontInvalid, DesignerFontDenied } from '../server/designerFontSelection.js';
-import { InvalidDraftVisual } from '../server/designerDraftVisual.js';
+import { InvalidDraftVisual, validateDraftVisualResources } from '../server/designerDraftVisual.js';
+import { applyPublishedSceneChanges, PublishedScenesConflict, PublishedScenesInvalid } from '../server/designerPublishedScenes.js';
 import { prepareReviewedDesignerImagesInTransaction, DesignerImageConflict, DesignerImageInvalid, DesignerImageDenied } from '../server/designerImageSelection.js';
 
 /** Candidate only; not mounted by the application. Publish only after commit. */
@@ -21,7 +22,7 @@ export function createDesignerDraftAdminRouter(onCommitted: (propertyId: string)
       WHERE u.id=? AND u.is_active=1 AND (u.role='super_admin' OR (u.role='manager' AND u.property_id=p.id))`).get(propertyId, user.sub);
     return row ? user : null;
   }
-  const fail = (res: express.Response, error: unknown) => res.status(error instanceof DraftTemplateNotFound ? 404 : error instanceof DraftTemplateConflict || error instanceof DesignerSaveConflict || error instanceof DesignerFontConflict || error instanceof DesignerFontInvalid || error instanceof DesignerImageConflict || error instanceof DesignerImageInvalid || error instanceof InvalidDraftVisual ? 409 : error instanceof DraftTemplateInvalid || error instanceof InvalidDesignerPatch ? 400 : error instanceof DesignerSaveForbidden || error instanceof DesignerFontDenied || error instanceof DesignerImageDenied ? 403 : 503).json({ error: 'Review unavailable' });
+  const fail = (res: express.Response, error: unknown) => res.status(error instanceof DraftTemplateNotFound ? 404 : error instanceof DraftTemplateConflict || error instanceof DesignerSaveConflict || error instanceof DesignerFontConflict || error instanceof DesignerFontInvalid || error instanceof DesignerImageConflict || error instanceof DesignerImageInvalid || error instanceof InvalidDraftVisual || error instanceof PublishedScenesConflict || error instanceof PublishedScenesInvalid ? 409 : error instanceof DraftTemplateInvalid || error instanceof InvalidDesignerPatch ? 400 : error instanceof DesignerSaveForbidden || error instanceof DesignerFontDenied || error instanceof DesignerImageDenied ? 403 : 503).json({ error: 'Review unavailable' });
   router.get('/properties/:propertyId/designer-drafts', (req, res) => {
     const db = getDb();
     try { db.exec('BEGIN'); try {
@@ -45,7 +46,10 @@ export function createDesignerDraftAdminRouter(onCommitted: (propertyId: string)
           () => { const property = getPropertyById(propertyId); if (!property) throw new DraftTemplateNotFound(); return projectStoredDesignerView(property) as unknown as Record<string, unknown>; },
           (patch, baseline) => { applyReviewedDesignerPatchInTransaction(user.sub, propertyId, patch, baseline); },
           (fonts, baseline) => { applyReviewedDesignerFontsInTransaction(user.sub, propertyId, fonts, baseline); },
-          (images, baseline) => prepareReviewedDesignerImagesInTransaction(user.sub, propertyId, images, baseline));
+          (images, baseline) => prepareReviewedDesignerImagesInTransaction(user.sub, propertyId, images, baseline),
+          db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='designer_published_scenes'").get()
+            ? (scenes, baseline) => { applyPublishedSceneChanges(db, propertyId, scenes, baseline, next => validateDraftVisualResources(propertyId, { scenes: next, fonts: {}, images: {} })); }
+            : undefined);
       } else result = rejectDesignerDraft(db, propertyId, id, req.body.revision);
       logAudit({ actor: user.sub, action: action === 'approve' ? 'DESIGNER_DRAFT_APPROVED' : 'DESIGNER_DRAFT_REJECTED', propertyId });
       db.exec('COMMIT');

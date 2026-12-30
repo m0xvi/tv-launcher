@@ -17,6 +17,7 @@ test('designer text workflow saves and submits drafts without calling live setti
     const method = options.method ?? 'GET'; const body = options.body ? JSON.parse(String(options.body)) : undefined; calls.push({ url, method, body });
     const draft = { id, propertyId: 'hotel-a', name: body?.name ?? 'Осень', status: 'draft', revision: 1, updatedAt: 'now', content: body?.content ?? { name: 'Новый отель', subtitle: 'Original', defaultWelcomeNote: 'Welcome' }, baseline: { name: 'Hotel A', subtitle: 'Original', defaultWelcomeNote: 'Welcome' }, visual: { scenes: {}, fonts: {}, images: {} } };
     if (url === '/api/designer/fonts' && method === 'GET') return new Response(JSON.stringify({ fonts: [], selection: { body: null, display: null } }), { status: 200 });
+    if (url === '/api/designer/published-scenes' && method === 'GET') return new Response(JSON.stringify({ enabled: false, scenes: {} }), { status: 200 });
     if (url.startsWith('/api/designer/images/') && method === 'GET') return new Response(JSON.stringify({ images: [] }), { status: 200 });
     if (url.startsWith('/api/designer/selection/') && method === 'GET') return new Response(JSON.stringify({ selection: { kind: 'none' } }), { status: 200 });
     if (method === 'GET') return new Response(JSON.stringify({ drafts: [] }), { status: 200 });
@@ -40,6 +41,6 @@ test('designer text workflow saves and submits drafts without calling live setti
     assert.match(win.document.body.textContent!, /На телевизорах ничего не изменилось/);
     await act(async () => button('Отправить на рассмотрение').click());
     assert.equal(calls.at(-1)?.url, `/api/designer/drafts/${id}/submit`); assert.deepEqual(calls.at(-1)?.body, { revision: 1 });
-    assert.equal(win.document.querySelector('fieldset')!.disabled, true); assert.ok(calls.every(call => call.url.startsWith('/api/designer/drafts') || (call.method === 'GET' && (call.url === '/api/designer/fonts' || call.url.startsWith('/api/designer/images/') || call.url.startsWith('/api/designer/selection/')))));
+    assert.equal(win.document.querySelector('fieldset')!.disabled, true); assert.ok(calls.every(call => call.url.startsWith('/api/designer/drafts') || (call.method === 'GET' && (call.url === '/api/designer/fonts' || call.url === '/api/designer/published-scenes' || call.url.startsWith('/api/designer/images/') || call.url.startsWith('/api/designer/selection/')))));
   } finally { await act(async () => root.unmount()); for (const [name, descriptor] of old) { if (descriptor) Object.defineProperty(globalThis, name, descriptor); else Reflect.deleteProperty(globalThis, name); } win.close(); }
 });

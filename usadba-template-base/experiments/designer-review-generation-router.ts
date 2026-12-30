@@ -24,7 +24,7 @@ export function createReviewGenerationRouter(source: LabGenerationSource, limite
   router.use((req, res, next) => {
     res.setHeader('Cache-Control', 'no-store'); res.setHeader('X-Content-Type-Options', 'nosniff');
     const path = req.path; const method = req.method;
-    const allowed = (path === '/view' && method === 'GET') ||
+    const allowed = ((path === '/view' || path === '/published-scenes') && method === 'GET') ||
       ((path === '/login' || path === '/logout') && method === 'POST') ||
       (path === '/drafts' && (method === 'GET' || method === 'POST')) ||
       (draft.test(path) && (method === 'PUT' || method === 'DELETE')) ||

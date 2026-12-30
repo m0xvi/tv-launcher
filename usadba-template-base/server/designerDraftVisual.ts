@@ -6,7 +6,7 @@ import { findDesignerFont, findDesignerImage } from './designerResources.js';
 
 /** Candidate format for resource selections and per-screen scenes in a draft. */
 export type DraftVisual = {
-  scenes: Partial<Record<'home' | 'story' | 'guide' | 'guide-detail' | 'apps', DesignerScene>>;
+  scenes: Partial<Record<'home' | 'story' | 'guide' | 'guide-detail' | 'apps', DesignerScene | null>>;
   fonts: Partial<Record<'body' | 'display', string | null>>;
   images: Partial<Record<'logo' | 'welcome' | 'checkout' | 'ornament', string | null>>;
 };
@@ -33,7 +33,7 @@ export function parseDraftVisual(input: unknown): DraftVisual {
     if (!Object.hasOwn(root, 'scenes') || !Object.hasOwn(root, 'fonts') || !Object.hasOwn(root, 'images')) throw new InvalidDraftVisual();
     const scenes = object(root.scenes, screens), fonts = object(root.fonts, ['body', 'display']), images = object(root.images, imageTargets);
     const result: DraftVisual = { scenes: {}, fonts: {}, images: {} };
-    for (const key of screens) if (Object.hasOwn(scenes, key)) result.scenes[key] = parseDesignerScene(scenes[key]);
+    for (const key of screens) if (Object.hasOwn(scenes, key)) result.scenes[key] = scenes[key] === null ? null : parseDesignerScene(scenes[key]);
     for (const key of ['body', 'display'] as const) if (Object.hasOwn(fonts, key)) result.fonts[key] = fontId(fonts[key]);
     for (const key of imageTargets) if (Object.hasOwn(images, key)) result.images[key] = imageId(images[key]);
     if (Buffer.byteLength(JSON.stringify(result), 'utf8') > 256 * 1024) throw new InvalidDraftVisual();

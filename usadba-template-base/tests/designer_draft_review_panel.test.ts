@@ -28,6 +28,6 @@ test('review displays baseline and proposal, preserves conflicts, and reports fa
     await act(async () => button('Одобрить и применить').click()); assert.equal(reviews, 1); assert.match(win.document.body.textContent!, /могло измениться/);
     fail = false; await act(async () => button('Одобрить и применить').click()); assert.equal(reviews, 2); assert.match(win.document.body.textContent!, /уведомление телевизоров не подтверждено/); assert.equal(win.document.body.textContent!.includes('Одобрить и применить'), false);
     withVisual = true; await act(async () => button('Обновить список').click()); await act(async () => button('Осенний').click());
-    assert.equal(button('Одобрить и применить').disabled, true); assert.match(win.document.body.textContent!, /одобрение пока недоступно/); assert.equal(button('Отклонить').disabled, false);
+    assert.equal(button('Одобрить и применить').disabled, true); assert.match(win.document.body.textContent!, /Нет исходного снимка/); assert.equal(button('Отклонить').disabled, false);
   } finally { await act(async () => root.unmount()); for (const [k, d] of old) { if (d) Object.defineProperty(globalThis, k, d); else Reflect.deleteProperty(globalThis, k); } win.close(); }
 });

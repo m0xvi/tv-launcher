@@ -16,7 +16,7 @@ test('review mode: real preview drag and font survive draft approval', { skip: b
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'designer-review-browser-'));
   process.env.DB_PATH = path.join(dir, 'fixture.db'); process.env.UPLOADS_DIR = path.join(dir, 'uploads');
   process.env.JWT_SECRET = 'synthetic-review-browser-secret-0123456789'; process.env.DEFAULT_ADMIN_PASSWORD = 'synthetic-browser-password';
-  const db = await import('../../server/db'); const { applyDesignerRolePilot, migrateDesignerDraftSchema } = await import('../../server/designerRoleMigrationPilot');
+  const db = await import('../../server/db'); const { applyDesignerRolePilot, migrateDesignerDraftSchema, migrateDesignerPublishedScenesSchema } = await import('../../server/designerRoleMigrationPilot');
   const { createDesignerFontNamesSchema } = await import('../../server/designerFontNames'); const { createDesignerAccount } = await import('../../server/designerAccounts');
   const { createReviewGenerationRouter } = await import('../../experiments/designer-review-generation-router');
   const { createDesignerDraftAdminRouter } = await import('../../experiments/designer-draft-admin-router'); const { issueUserToken } = await import('../../server/auth');
@@ -26,7 +26,7 @@ test('review mode: real preview drag and font survive draft approval', { skip: b
     const manager = db.createUser({ email: 'manager@invalid.test', name: 'Manager', password: 'test-password-123', role: 'manager', propertyId: hotel.id });
     const conn = db.getDb(); const migrations = path.resolve('db/migrations');
     assert.equal(applyDesignerRolePilot(conn, migrations, { enabled: true, isolatedCopyConfirmed: true, includeSessionSchema: true }).ok, true);
-    conn.exec('BEGIN IMMEDIATE'); createDesignerFontNamesSchema(conn); conn.exec('COMMIT'); migrateDesignerDraftSchema(conn, migrations);
+    conn.exec('BEGIN IMMEDIATE'); createDesignerFontNamesSchema(conn); conn.exec('COMMIT'); migrateDesignerDraftSchema(conn, migrations); migrateDesignerPublishedScenesSchema(conn, migrations);
     createDesignerAccount(manager.id, hotel.id, { email: 'designer@invalid.test', name: 'Designer', password: 'test-password-123' });
     const font = 'font-0123456789abcdef0123456789abcdef';
     conn.prepare('INSERT INTO tv_fonts VALUES (?,?,?,?,?)').run(font, hotel.id, 'font/ttf', fs.readFileSync(fontPath), 'now');
@@ -57,6 +57,12 @@ test('review mode: real preview drag and font survive draft approval', { skip: b
     await screen.mouse.move(box.x + Math.min(30, box.width / 2), box.y + box.height / 2); await screen.mouse.down(); await screen.mouse.move(box.x + Math.min(30, box.width / 2) + 30, box.y + box.height / 2 + 10, { steps: 4 }); await screen.mouse.up();
     await screen.waitForFunction(() => Number(document.querySelector<HTMLInputElement>('input[aria-label="Горизонтальный сдвиг"]')?.value) > 0);
     await screen.getByRole('button', { name: 'Сохранить оформление' }).click(); await screen.getByText('Оформление сохранено в черновике.', { exact: false }).waitFor();
+    await screen.getByRole('button', { name: 'Сцены экранов' }).click();
+    await screen.getByRole('button', { name: 'Добавить текст' }).click();
+    await screen.getByLabel('Содержимое элемента').fill('Сцена на ТВ');
+    await screen.getByRole('region', { name: 'Черновик оформления' }).getByRole('button', { name: 'Сохранить черновик', exact: true }).click();
+    await screen.getByText('Черновик сохранён. На телевизорах ничего не изменилось.', { exact: true }).waitFor();
+    assert.equal(conn.prepare('SELECT 1 FROM designer_published_scenes WHERE property_id=?').get(hotel.id), undefined);
     await screen.getByRole('button', { name: 'Тексты и ресурсы' }).click();
     assert.equal(await screen.getByLabel('Название отеля').inputValue(), 'Образец отеля');
     assert.equal(db.getPropertyById(hotel.id)!.name, 'Тестовый отель'); assert.equal(db.getPropertyById(hotel.id)!.tvAppearance, null);
@@ -66,6 +72,7 @@ test('review mode: real preview drag and font survive draft approval', { skip: b
     const response = await fetch(`${base}/api/admin/properties/${hotel.id}/designer-drafts/${draft.id}/approve`, { method: 'POST', headers: { Authorization: `Bearer ${issueUserToken(manager)}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: draft.revision }) });
     assert.equal(response.status, 200); const updated = db.getPropertyById(hotel.id)!;
     assert.equal(updated.name, 'Образец отеля'); assert.equal(updated.tvAppearance?.customFonts?.body, font); assert.ok((updated.tvAppearance?.elements.heading?.offsetX ?? 0) > 0);
+    assert.match((conn.prepare('SELECT scenes_json FROM designer_published_scenes WHERE property_id=?').get(hotel.id) as {scenes_json:string}).scenes_json, /Сцена на ТВ/);
     assert.deepEqual(errors, []); await context.close();
   } finally { await browser?.close(); if (server) { server.closeAllConnections(); await new Promise<void>(resolve => server!.close(() => resolve())); } await vite?.close(); db.resetDbConnection(); fs.rmSync(dir, { recursive: true, force: true }); }
 });

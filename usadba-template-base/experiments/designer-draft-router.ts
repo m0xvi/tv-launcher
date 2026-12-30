@@ -5,7 +5,8 @@ import { parseDesignerPatch, InvalidDesignerPatch } from '../server/designerPatc
 import { createDesignerDraft, deleteDesignerDraft, listDesignerDrafts, submitDesignerDraft, updateDesignerDraft, updateDesignerDraftVisual, DraftTemplateConflict, DraftTemplateInvalid, DraftTemplateNotFound } from '../server/designerDraftTemplates.js';
 import { InvalidDraftVisual, parseDraftVisual, validateDraftVisualResources } from '../server/designerDraftVisual.js';
 import { readDesignerFontsInTransaction } from '../server/designerFontSelection.js';
-import { readPublishedScenes } from '../server/designerPublishedScenes.js';
+import { parseSceneChanges, readPublishedScenes } from '../server/designerPublishedScenes.js';
+import { isDeepStrictEqual } from 'node:util';
 import { readDesignerImageSelectionInTransaction, parseDesignerImageBaseline, DesignerImageInvalid, type DesignerImageBaseline } from '../server/designerImageSelection.js';
 import type { LabSessionPolicy } from './designer-session-router.js';
 
@@ -29,8 +30,17 @@ export function createDesignerDraftRouter(verify: LabSessionPolicy['verify']) {
   const json: express.RequestHandler = (req, res, next) => {
     if (!identity(req)) { res.status(401).end(); return; }
     if (!req.is('application/json') || req.body !== undefined || Object.keys(req.query).length) { res.status(400).end(); return; }
-    express.json({ limit: '256kb', strict: true })(req, res, err => { if (err) { res.status(400).end(); return; } next(); });
+    express.json({ limit: '768kb', strict: true })(req, res, err => { if (err) { res.status(400).end(); return; } next(); });
   };
+  router.get('/published-scenes', (req, res) => {
+    const db = getDb();
+    try { db.exec('BEGIN'); try {
+      const user = identity(req); if (!user) { db.exec('ROLLBACK'); res.status(401).end(); return; }
+      const enabled = Boolean(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='designer_published_scenes'").get());
+      const scenes = enabled ? readPublishedScenes(db, user.propertyId) : {};
+      db.exec('COMMIT'); res.json({ enabled, scenes });
+    } catch (e) { if (db.isTransaction) db.exec('ROLLBACK'); throw e; } } catch (e) { fail(res, e); }
+  });
   router.get('/drafts', (req, res) => {
     const db = getDb();
     try {
@@ -68,7 +78,7 @@ export function createDesignerDraftRouter(verify: LabSessionPolicy['verify']) {
   });
   router.put('/drafts/:id/visual', json, (req, res) => {
     const id = req.params.id; if (typeof id !== 'string') { res.status(400).end(); return; }
-    if (!exact(req.body, ['visual', 'revision']) || typeof req.body.revision !== 'number') { res.status(400).end(); return; }
+    if ((!exact(req.body, ['visual', 'revision']) && !exact(req.body, ['visual', 'revision', 'expectedScenes'])) || typeof req.body.revision !== 'number') { res.status(400).end(); return; }
     const db = getDb();
     try { db.exec('BEGIN IMMEDIATE'); try {
       const user = identity(req); if (!user) { db.exec('ROLLBACK'); res.status(401).end(); return; }
@@ -78,6 +88,13 @@ export function createDesignerDraftRouter(verify: LabSessionPolicy['verify']) {
       for (const target of ['logo', 'welcome', 'checkout', 'ornament'] as const) if (Object.hasOwn(visual.images, target)) currentImages[target] = readDesignerImageSelectionInTransaction(user.id, user.propertyId, target);
       const hasSceneStorage = Boolean(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='designer_published_scenes'").get());
       const currentScenes = hasSceneStorage ? readPublishedScenes(db, user.propertyId) : undefined;
+      if (Object.hasOwn(req.body, 'expectedScenes')) {
+        if (!currentScenes) throw new DraftTemplateConflict();
+        let expected: ReturnType<typeof parseSceneChanges>;
+        try { expected = parseSceneChanges(req.body.expectedScenes); } catch { throw new DraftTemplateInvalid(); }
+        if (!isDeepStrictEqual(Object.keys(expected).sort(), Object.keys(visual.scenes).sort()) ||
+            Object.entries(expected).some(([key, value]) => !isDeepStrictEqual(currentScenes[key as keyof typeof currentScenes] ?? null, value))) throw new DraftTemplateConflict();
+      }
       const draft = updateDesignerDraftVisual(db, user.propertyId, id, req.body.revision, visual, currentFonts, parseDesignerImageBaseline(currentImages), currentScenes);
       logAudit({ actor: user.id, action: 'DESIGNER_DRAFT_VISUAL_UPDATED', propertyId: user.propertyId }); db.exec('COMMIT'); res.json(draft);
     } catch (e) { if (db.isTransaction) db.exec('ROLLBACK'); throw e; } } catch (e) { fail(res, e); }

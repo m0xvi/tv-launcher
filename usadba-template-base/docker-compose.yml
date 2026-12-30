@@ -1,6 +1,9 @@
 services:
   smart-hotel-tv:
-    build: .
+    build:
+      context: .
+      args:
+        VITE_DESIGNER_PILOT_UI: ${VITE_DESIGNER_PILOT_UI:-0}
     container_name: smart-hotel-tv
     restart: unless-stopped
     ports:
@@ -14,6 +17,10 @@ services:
       # Optional. If empty, a random one-time admin password is printed once in the logs.
       DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:-}
       AUTO_CHECKOUT_GRACE_MINUTES: ${AUTO_CHECKOUT_GRACE_MINUTES:-0}
+      # Scene schema migration is opt-in; see docs/DESIGNER_SCENES.md before enabling.
+      DESIGNER_PILOT_ENABLED: ${DESIGNER_PILOT_ENABLED:-0}
+      DESIGNER_REVIEW_ONLY: ${DESIGNER_REVIEW_ONLY:-0}
+      DESIGNER_SCENES_ENABLED: ${DESIGNER_SCENES_ENABLED:-0}
       # Set to 1 when nginx/Caddy/Cloudflare sits in front (docs/DEPLOYMENT_GUIDE.md §1).
       TRUST_PROXY: ${TRUST_PROXY:-}
       WEATHER_USER_AGENT: ${WEATHER_USER_AGENT:-}

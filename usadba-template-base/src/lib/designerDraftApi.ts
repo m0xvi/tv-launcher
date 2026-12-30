@@ -26,7 +26,7 @@ export function designerDraftApi(token: string, signal: AbortSignal, onUnauthori
     async list(): Promise<DraftTemplate[]> { const value = await call('GET'); if (!object(value) || !Array.isArray(value.drafts) || value.drafts.length > 50) throw new DesignerRequestError(0); return value.drafts.map(parseDraft); },
     async create(name: string, content: DraftTemplate['content']): Promise<DraftTemplate> { return parseDraft(await call('POST', '', { name, content })); },
     async save(id: string, rev: number, name: string, content: DraftTemplate['content']): Promise<DraftTemplate> { return parseDraft(await call('PUT', suffix(id), { revision: revision(rev), name, content })); },
-    async saveVisual(id: string, rev: number, visual: DraftTemplate['visual']): Promise<DraftTemplate> { return parseDraft(await call('PUT', `${suffix(id)}/visual`, { revision: revision(rev), visual })); },
+    async saveVisual(id: string, rev: number, visual: DraftTemplate['visual'], expectedScenes?: NonNullable<DraftTemplate['sceneBaseline']>): Promise<DraftTemplate> { return parseDraft(await call('PUT', `${suffix(id)}/visual`, { revision: revision(rev), visual, ...(expectedScenes ? { expectedScenes } : {}) })); },
     async submit(id: string, rev: number): Promise<DraftTemplate> { return parseDraft(await call('POST', `${suffix(id)}/submit`, { revision: revision(rev) })); },
     async remove(id: string, rev: number): Promise<void> { const value = await call('DELETE', suffix(id), { revision: revision(rev) }); if (!object(value) || value.ok !== true) throw new DesignerRequestError(0); },
   };

@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { parseDesignerScene } from '../../../server/designerScene';
+import type { PublishedScenes, SceneChanges } from '../../../server/designerPublishedScenes';
 import type { DraftTemplate } from '../../../server/designerDraftTemplates';
 import type { DesignerPreviewImages, DesignerPreviewView } from '../../lib/designerSamplePreview';
 import { designerDraftApi } from '../../lib/designerDraftApi';
 import { DesignerSamplePreview } from './DesignerSamplePreview';
 import { DesignerAppearanceEditor, type DesignerAppearanceSave } from './DesignerAppearanceEditor';
 import { DesignerGuideEditor, type DesignerGuideSave } from './DesignerGuideEditor';
+import { DesignerDraftVisualPanel } from './DesignerDraftVisualPanel';
 import { readFontResponse } from '../../lib/fontBytes';
 import { tvBodyFont, tvDisplayFontFallback } from '../../lib/tvAppearanceControls';
 
@@ -58,7 +61,8 @@ function Workspace({ token, view, onUnauthorized }: { token: string; view: Desig
   const [items, setItems] = useState<DraftTemplate[]>([]); const [current, setCurrent] = useState<DraftTemplate | null>(null);
   const [form, setForm] = useState<Form>(() => formFor(view)); const [baseline, setBaseline] = useState<Form>(() => formFor(view));
   const [loading, setLoading] = useState(true); const [busy, setBusy] = useState(false); const [notice, setNotice] = useState('');
-  const [section, setSection] = useState<'content' | 'appearance' | 'guide'>('content'); const [appearanceDirty, setAppearanceDirty] = useState(false); const [guideDirty, setGuideDirty] = useState(false);
+  const [section, setSection] = useState<'content' | 'appearance' | 'guide' | 'scenes'>('content'); const [appearanceDirty, setAppearanceDirty] = useState(false); const [guideDirty, setGuideDirty] = useState(false); const [sceneDirty, setSceneDirty] = useState(false);
+  const [publishedScenes, setPublishedScenes] = useState<PublishedScenes>({}); const [scenesReady, setScenesReady] = useState(false);
   const [fonts, setFonts] = useState<Array<{ id: string; name: string | null }>>([]);
   const [liveFonts, setLiveFonts] = useState<{ body: string | null; display: string | null }>({ body: null, display: null });
   const [fontDraft, setFontDraft] = useState<DraftTemplate['visual']['fonts']>({});
@@ -69,12 +73,13 @@ function Workspace({ token, view, onUnauthorized }: { token: string; view: Desig
   const formChanged = JSON.stringify(form) !== JSON.stringify(baseline);
   const fontChanged = JSON.stringify(fontDraft) !== JSON.stringify(current?.visual.fonts ?? {});
   const imageChanged = JSON.stringify(imageDraft) !== JSON.stringify(current?.visual.images ?? {});
-  const changed = formChanged || fontChanged || imageChanged || appearanceDirty || guideDirty;
+  const changed = formChanged || fontChanged || imageChanged || appearanceDirty || guideDirty || sceneDirty;
   const valid = Boolean(form.name.trim() && form.hotel.trim()) && form.name.length <= 120 && form.hotel.length <= 120 && form.subtitle.length <= 200 && form.welcome.length <= 4000;
   useEffect(() => {
     alive.current = true; const c = new AbortController(); controller.current = c;
     const api = designerDraftApi(token, c.signal, onUnauthorized);
     void fetchFonts(c.signal);
+    void fetchScenes(c.signal);
     void api.list().then(drafts => {
       if (!alive.current || c.signal.aborted) return;
       if (drafts.some(d => d.propertyId !== view.id)) throw new Error('Unexpected scope');
@@ -82,6 +87,28 @@ function Workspace({ token, view, onUnauthorized }: { token: string; view: Desig
     }).catch(() => { if (alive.current && !c.signal.aborted) { setNotice('Не удалось загрузить шаблоны. Перезагрузите кабинет и проверьте соединение.'); setLoading(false); } });
     return () => { alive.current = false; c.abort(); controller.current = null; };
   }, [token, view.id]);
+  async function fetchScenes(signal: AbortSignal) {
+    try {
+      const response = await fetch('/api/designer/published-scenes', { headers: { Authorization: `Bearer ${token}` }, signal, cache: 'no-store', credentials: 'omit', redirect: 'error' });
+      if (response.status === 401 && !signal.aborted) onUnauthorized?.();
+      if (!response.ok) throw new Error();
+      const data = await response.json() as { enabled?: unknown; scenes?: unknown };
+      if (typeof data?.enabled !== 'boolean' || !data.scenes || typeof data.scenes !== 'object' || Array.isArray(data.scenes)) throw new Error();
+      const raw = data.scenes as Record<string, unknown>; const result: PublishedScenes = {};
+      const screens = ['home', 'story', 'guide', 'guide-detail', 'apps'] as const;
+      if (Object.keys(raw).some(key => !screens.includes(key as typeof screens[number]))) throw new Error();
+      for (const key of screens) if (Object.hasOwn(raw, key)) result[key] = parseDesignerScene(raw[key]);
+      if (alive.current && !signal.aborted) { setPublishedScenes(result); setScenesReady(data.enabled); }
+    } catch { if (alive.current && !signal.aborted) { setScenesReady(false); } }
+  }
+  const loadSceneFont = useCallback(async (id: string, signal: AbortSignal) => {
+    if (!/^font-[0-9a-f]{32}$/.test(id)) return null;
+    try {
+      const response = await fetch(`/api/designer/fonts/${id}`, { headers: { Authorization: `Bearer ${token}` }, signal, cache: 'no-store', credentials: 'omit', redirect: 'error' });
+      if (response.status === 401 && !signal.aborted) onUnauthorized?.();
+      return await readFontResponse(response, signal);
+    } catch { return null; }
+  }, [token, onUnauthorized]);
   async function fetchFonts(signal: AbortSignal) {
     try {
       const response = await fetch('/api/designer/fonts', { headers: { Authorization: `Bearer ${token}` }, signal, cache: 'no-store', credentials: 'omit', redirect: 'error' });
@@ -125,11 +152,11 @@ function Workspace({ token, view, onUnauthorized }: { token: string; view: Desig
   }
   function choose(next: DraftTemplate | null) {
     if (next?.id === current?.id || busy || (changed && !window.confirm('Несохранённые изменения будут потеряны. Продолжить?'))) return;
-    setCurrent(next); setAppearanceDirty(false); setGuideDirty(false); setSection('content'); setFontDraft({ ...(next?.visual.fonts ?? {}) }); setImageDraft({ ...(next?.visual.images ?? {}) }); const value = formFor(view, next ?? undefined); setForm(value); setBaseline(value); setNotice('');
-    if (next && controller.current) void fetchImages(controller.current.signal);
+    setCurrent(next); setAppearanceDirty(false); setGuideDirty(false); setSceneDirty(false); setSection('content'); setFontDraft({ ...(next?.visual.fonts ?? {}) }); setImageDraft({ ...(next?.visual.images ?? {}) }); const value = formFor(view, next ?? undefined); setForm(value); setBaseline(value); setNotice('');
+    if (next && controller.current) { void fetchImages(controller.current.signal); void fetchScenes(controller.current.signal); }
   }
   async function perform(action: 'save' | 'fonts' | 'images' | 'submit' | 'remove') {
-    if (lock.current || !controller.current || controller.current.signal.aborted) return;
+    if (lock.current || !controller.current || controller.current.signal.aborted || sceneDirty) return;
     if (action === 'save' && (!valid || (current && current.status !== 'draft'))) return;
     if (action === 'fonts' && (!current || current.status !== 'draft' || !fontChanged)) return;
     if (action === 'images' && (!current || current.status !== 'draft' || !imageChanged)) return;
@@ -185,13 +212,25 @@ function Workspace({ token, view, onUnauthorized }: { token: string; view: Desig
       return { view: { ...view, ...saved.content, name: form.hotel, subtitle: form.subtitle, defaultWelcomeNote: form.welcome, id: view.id }, liveUpdate: 'draft' };
     } finally { lock.current = false; if (alive.current && !c.signal.aborted) setBusy(false); }
   };
+  const saveScenes = async (visual: DraftTemplate['visual'], revision: number) => {
+    if (!current || current.status !== 'draft' || !scenesReady || revision !== current.revision || lock.current || !controller.current || controller.current.signal.aborted) throw new Error('Draft unavailable');
+    const expected: SceneChanges = {};
+    for (const key of Object.keys(visual.scenes) as Array<keyof SceneChanges>) expected[key] = publishedScenes[key] ?? null;
+    const c = controller.current; lock.current = true; setBusy(true);
+    try {
+      const saved = await designerDraftApi(token, c.signal, onUnauthorized).saveVisual(current.id, revision, visual, expected);
+      if (!alive.current || c.signal.aborted || saved.propertyId !== view.id || saved.id !== current.id || saved.status !== 'draft' || saved.revision <= revision) throw new Error('Draft unavailable');
+      setItems(old => [saved, ...old.filter(item => item.id !== saved.id)]); setCurrent(saved);
+      return { visual: saved.visual, revision: saved.revision };
+    } finally { lock.current = false; if (alive.current && !c.signal.aborted) setBusy(false); }
+  };
   const previewImages: DesignerPreviewImages = { logo: Object.hasOwn(imageDraft, 'logo') ? imageDraft.logo ?? undefined : liveImages.logo, welcome: Object.hasOwn(imageDraft, 'welcome') ? imageDraft.welcome ?? undefined : liveImages.welcome, ornament: Object.hasOwn(imageDraft, 'ornament') ? imageDraft.ornament ?? undefined : liveImages.ornament };
   return <section aria-label="Шаблоны дизайнера" className="designer-workspace">
-    <h2>Шаблоны дизайнера</h2><p>Тексты, шрифты и изображения сохраняются в черновик и применяются только после рассмотрения администратором. Свободное редактирование элементов пока недоступно.</p>
+    <h2>Шаблоны дизайнера</h2><p>Изменения сохраняются в черновик и применяются только после согласования. Сцены добавляют статические слои; редактирование существующих элементов ограничено поддерживаемыми настройками.</p>
     {loading && <p role="status">Загрузка шаблонов…</p>}{notice && <p role="status">{notice}</p>}
     <nav aria-label="Список шаблонов"><button type="button" disabled={loading || busy} aria-pressed={!current} onClick={() => choose(null)}>Новый шаблон</button>{items.map(item => <button type="button" key={item.id} disabled={busy} aria-pressed={current?.id === item.id} onClick={() => choose(item)}>{item.name} · {status[item.status]}</button>)}</nav>
-    {current && <nav className="designer-tabs" aria-label="Редактирование шаблона"><button type="button" aria-pressed={section === 'content'} onClick={() => { setSection('content'); window.requestAnimationFrame(() => window.dispatchEvent(new window.Event('resize'))); }}>Тексты и ресурсы</button><button type="button" aria-pressed={section === 'appearance'} onClick={() => { setSection('appearance'); window.requestAnimationFrame(() => window.dispatchEvent(new window.Event('resize'))); }}>Размеры и расположение</button><button type="button" aria-pressed={section === 'guide'} onClick={() => { setSection('guide'); window.requestAnimationFrame(() => window.dispatchEvent(new window.Event('resize'))); }}>Карточки и разделы</button></nav>}
-    <div hidden={section !== 'content'}><fieldset disabled={loading || busy || (current !== null && current.status !== 'draft')} className="designer-controls">
+    {current && <nav className="designer-tabs" aria-label="Редактирование шаблона"><button type="button" aria-pressed={section === 'content'} onClick={() => { setSection('content'); window.requestAnimationFrame(() => window.dispatchEvent(new window.Event('resize'))); }}>Тексты и ресурсы</button><button type="button" aria-pressed={section === 'appearance'} onClick={() => { setSection('appearance'); window.requestAnimationFrame(() => window.dispatchEvent(new window.Event('resize'))); }}>Размеры и расположение</button><button type="button" aria-pressed={section === 'guide'} onClick={() => { setSection('guide'); window.requestAnimationFrame(() => window.dispatchEvent(new window.Event('resize'))); }}>Карточки и разделы</button><button type="button" aria-pressed={section === 'scenes'} onClick={() => { setSection('scenes'); window.requestAnimationFrame(() => window.dispatchEvent(new window.Event('resize'))); }}>Сцены экранов</button></nav>}
+    <div hidden={section !== 'content'}><fieldset disabled={loading || busy || sceneDirty || (current !== null && current.status !== 'draft')} className="designer-controls">
       <label>Название шаблона<input aria-label="Название шаблона" maxLength={120} value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} /></label>
       <label>Название отеля<input aria-label="Название отеля" maxLength={120} value={form.hotel} onChange={e => setForm({ ...form, hotel: e.target.value })} /></label>
       <label>Подзаголовок<input aria-label="Подзаголовок" maxLength={200} value={form.subtitle} onChange={e => setForm({ ...form, subtitle: e.target.value })} /></label>
@@ -223,7 +262,10 @@ function Workspace({ token, view, onUnauthorized }: { token: string; view: Desig
       {current && <>{appearanceDirty && <p role="status">Перед отправкой сохраните изменения в разделе «Размеры и расположение».</p>}{guideDirty && <p role="status">Перед отправкой сохраните изменения карточек и разделов.</p>}<button type="button" disabled={changed} onClick={() => void perform('submit')}>Отправить на рассмотрение</button><button type="button" disabled={changed} onClick={() => void perform('remove')}>Удалить черновик</button></>}
     </fieldset>
     <Preview token={token} selection={{ body: Object.hasOwn(fontDraft, 'body') ? fontDraft.body ?? null : liveFonts.body, display: Object.hasOwn(fontDraft, 'display') ? fontDraft.display ?? null : liveFonts.display }} images={previewImages} view={{ ...view, ...current?.content, name: form.hotel, subtitle: form.subtitle, defaultWelcomeNote: form.welcome, id: view.id }} /></div>
-    {current && <div hidden={section !== 'appearance'}><DesignerAppearanceEditor key={current.id} view={{ ...view, ...current.content, name: form.hotel, subtitle: form.subtitle, defaultWelcomeNote: form.welcome, id: view.id }} onSave={saveAppearance} images={previewImages} previewFonts={{ body: Object.hasOwn(fontDraft, 'body') ? fontDraft.body ?? null : liveFonts.body, display: Object.hasOwn(fontDraft, 'display') ? fontDraft.display ?? null : liveFonts.display }} fontToken={token} onUnauthorized={onUnauthorized} onDirtyChange={setAppearanceDirty} disabled={busy || current.status !== 'draft'} /></div>}
-    {current && <div hidden={section !== 'guide'}><DesignerGuideEditor key={current.id} view={{ ...view, ...current.content, name: form.hotel, subtitle: form.subtitle, defaultWelcomeNote: form.welcome, id: view.id }} onSave={saveGuide} images={previewImages} onDirtyChange={setGuideDirty} disabled={busy || current.status !== 'draft'} /></div>}
+    {current && <div hidden={section !== 'appearance'}><DesignerAppearanceEditor key={current.id} view={{ ...view, ...current.content, name: form.hotel, subtitle: form.subtitle, defaultWelcomeNote: form.welcome, id: view.id }} onSave={saveAppearance} images={previewImages} previewFonts={{ body: Object.hasOwn(fontDraft, 'body') ? fontDraft.body ?? null : liveFonts.body, display: Object.hasOwn(fontDraft, 'display') ? fontDraft.display ?? null : liveFonts.display }} fontToken={token} onUnauthorized={onUnauthorized} onDirtyChange={setAppearanceDirty} disabled={busy || sceneDirty || current.status !== 'draft'} /></div>}
+    {current && <div hidden={section !== 'guide'}><DesignerGuideEditor key={current.id} view={{ ...view, ...current.content, name: form.hotel, subtitle: form.subtitle, defaultWelcomeNote: form.welcome, id: view.id }} onSave={saveGuide} images={previewImages} onDirtyChange={setGuideDirty} disabled={busy || sceneDirty || current.status !== 'draft'} /></div>}
+    {current && <div hidden={section !== 'scenes'}>
+      {!scenesReady ? <p role="status">Редактор сцен пока недоступен. Проверьте включение сцен и соединение.</p> : <DesignerDraftVisualPanel key={current.id} initial={current.visual} revision={current.revision} publishedScenes={publishedScenes} disabled={busy || current.status !== 'draft'} onDirtyChange={setSceneDirty} images={[...new Set([...imageLists.logo, ...imageLists.background, ...imageLists.ornament])].map(id => ({ id, label: id }))} fonts={fonts.map((font, i) => ({ id: font.id, label: font.name || `Шрифт ${i + 1}` }))} loadFont={loadSceneFont} onSave={saveScenes} />}
+    </div>}
   </section>;
 }
